@@ -5,12 +5,14 @@
  */
 import type { Behaviour, Order } from '../sim/behaviour';
 import { CHART, seenShare } from '../sim/chart';
-import { geneName, wayOn, type Choice } from '../sim/choices';
+import { answer, geneName, wayOn, type Choice } from '../sim/choices';
 import { hidden } from '../sim/explore';
+import type { Happening } from '../sim/happenings';
 import { wrap, type Layout } from '../sim/layout';
 import { MOST_EXTRA, mutation } from '../sim/run';
 import { describe, placeOf, type Site } from '../sim/sites';
 import type { Find, World } from '../sim/world';
+import { BAD, GOOD, left, STAR, WARNING } from './bulletin';
 import { fill, h, uiScale } from './dom';
 import { icon } from './icons';
 import { metres } from './text';
@@ -245,31 +247,54 @@ function goal(w: World, o: Order): { x: number; z: number } | null {
     case 'go': case 'travel': return o;
     case 'take': return o.grain;
     case 'gather': return w.finds.find((f) => f.id === o.id) ?? null;
+    case 'visit': return w.happenings?.now.find((e) => e.id === o.id) ?? null;
     case 'eat': case 'meet': case 'follow': case 'swap': return w.creatures.find((c) => c.id === o.id) ?? null;
     default: return null;
   }
 }
 
-/** What can be pointed at on the map: landmarks, known or not, and genes to pick up. */
-interface Mark { at: { x: number; z: number }; name: string; order: Order; d: number; site?: Site; find?: Find; hard: boolean }
+/** What can be pointed at on the map: landmarks, known or not, genes to pick up, and what is going on. */
+interface Mark { at: { x: number; z: number }; name: string; order: Order; d: number; site?: Site; find?: Find; event?: Happening; hard: boolean }
 const flat = (w: World, q: { x: number; z: number }) => Math.hypot(wrap(q.x - w.you.x, w.tile), wrap(q.z - w.you.z, w.tile));
 const place = (w: World, s: Site): Mark => ({ at: s, name: w.found.has(s.id) ? describe(s.place, w.lineage.id).name : 'Something you have not seen yet', order: { kind: 'travel', x: s.x, z: s.z, site: s.id }, d: flat(w, s), site: s, hard: false });
 /** `most`: how many landmarks nobody has found yet are given away, the nearest first. */
 function marksOf(w: World, most: number): Mark[] {
+  const now = (w.happenings?.now ?? []).filter((e) => !e.kind.everywhere);
   return [
     ...w.layout.sites.filter((s) => w.found.has(s.id)).map((s) => place(w, s)),
     ...hidden(w).slice(0, most).map((x) => ({ ...place(w, x.site), hard: x.hard })),
-    ...w.finds.map((f): Mark => ({ at: f, name: `${f.kind === 'dna' ? 'Loose DNA' : 'A stranger of your kind'}: ${geneName(w, f.gene).toLowerCase()}`, order: { kind: 'gather', id: f.id }, d: flat(w, f), find: f, hard: false })),
+    ...w.finds.filter((f) => f.going === undefined && !now.some((e) => e.find === f)).map((f): Mark => ({ at: f, name: `${f.kind === 'dna' ? 'Loose DNA' : 'A stranger of your kind'}: ${geneName(w, f.gene).toLowerCase()}`, order: { kind: 'gather', id: f.id }, d: flat(w, f), find: f, hard: false })),
+    ...now.map((e): Mark => ({ at: e, name: e.name, order: answer(w, e)?.order ?? { kind: 'travel', x: e.x, z: e.z }, d: flat(w, e), event: e, hard: false })),
   ];
 }
 /** A landmark that was found is no goal any more: go to the middle of it. */
-const going = (w: World, m: Mark): Choice => ({ id: 'explore', label: 'Go there', icon: 'go', order: m.site && w.found.has(m.site.id) ? { kind: 'travel', x: m.at.x, z: m.at.z } : m.order });
+const going = (w: World, m: Mark): Choice => ({ id: m.event ? 'answer' : 'explore', label: 'Go there', icon: 'go', order: m.site && w.found.has(m.site.id) ? { kind: 'travel', x: m.at.x, z: m.at.z } : m.order });
 
-/** Known places are diamonds, unknown ones a question, genes two strands. */
+const STAR_PATH = new Path2D(STAR), WARNING_PATH = new Path2D(WARNING);
+/** Known places are diamonds, unknown ones a question, genes two strands. What is going on has a ring that runs out. */
 function sign(c: CanvasRenderingContext2D, w: World, m: Mark, x: number, y: number): void {
   c.strokeStyle = 'rgb(9 26 30 / 0.95)';
   c.lineWidth = 2;
   c.beginPath();
+  if (m.event) {
+    const bad = m.event.kind.omen === 'bad', tone = bad ? BAD : GOOD;
+    c.arc(x, y, 9.6, 0, 7);
+    c.fillStyle = '#0d2227';
+    c.lineWidth = 5;
+    c.stroke();
+    c.fill();
+    c.strokeStyle = tone;
+    c.lineWidth = 2.6;
+    c.beginPath();
+    c.arc(x, y, 9.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left(m.event));
+    c.stroke();
+    c.save();
+    c.translate(x, y);
+    c.scale(0.68, 0.68);
+    c.lineCap = 'round';
+    c.stroke(bad ? WARNING_PATH : STAR_PATH);
+    return c.restore();
+  }
   if (m.site && w.found.has(m.site.id)) {
     for (let i = 0; i < 4; i++) c.lineTo(x + [0, 6.4, 0, -6.4][i]!, y + [-6.4, 0, 6.4, 0][i]!);
     c.closePath();
@@ -395,6 +420,7 @@ export function mapPage(o: { w: World; b: Behaviour; relief: Relief; era: string
   const go = (m: Mark) => h('button', { type: 'button', class: 'quiet', onclick: () => o.choose(going(w, m)) }, 'Go there');
   const entry = (m: Mark) => {
     const s = m.site, was = !!s && w.found.has(s.id);
+    if (m.event) return h('li', { class: m.event.kind.omen }, h('h3', {}, m.name), h('p', {}, `${away(m)}. ${m.event.kind.text} ${m.event.kind.note}`), h('button', { type: 'button', class: 'quiet', onclick: () => o.choose(going(w, m)) }, answer(w, m.event)?.label ?? 'Go there'));
     if (m.find) {
       const g = mutation(w.lineage.id, m.find.gene);
       return h('li', { class: 'dna' }, h('h3', {}, m.name), h('p', {}, `${away(m)}. ${g.gain}`), go(m));
@@ -417,8 +443,8 @@ export function mapPage(o: { w: World; b: Behaviour; relief: Relief; era: string
       const mark = h('canvas', { width: 26 * k, height: 26 * k }), c = mark.getContext('2d')!;
       c.setTransform(k, 0, 0, k, 13 * k, 13 * k);
       sign(c, w, m, 0, 0);
-      return h('button', { type: 'button', class: `spot ${left ? 'left' : ''} ${m.find ? 'dna' : ''}`, title: `Go there, ${away(m)}`, 'aria-label': `${m.name}, ${away(m)}. Go there`, style: { left: `${x + size / 2}px`, top: `${y + size / 2}px` }, onclick: (e: Event) => { e.stopPropagation(); o.choose(going(w, m)); } },
-        mark, was || m.find ? h('span', {}, m.find ? geneName(w, m.find.gene) : m.name) : null);
+      return h('button', { type: 'button', class: `spot ${left ? 'left' : ''} ${m.find ? 'dna' : m.event ? m.event.kind.omen : ''}`, title: `${(m.event && answer(w, m.event)?.label) ?? 'Go there'}, ${away(m)}`, 'aria-label': `${m.name}, ${away(m)}. Go there`, style: { left: `${x + size / 2}px`, top: `${y + size / 2}px` }, onclick: (e: Event) => { e.stopPropagation(); o.choose(going(w, m)); } },
+        mark, was || m.find || m.event ? h('span', {}, m.find ? geneName(w, m.find.gene) : m.name) : null);
     }));
   };
   plate.addEventListener('click', (e) => {
@@ -434,7 +460,7 @@ export function mapPage(o: { w: World; b: Behaviour; relief: Relief; era: string
       h('p', {}, `${known} of ${sites.length} places found, ${Math.round(seenShare(w.chart) * 100)}% of the ground seen. Click anywhere on the map to go there.`),
       h('p', { class: 'dim' }, `${known < sites.length ? `Whoever reaches a new place first finds room for more of its kind, and more offspring means more mutations to choose from: one extra for every place, up to ${MOST_EXTRA} saved up.` : 'Your line knows every place there is to find here.'} ${more}`),
       h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: o.back }, 'Back')),
-      h('ul', { class: 'found' }, all.map(entry)),
+      h('ul', { class: 'found' }, all.slice().sort((a, b) => Number(!!b.event) - Number(!!a.event)).map(entry)),
       older.length ? h('details', {}, h('summary', {}, `Found in earlier stages: ${older.length}`), h('dl', {}, older.map((p) => [h('dt', {}, p.name), h('dd', {}, p.text)]))) : null,
       h('p', { class: 'dim' }, `Contour lines every ${metres(o.relief.step * w.lineage.unit)}.`)));
 }

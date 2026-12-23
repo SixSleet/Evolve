@@ -50,6 +50,7 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | Space, 1, 2, 3 | Stop time, or let it run faster. You can give orders while time stands still |
 | N | Explore: go to the nearest place or gene you have not found yet |
 | Round map (bottom right) | Click it to go there. It turns with the camera |
+| C | Do something about what is going on: go there, hide, swim up |
 | M | The whole map, and the stories of the places you have found |
 | ? and DNA signs at the edge | Click one to go to what it stands for |
 | F, H, R, X, B | Feed, hide, rest, get away, get air |
@@ -67,6 +68,17 @@ Every stage has five landmarks that really exist or are known from fossils, 35 i
 - **Places**: the first of your line to reach one finds room for more of its kind. More offspring means more mutations, so you take one more at the next division, up to three saved up
 - **Loose DNA** (as a cell): the chromosome of a burst neighbour. Stay with it and you take up a gene, as bacteria do
 - **Strangers of your kind** (as an animal): mate with one, and your young get a gene your own line never had
+
+## Things that happen
+
+Every half a minute or so something happens nearby. A card at the top says what it is and how much time is left, a sign shows where, and C (or the button on the card) does something about it.
+
+- **A place with plenty to eat**, for about a minute: a vent surges with the tide, a dying cell draws bacteria, trilobites moult together and are soft enough to bite, a carcass sinks to the bottom, fish are trapped as the river falls. You grow up to twice as fast there
+- **A hunter** picks up your trail. Hidden behind a rock, or in water too shallow for it, you often go unnoticed
+- **A stranger** passes through with a gene your line never had, and does not stay
+- **The place itself changes**: dead water rises over the reef and only the top layer can be breathed, mud slides over the mat and shuts out oxygen, rain keeps your skin wet on land
+
+Nothing is made for it: what gathers there lived out of sight before, and goes its own way again afterwards.
 
 ## One line of DNA
 

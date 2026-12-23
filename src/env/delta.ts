@@ -14,6 +14,7 @@ import type { Clock } from '../sim/conditions';
 import type { Layout } from '../sim/layout';
 import { daytime } from './daytime';
 import { Dust } from './dust';
+import { Rain, RINGS } from './rain';
 import { layered, type Marine } from './marine';
 import { Scenery } from './scenery';
 import { AIR_MEDIUM, SKY, SKY_BACKGROUND } from './sky';
@@ -41,6 +42,7 @@ uniform float uWaveTile, uSteep;
 ${WATER_LIGHT}
 ${WAVES}
 ${SKY}
+${RINGS}
 void main() {
   float reach = length(vW - cameraPosition);
   vec3 v = (vW - cameraPosition) / reach;
@@ -50,6 +52,7 @@ void main() {
   sl += waveSlope(mat2(0.8, 0.6, -0.6, 0.8) * uv * 8.0, uTime * 2.4).xy * 0.3 * (1.0 - smoothstep(10.0, 45.0, vZ));
   // Gusts roughen some stretches and leave others smooth as oil.
   sl *= uSteep * (0.35 + 0.95 * skyNoise(vW.xz * 0.045 + uTime * 0.05)) * (1.0 - 0.72 * far);
+  if (uRain > 0.01) sl += uRain * 0.17 * rings(vW.xz, uTime) * (1.0 - smoothstep(9.0, 44.0, vZ));
   vec3 n = normalize(vec3(-sl.x, 1.0, -sl.y));
 
   vec2 at = gl_FragCoord.xy / uResolution;
@@ -106,11 +109,13 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
   const sky = passMaterial(SKY_BACKGROUND, { ...air, uInvProj: invProj, uCamWorld: camWorld }, FAR);
   const haze = passMaterial(AIR_MEDIUM, { ...air, tScene: { value: null }, uInvProj: invProj, uCamWorld: camWorld, uReach: { value: 104 } }, FAR);
 
+  const rain = new Rain(pipeline, spec.skyLow), grey = new THREE.Color();
+  scene.add(rain.mesh);
   const film = new THREE.Mesh(
     new THREE.CircleGeometry(230, 48).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
       defines: { WAVE_COUNT: 18, REFLECT: pipeline.quality.shaftSteps >= 14 ? 24 : 14 },
-      uniforms: { ...water.uniforms, ...air, uWaves: (water.surface.material as THREE.ShaderMaterial).uniforms.uWaves!, uWaveTile: { value: spec.waveTile }, uSteep: { value: spec.steep }, tBackdrop: pipeline.backdrop, uResolution: pipeline.resolution, uProj: proj, uEye: globals.uEye },
+      uniforms: { ...water.uniforms, ...air, uWaves: (water.surface.material as THREE.ShaderMaterial).uniforms.uWaves!, uWaveTile: { value: spec.waveTile }, uSteep: { value: spec.steep }, tBackdrop: pipeline.backdrop, uResolution: pipeline.resolution, uProj: proj, uEye: globals.uEye, uRain: rain.amount },
       vertexShader: 'uniform vec3 uEye; varying vec3 vW; varying float vZ; void main() { vW = vec3(position.x + uEye.x, 0.0, position.z + uEye.z); vec4 mv = viewMatrix * vec4(vW, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }',
       fragmentShader: SURFACE,
     }),
@@ -248,6 +253,13 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
   let above = true, amb = 1, glow = 1;
   const clock = (c: Clock) => {
     ({ amb, glow } = daytime(c, spec, WATER, NOON));
+    const wet = (rain.amount.value = c.turn?.rain ?? 0);
+    if (wet > 0) {
+      // Under cloud the light comes from everywhere: no sun, no blue, and hardly a shadow.
+      for (const [sky, k] of [[spec.skyTop, 0.95], [spec.skyLow, 0.62]] as const) sky.lerp(grey.setRGB(0.3, 0.33, 0.36).multiplyScalar(k * 1.7 * (0.02 + 0.98 * glow)), 0.9 * wet);
+      spec.sunColor.multiplyScalar(1 - 0.93 * wet);
+      amb *= 1 + 0.45 * wet;
+    }
     // The sky is far brighter than what is left of it in the water.
     water.apply();
     sun.color.copy(spec.sunColor);
@@ -267,6 +279,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
     update(camera, target, time, focus) {
       above = camera.position.y > 0;
       film.visible = above;
+      rain.update(above);
       water.surface.visible = !above;
       globals.uTime.value = time;
       globals.uEye.value.copy(camera.position);
@@ -287,7 +300,8 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
       scene.environmentIntensity = AMBIENT * amb;
       // On land the shadows are deeper and the sun is stronger than under a layer of brown water.
       sun.intensity = above ? 1.45 : 1;
-      look.exposure = (above ? 1.5 : 1.75) * (1 + 2.5 * (1 - glow) ** 2);
+      // The eye gets used to the dull light under rain clouds.
+      look.exposure = (above ? 1.5 : 1.75) * (1 + 2.5 * (1 - glow) ** 2) * (1 + (above ? 0.3 : 1.1) * rain.amount.value);
       look.power.setScalar(above ? 1.42 : 1.3);
       look.aperture = above ? 0.0035 : 0.005;
       yard.draw(camera);
@@ -297,6 +311,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
       water.dispose();
       terrain.dispose();
       dust.dispose();
+      rain.dispose();
       yard.dispose();
       white.dispose();
       sun.dispose();

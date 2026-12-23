@@ -168,16 +168,13 @@ export function settle(run: Run, place: string): void {
  */
 export function strays(run: Run, most = 2): string[] {
   const rng = new Rng(run.seed * 613 + run.path.length * 7757 + run.generation * 90001 + run.extinctions * 131071);
-  const out: string[] = [], line = { ...run, genome: run.genome.slice() }, signs = CLASSES[run.lineage]!.map((c) => c.sign);
-  while (out.length < most) {
-    const tree = treeOf(line), all = reachable(tree, line.genome).filter((m) =>
-      !out.includes(m.id) && !signs.includes(m.id) && !m.excludes?.length && !tree.nodes.some((x) => x.excludes?.includes(m.id)) && !roadsClosedBy(line, m.id).length);
-    if (!all.length) break;
+  const out: string[] = [], signs = CLASSES[run.lineage]!.map((c) => c.sign), tree = treeOf(run), keys = keyMutations(run);
+  // Each of them has to work without the others: nobody knows which will be found.
+  const all = reachable(tree, run.genome).filter((m) => !signs.includes(m.id) && !m.excludes?.length && !tree.nodes.some((x) => x.excludes?.includes(m.id)) && !roadsClosedBy(run, m.id).length);
+  while (out.length < Math.min(most, all.length)) {
     // The first leads towards the way on, if one does.
-    const keys = keyMutations(line), onward = out.length ? [] : all.filter((m) => keys.includes(m.id));
-    const m = rng.pick(onward.length ? onward : all);
-    out.push(m.id);
-    line.genome.push(m.id);
+    const rest = all.filter((m) => !out.includes(m.id)), onward = out.length ? [] : rest.filter((m) => keys.includes(m.id));
+    out.push(rng.pick(onward.length ? onward : rest).id);
   }
   return out;
 }

@@ -21,6 +21,15 @@ export interface Conditions {
   water: number;
 }
 
+/** What an event does to the water for a while. Strengths run from 0 to 1. */
+export interface Turn {
+  /** One vent gives off more. */
+  pulse?: { plume: Plume; k: number };
+  /** Mud lies on the mat: no light, and soon no oxygen either. */
+  lid?: { x: number; z: number; r: number; k: number };
+  rain?: number;
+}
+
 export interface Clock {
   /** Seconds since this generation began. */
   t: number;
@@ -30,6 +39,7 @@ export interface Clock {
   sun: number;
   /** How far through the stage the line is, 0..1. */
   age: number;
+  turn?: Turn;
 }
 
 export const blank = (): Conditions => ({ temperature: 20, fuel: 0, light: 1, uv: 0, oxygen: 1, flowX: 0, flowY: 0, flowZ: 0, water: 1 });
@@ -50,6 +60,9 @@ export function plumeStrength(p: Plume, t: number, age: number): number {
   const s = Math.sin((t / p.period) * Math.PI * 2 + p.phase + 1.2);
   return Math.min(1, Math.max(0.12, 0.72 + 0.55 * s)) * (1 - 0.3 * age);
 }
+
+/** How strong a vent is right now, events included. */
+export const strengthNow = (p: Plume, c: Clock): number => plumeStrength(p, c.t, c.age) * (c.turn?.pulse?.plume === p ? 1 + 0.9 * c.turn.pulse.k : 1);
 
 /** The column leans and wanders more the higher it rises. */
 export function plumeAxis(p: Plume, h: number, t: number): [number, number] {
@@ -82,7 +95,7 @@ export function sample(stage: Stage, layout: Layout, c: Clock, x: number, y: num
         const w = p.width * (1 + 0.022 * up);
         const r2 = (dx * dx + dz * dz) / (w * w);
         if (r2 > 14) continue;
-        const s = plumeStrength(p, c.t, c.age);
+        const s = strengthNow(p, c);
         const fade = 1 / (1 + up * 0.012);
         fuel += s * fade * Math.exp(-r2 * 0.62);
         // Heat stays in the core and fades with height faster than hydrogen does.
@@ -110,6 +123,12 @@ export function sample(stage: Stage, layout: Layout, c: Clock, x: number, y: num
       out.fuel = 0.5 * smooth(2, -9, y) + 0.1 * Math.exp(-h * 0.2);
       out.temperature = 24;
       out.flowX = 0.5 * Math.sin(c.t * 0.5) * top;
+      const lid = c.turn?.lid;
+      if (lid) {
+        const k = lid.k * smooth(lid.r, lid.r * 0.72, Math.hypot(wrap(x - lid.x, field.size), wrap(z - lid.z, field.size))) * smooth(17, 9, h);
+        out.oxygen *= 1 - k;
+        out.light *= 1 - 0.85 * k;
+      }
       break;
     }
     case 'sand': {
@@ -142,7 +161,8 @@ export function sample(stage: Stage, layout: Layout, c: Clock, x: number, y: num
     case 'reef': {
       out.light = 0.1 + 0.9 * daylight;
       const { line, pulse } = deadWater(c.t, c.age);
-      out.oxygen = 1 - 0.8 * smooth(line + 6, line - 8, y) * smooth(0, 0.12, pulse);
+      // Waves stir air into the topmost layer, so there is always something left to breathe up there.
+      out.oxygen = 1 - 0.8 * smooth(line + 6, line - 8, y) * smooth(0, 0.12, pulse) * (1 - 0.75 * smooth(stage.ceiling - 9, stage.ceiling - 4, y));
       out.temperature = 25;
       out.flowX = 0.5 * Math.sin(c.t * 0.45);
       break;
@@ -153,6 +173,9 @@ export function sample(stage: Stage, layout: Layout, c: Clock, x: number, y: num
       out.oxygen = 0.66 - 0.2 * daylight + 0.16 * smooth(-2, -10, floor);
       out.temperature = 24 + 11 * daylight;
       out.flowZ = out.water ? 0.8 * smooth(-3, -11, floor) : 0;
+      const rain = c.turn?.rain ?? 0;
+      out.light *= 1 - 0.42 * rain;
+      out.temperature -= 6 * rain;
       break;
     }
   }

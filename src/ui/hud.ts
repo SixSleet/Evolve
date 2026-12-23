@@ -5,6 +5,7 @@ import { hidden } from '../sim/explore';
 import type { LineageId } from '../sim/trees';
 import type { World } from '../sim/world';
 import type { Hit } from '../view/pick';
+import { Bulletin, left, pressing, ring, STAR, WARNING } from './bulletin';
 import { fill, h, svg, uiScale } from './dom';
 import { glyph } from './glyphs';
 import { icon } from './icons';
@@ -171,8 +172,10 @@ class Pointer {
     // Above the middle it stays below the messages.
     const on = o.inside && p.y > o.top && o.free(p.x, p.y);
     let k = on ? 1 : Math.min((dx > 0 ? o.right - 90 - cx : cx - 120) / Math.max(1, Math.abs(dx)), (dy > 0 ? o.bottom - 60 - cy : cy - o.top) / Math.max(1, Math.abs(dy)));
-    if (!on) for (let i = 0; i < 24 && !o.free(cx + dx * k, cy + dy * k); i++) k *= 0.95;
+    // Towards the middle until nothing is in the way, and down from there if that is not enough.
+    if (!on) for (let i = 0; i < 14 && !o.free(cx + dx * k, cy + dy * k); i++) k *= 0.95;
     [this.x, this.y] = [cx + dx * k, cy + dy * k];
+    if (!on && dy < 0) for (let i = 0; i < 14 && !o.free(this.x, this.y); i++) this.y += 9 * uiScale();
     this.el.style.transform = `translate(${this.x.toFixed(0)}px, ${this.y.toFixed(0)}px)`;
     this.el.classList.toggle('there', on);
     this.tip.setAttribute('transform', `rotate(${(on ? 180 : (Math.atan2(dy, dx) * 180) / Math.PI + 90).toFixed(0)})`);
@@ -190,6 +193,11 @@ export class Hud {
   private readonly aim = h('section', { class: 'aim', 'aria-label': 'Next step' });
   private readonly gone = h('i');
   private readonly reads = h('span');
+  /** What is going on, and the sign that shows where. Its ring runs out with the time that is left. */
+  readonly news: Bulletin;
+  private readonly event: Pointer;
+  private readonly eventRest = svg('circle', { class: 'rest', r: 12.5 });
+  private readonly eventSign = svg('path', { class: 'sign' });
   /** Marks where the next step is waiting, the nearest place nobody has seen, and the nearest gene to pick up. */
   private readonly way: Pointer;
   private readonly unknown: Pointer;
@@ -199,6 +207,8 @@ export class Hud {
   /** Parts of the screen that signs keep out of, measured now and then. */
   private boxes: DOMRect[] = [];
   private measured = 0;
+  /** Lower edge of the cards about what is going on. Messages and signs stay below it. */
+  private low = 0;
   private readonly health = gauge('Health');
   private readonly energy = gauge('Energy');
   private readonly hazard = gauge('');
@@ -244,6 +254,8 @@ export class Hud {
       const o = order();
       if (o) hands.choose({ id: 'explore', label: 'Go there', icon: 'go', order: o }, false);
     };
+    this.news = new Bulletin((c) => hands.choose(c, false));
+    this.event = new Pointer('event', 'Something is going on there. Click to do something about it (C)', 'M0-21 7-12H-7z', [svg('circle', { r: 12.5 }), this.eventRest, this.eventSign], () => this.w && void this.news.act(this.w));
     this.way = new Pointer('', 'The next step is waiting there. Click to do it', 'M-14 9 0-11 14 9 0 1z', [], go(() => ((d) => d && { kind: 'deed', id: d.t.id })(this.w?.deeds.find((d) => d.progress < 1))));
     this.unknown = new Pointer('unknown', 'A place you have not seen yet. Click to go there', 'M0-21 7-12H-7z', [svg('circle', { r: 12.5 }), svg('text', { y: 5.6, 'text-anchor': 'middle' }, '?')], go(() => ((s) => s && { kind: 'travel', x: s.x, z: s.z, site: s.id })(this.w ? hidden(this.w)[0]?.site : undefined)));
     this.gene = new Pointer('dna', 'Genes you can pick up. Click to go there', 'M0-21 7-12H-7z', [svg('circle', { r: 12.5 }), svg('path', { class: 'strands', d: 'M-4-8C-4-4 4-4 4 0S-4 4-4 8M4-8C4-4-4-4-4 0S4 4 4 8' })], go(() => ((f) => (f ? { kind: 'gather', id: f.id } : undefined))(this.w ? this.closest(this.w) : null)));
@@ -257,8 +269,8 @@ export class Hud {
     this.over.append(this.plumb, ...this.scents, this.route, this.target, this.hover, this.you);
     this.el = h('div', { class: 'hud' },
       this.flash, this.over, this.depth.el,
-      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), this.aim), this.unknown.el, this.gene.el, this.way.el,
-      this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.map.el, this.skills.el, this.tip, this.pie.el,
+      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), this.aim), this.unknown.el, this.gene.el, this.event.el, this.way.el,
+      this.news.el, this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.map.el, this.skills.el, this.tip, this.pie.el,
       h('div', { class: 'tray' },
         h('div', { class: 'growth' }, this.growBar, this.grown),
         h('div', { class: 'now' },
@@ -508,6 +520,9 @@ export class Hud {
       else if (o.kind === 'gather') {
         const f = w.finds.find((x) => x.id === o.id);
         if (f) [p, r] = [f, micro ? 4.2 : w.traits.size * 0.6];
+      } else if (o.kind === 'visit') {
+        const e = w.happenings?.now.find((q) => q.id === o.id);
+        if (e && !e.met) p = e;
       } else if (o.kind === 'take') p = o.grain;
       else if ('id' in o && typeof o.id === 'number' && o.kind !== 'avoid') {
         const c = w.creatures.find((x) => x.id === o.id);
@@ -544,22 +559,33 @@ export class Hud {
     return a.z > 0.1 && b.z > 0.1 ? `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}` : '';
   }
   private closest(w: World): World['finds'][number] | null {
-    return w.finds.slice().sort((a, b) => w.dist(a, w.you) - w.dist(b, w.you))[0] ?? null;
+    return w.finds.filter((f) => f.going === undefined && !w.happenings?.now.some((e) => e.find === f)).sort((a, b) => w.dist(a, w.you) - w.dist(b, w.you))[0] ?? null;
   }
   /** Shows where the next step is waiting and what else there is to find, or in which direction. */
   private lead(w: World, camera: THREE.PerspectiveCamera, unwrap: Unwrap, inside: (p: THREE.Vector3) => boolean, right: number, bottom: number): void {
     if ((this.measured -= 1) <= 0) {
       this.measured = 30;
-      this.boxes = [this.aim, ...this.map.el.children, this.who.parentElement!, this.skills.el].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+      const box = (el: Element) => el.getBoundingClientRect(), low = Math.max(0, ...[...this.news.el.children].map((el) => box(el).bottom));
+      // Moves the messages, so it comes before they are measured.
+      if (low !== this.low) this.el.style.setProperty('--low', `${((this.low = low) / uiScale()).toFixed(0)}px`);
+      this.boxes = [...this.news.el.children, this.aim, ...this.map.el.children, this.who.parentElement!, this.skills.el, ...this.notes.children].map(box).filter((r) => r.width && r.height);
     }
-    const top = 0.13 * innerHeight + 76 * uiScale(), taken: Pointer[] = [];
-    const free = (x: number, y: number) => !this.boxes.some((r) => x > r.left - 46 && x < r.right + 46 && y > r.top - 30 && y < r.bottom + 46) && !taken.some((q) => Math.abs(q.x - x) < 62 && Math.abs(q.y - y) < 60);
+    const top = Math.max(0.13 * innerHeight + 76 * uiScale(), this.low + 74 * uiScale()), taken: Pointer[] = [];
+    const k = uiScale(), free = (x: number, y: number) => !this.boxes.some((r) => x > r.left - 46 * k && x < r.right + 46 * k && y > r.top - 30 * k && y < r.bottom + 46 * k) && !taken.some((q) => Math.abs(q.x - x) < 62 * k && Math.abs(q.y - y) < 60 * k);
     const point = (q: Pointer, to: { x: number; y: number; z: number } | null) => {
       const p = to && this.project(unwrap(to, v), camera).clone();
       q.show(p, to ? metres(w.dist(w.you, to) * w.lineage.unit) : '', { inside: !!p && inside(p), top, right, bottom, free });
       if (to) taken.push(q);
     };
     point(this.way, wayOn(w));
+    const e = pressing(w).find((q) => !q.kind.everywhere && !(q.met && !q.kind.hunters));
+    if (e) {
+      const bad = e.kind.omen === 'bad';
+      this.event.el.classList.toggle('bad', bad);
+      this.eventRest.style.strokeDasharray = ring(12.5, left(e));
+      this.eventSign.setAttribute('d', bad ? WARNING : STAR);
+    }
+    point(this.event, e ? { x: e.x, y: e.y + (e.kind.hunters ? (w.stage.micro ? e.who[0]!.size * 1.4 : e.who[0]!.size * 0.3) : e.kind.rise ? 0 : w.traits.size * 0.8), z: e.z } : null);
     // One thing at a time: the next step comes first.
     const calm = !w.deeds.some((d) => d.progress < 1), s = calm ? hidden(w)[0] : undefined;
     point(this.unknown, s && !s.hard ? { x: s.site.x, y: s.site.y + (w.stage.micro ? 5 : w.traits.size * 0.6), z: s.site.z } : null);
@@ -587,6 +613,7 @@ export class Hud {
     this.skills.update(w, b);
     const next = w.deeds[0]?.t.deed;
     this.depth.update(w, b.hand?.y ?? b.depth ?? (b.order?.kind === 'go' ? b.order.y : null), next?.kind === 'rise' ? next.height : null, o.dt);
+    if (this.news.update(w, b)) this.measured = 0;
     this.marks(w, b, camera, at, unwrap, o.hit, o.label);
     this.label(o.label, o.x, o.y);
     this.map.update(w, b, o.yaw, camera.aspect, o.dt);
@@ -604,6 +631,7 @@ export class Hud {
     for (const n of Array.from(this.notes.children)) if (n.firstChild?.textContent === text) return;
     const n = h('p', { class: kind }, h('span', {}, text), act ? h('button', { type: 'button', onclick: () => { act.run(); n.remove(); } }, act.label) : null);
     this.notes.append(n);
+    this.measured = 0;
     while (this.notes.children.length > 4) this.notes.firstElementChild!.remove();
     setTimeout(() => n.classList.add('gone'), seconds * 1000);
     setTimeout(() => n.remove(), seconds * 1000 + 500);

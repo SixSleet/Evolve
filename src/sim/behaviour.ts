@@ -8,7 +8,7 @@ import type { Ability } from './abilities';
 import { Bot } from './bot';
 import { seenAt } from './chart';
 import { wrap, type Rock } from './layout';
-import { idle, STEP, type Creature, type Grain, type Input, type World } from './world';
+import { idle, SHALLOW, STEP, type Creature, type Grain, type Input, type World } from './world';
 
 export type Order =
   | { kind: 'go'; x: number; y: number; z: number; hurry?: boolean }
@@ -32,6 +32,8 @@ export type Order =
   | { kind: 'travel'; x: number; z: number; site?: string }
   /** Go to a find and stay until its genes have passed across. */
   | { kind: 'gather'; id: number }
+  /** Go where something happens, and make the most of it until it is over. */
+  | { kind: 'visit'; id: number }
   /** Work on the next step in evolution. */
   | { kind: 'deed'; id: string };
 
@@ -43,13 +45,14 @@ export interface Doing {
   by: 'order' | 'instinct';
 }
 
-const CALM = new Set<Order['kind']>(['feed', 'rest', 'follow', 'level', 'take', 'swap', 'travel', 'gather']);
+const CALM = new Set<Order['kind']>(['feed', 'rest', 'follow', 'level', 'take', 'swap', 'travel', 'gather', 'visit']);
 /** Orders that a hunter interrupts while instinct is on. The others are carried out whatever happens. */
 const calm = (o: Order): boolean => CALM.has(o.kind) || (o.kind === 'use' && !o.ability.strike && !o.ability.posture?.guard && !((o.ability.posture?.hide ?? 0) > 0.8));
 /** Over in a moment and needs no target: done on the way, without giving up the present order. */
 const quick = (a: Ability): boolean => !!a.strike && a.strike.kind !== 'stun' && a.strike.kind !== 'pull';
 /** Two orders for the same thing. */
-export const same = (a: Order | null | undefined, b: Order | null | undefined): boolean => !!a && !!b && a.kind === b.kind && (a.kind !== 'use' || b.kind !== 'use' || a.ability === b.ability);
+export const same = (a: Order | null | undefined, b: Order | null | undefined): boolean =>
+  !!a && !!b && a.kind === b.kind && (a.kind !== 'use' || b.kind !== 'use' || a.ability === b.ability) && (a.kind !== 'gather' || b.kind !== 'gather' || a.id === b.id) && (a.kind !== 'level' || b.kind !== 'level' || Math.abs(a.y - b.y) < 1);
 
 /** Whom a strike would go for: the hunter that is after you first, then the closest prey. */
 export function aim(w: World, a: Ability): Creature | null {
@@ -156,6 +159,7 @@ export class Behaviour {
   private begin(): void {
     this.t = this.stall = this.look = this.turn = this.lift = 0;
     this.best = 1e9;
+    this.there = false;
     this.spot = this.mate = null;
   }
 
@@ -375,14 +379,16 @@ export class Behaviour {
   /** Out of heat, poison, stale water or strong light: tries all round and takes the nearest good place. */
   private escape(w: World, i: Input): Input {
     const p = w.you, t = w.traits, F = w.layout.field, crawls = t.swim < 0.3 || p.onLand;
+    // Where there is water below without oxygen, there is still some right under the surface.
+    const airy = w.stage.id === 'reef' && w.lineage.oxygen === 'need';
     if (this.way <= 0 || !this.refuge) {
       this.way = 0.6;
       let least = 1e9;
       for (let k = 0; k < 16; k++)
         for (const r of [4, 10, 20, 34])
-          for (const up of crawls ? [0] : [-0.6, 0, 0.6, -9]) {
+          for (const up of crawls ? [0] : airy ? [-0.6, 0, 0.6, -9, 9] : [-0.6, 0, 0.6, -9]) {
             const a = (k / 16) * Math.PI * 2, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-            const y = cl(up === -9 ? 0 : p.y + up * r, F.height(x, z) + w.clearance() + 0.5, w.stage.ceiling - 1);
+            const y = cl(up === -9 ? 0 : up === 9 ? 1e9 : p.y + up * r, F.height(x, z) + w.clearance() + 0.5, w.stage.ceiling - (airy ? 2.5 : 1));
             const cost = this.risk(w, x, y, z, false) + this.risk(w, (x + p.x) / 2, (y + p.y) / 2, (z + p.z) / 2, false) * 0.5 + r * 0.02;
             if (cost < least) [least, this.refuge] = [cost, { x, y, z }];
           }
@@ -597,6 +603,22 @@ export class Behaviour {
         this.steer(w, i, f.x, f.y, f.z, { slow: t.size * (micro ? 2 : 1.2) });
         return !w.reaches(f) && this.stuck(w.dist(f, p));
       }
+      case 'visit': {
+        const h = w.happenings?.now.find((q) => q.id === o.id);
+        if (!h) return true;
+        const d = Math.hypot(wrap(h.x - p.x, w.tile), wrap(h.z - p.z, w.tile)), edge = h.r + t.size;
+        // Once there it stays with it, even if that moves.
+        this.there = d < edge * (this.there ? 1.5 : 0.8);
+        if (!this.there) {
+          this.travel(w, h, i);
+          return this.lost;
+        }
+        this.best = 1e9;
+        this.stall = 0;
+        this.doing.what = 'feed';
+        this.copy(this.bot.act(w), 1, false);
+        return false;
+      }
       case 'deed': {
         const d = w.deeds.find((q) => q.t.id === o.id);
         if (!d || d.progress >= 1) return true;
@@ -658,6 +680,8 @@ export class Behaviour {
   }
   /** The last trip came to nothing. */
   lost = false;
+  /** Has reached what it was sent to. */
+  private there = false;
 
   /** Looks for food. What lives on hydrogen goes back to the nearest plume its line knows, and stays where the water is not too hot. */
   private forage(w: World, i: Input): void {
@@ -817,7 +841,19 @@ export class Behaviour {
   }
   private sprint = false;
 
-  /** Behind the nearest solid thing, seen from whatever is dangerous. Then it keeps still. */
+  /** Water that carries this body, but is too shallow for what hunts in the river. */
+  private shallows(w: World, within: number): { x: number; y: number; z: number } | null {
+    const p = w.you, F = w.layout.field;
+    if (w.stage.id !== 'delta' || w.traits.swim < 0.5 || p.onLand) return null;
+    for (let r = 0; r < Math.min(within, 80); r += 4)
+      for (let k = 0; k < 24; k++) {
+        const x = wrap(p.x + Math.cos(k * 0.2618) * r, w.tile), z = wrap(p.z + Math.sin(k * 0.2618) * r, w.tile), f = F.height(x, z);
+        if (f > SHALLOW + 0.4 && f < -w.traits.size * 0.12 - 0.3 && w.free(x, f + 0.5, z, w.body.radius)) return { x, y: f + w.clearance(), z };
+      }
+    return null;
+  }
+
+  /** Behind the nearest solid thing, seen from whatever is dangerous, or out of its reach. Then it keeps still. */
   private cover(w: World, o: { rock?: Rock }, i: Input): boolean {
     const p = w.you, t = w.traits, r = w.body.radius;
     if (!this.spot) {
@@ -829,7 +865,9 @@ export class Behaviour {
           if (d < near) [near, rock] = [d, q];
         }
       const c = this.threat(w) ?? w.creatures.filter((q) => q.sp.hunts?.includes('you')).sort((a, b) => w.dist(a, p) - w.dist(b, p))[0];
-      if (rock) {
+      const shoal = o.rock ? null : this.shallows(w, near + 30);
+      if (shoal) this.spot = shoal;
+      else if (rock) {
         const from = c ?? { x: rock.x * 2 - p.x, z: rock.z * 2 - p.z };
         const a = Math.atan2(wrap(rock.z - from.z, w.tile), wrap(rock.x - from.x, w.tile));
         const k = rock.r * 0.92 + r * 1.1;

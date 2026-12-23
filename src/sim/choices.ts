@@ -3,6 +3,7 @@ import type { Ability, AbilityIcon } from './abilities';
 import { aim, type Behaviour, type Doing, type Order } from './behaviour';
 import type { Conditions } from './conditions';
 import { blankSpot, nextStop } from './explore';
+import type { Happening } from './happenings';
 import { type Plume, type Rock } from './layout';
 import type { Particle } from './lineages';
 import { NOTES } from './notes';
@@ -50,7 +51,7 @@ export const geneName = (w: World, id: string): string => TREES[w.lineage.id].no
 export function prey(w: World, c: Creature): { whole: boolean; bites: number } | null {
   if (c.sp.energy <= 0) return null;
   if (w.fits(c)) return { whole: true, bites: 0 };
-  const dmg = w.traits.bite * (1 - (c.sp.armour ?? 0));
+  const dmg = w.traits.bite * (1 - w.armour(c));
   return { whole: false, bites: dmg > 0 ? Math.ceil(c.health / dmg) : Infinity };
 }
 const isPartner = (w: World, c: Creature) => w.partnerDeed() === c.sp.id;
@@ -78,6 +79,7 @@ export function labelOf(w: World, thing: Thing): Label {
     case 'creature': {
       const { c } = thing, name = c.sp.name, latin = !!c.sp.latin;
       const say = (text: string, tone: Tone): Label => ({ name, latin, text, tone });
+      if (c.state === 'dead') return say('Dead, and a meal for others', 'food');
       if (isPartner(w, c)) return say('Take it in, and it can live inside you', 'deed');
       if (swallower(w, c)) return say('Let it swallow you', 'deed');
       const p = prey(w, c);
@@ -87,7 +89,7 @@ export function labelOf(w: World, thing: Thing): Label {
       }
       if (c.sp.id === 'phage') return say(NOTES['phage']!.role, 'danger');
       if (p) {
-        const spiny = c.sp.sting ? ', with spines' : '';
+        const spiny = c.sp.sting ? ', with spines' : c.soft > 0 ? ', its new shell still soft' : '';
         if (p.whole) return say(`Food, small enough to swallow whole${spiny}`, 'food');
         if (p.bites < Infinity) return say(`${wants(w, c) ? 'Counts for your next step' : 'Prey'}, about ${p.bites} ${p.bites === 1 ? 'bite' : 'bites'}${spiny}`, wants(w, c) ? 'deed' : 'food');
         return say('Too big for your mouth', 'plain');
@@ -150,6 +152,10 @@ export function choices(w: World, thing: Thing): Choice[] {
     }
     case 'creature': {
       const { c, id } = thing, p = prey(w, c), shoal = !!c.sp.shoal;
+      if (c.state === 'dead') {
+        const h = w.happenings?.now.find((q) => q.body === c);
+        return h ? [{ id: 'visit', label: 'Feed around it', icon: 'feed', order: { kind: 'visit', id: h.id } }, about] : [about];
+      }
       const strikes = (): void => {
         for (const a of w.abilities) {
           const kind = a.strike?.kind;
@@ -223,6 +229,18 @@ export function explore(w: World): Choice {
   if (b) return { ...base, order: { kind: 'travel', ...b } };
   return { ...base, why: !s ? 'Your line knows every corner of this place' : w.traits.gills < 0.3 ? 'What is left lies in deep water, too deep for this body' : 'What is left lies on dry land. This body cannot live there yet' };
 }
+/** What there is to do about something that happens. Null for the weather. */
+export function answer(w: World, h: Happening): Choice | null {
+  const { kind, find } = h, base = { id: 'answer' } as const;
+  if (kind.hunters) {
+    const c = h.who[0]!;
+    return c.state === 'hunt' && c.target === -1 ? { ...base, label: 'Get away', icon: 'away', order: { kind: 'avoid', id: c.id } } : { ...base, label: w.stage.id === 'delta' && !c.sp.land && w.traits.swim > 0.5 ? 'Into the shallows' : 'Hide', icon: 'hide', order: { kind: 'hide' } };
+  }
+  if (kind.turn === 'dead') return w.traits.swim >= 0.3 ? { ...base, label: 'Swim up', icon: 'up', order: { kind: 'level', y: h.y } } : null;
+  if (kind.everywhere) return null;
+  if (kind.gene === 'must' && find) return { ...base, label: 'Go to it', icon: 'swap', order: { kind: 'gather', id: find.id } };
+  return { ...base, label: h.met ? 'Feed there' : 'Go there', icon: h.met ? 'feed' : 'go', order: { kind: 'visit', id: h.id } };
+}
 /** Where the next step in evolution is waiting, if that is a place and you are not there yet. */
 export function wayOn(w: World): { x: number; y: number; z: number } | null {
   const d = w.deeds.find((q) => q.progress < 1), p = w.you, t = w.traits, F = w.layout.field;
@@ -282,6 +300,7 @@ export function doingText(w: World, d: Doing): string {
     case 'breathe': return 'Going up for air';
     case 'deed': return 'Working on the next step';
     case 'travel': return 'Exploring';
+    case 'visit': return `On the way: ${low(w.happenings?.now.find((h) => !h.kind.everywhere)?.name ?? 'nothing')}`;
     case 'gather': return w.finds.some((f) => f.part > 0 && w.reaches(f)) ? (w.stage.micro ? 'Taking up DNA' : 'Mating') : w.stage.micro ? 'On the way to loose DNA' : 'On the way to a stranger';
     case 'use': return d.ability!.doing;
     case 'swap': return w.linked > 0 ? `Swapping genes with ${of}` : `Approaching ${of}`;
@@ -309,6 +328,7 @@ export function orderText(w: World, o: Order): { text: string; icon: Icon } {
     case 'use': return { text: o.ability.label, icon: o.ability.icon };
     case 'travel': return { text: 'Explore', icon: 'explore' };
     case 'gather': return { text: w.stage.micro ? 'Take up DNA' : 'Mate', icon: 'swap' };
+    case 'visit': return { text: 'Go there and feed', icon: 'feed' };
     case 'swap': return { text: `Swap genes with ${who}`, icon: 'swap' };
     case 'deed': return { text: 'Next step', icon: 'deed' };
   }

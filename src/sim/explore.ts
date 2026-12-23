@@ -21,7 +21,7 @@ export function hidden(w: World): { site: Site; d: number; hard: boolean }[] {
 }
 /** Where to look next: whatever is nearest. */
 export function nextStop(w: World): Stop | null {
-  const finds = w.finds.map((find) => ({ find, d: flat(w, find), hard: hard(w, find.y) }));
+  const finds = w.finds.filter((find) => find.going === undefined).map((find) => ({ find, d: flat(w, find), hard: hard(w, find.y) }));
   return [...hidden(w), ...finds].sort((a, b) => Number(a.hard) - Number(b.hard) || a.d - b.d)[0] ?? null;
 }
 /** The nearest ground that is still blank on the chart, and that this body can go to. */

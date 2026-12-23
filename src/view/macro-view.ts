@@ -16,7 +16,7 @@ import type { Creature as Animal, Find, Trace, World } from '../sim/world';
 import { gesture, slacken } from './gesture';
 import { earlyScorpion, macroBody, type Gait, type MacroBody } from './macro-body';
 import { SPRING } from '../bio/relics';
-import { Puffs } from './puffs';
+import { Puffs, spilt } from './puffs';
 import { aim, Anchor, type Mood, type StageView } from './stage-view';
 
 const smooth = (a: number, b: number, x: number) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
@@ -183,7 +183,7 @@ export class MacroView implements StageView {
     this.springs = w.layout.rocks.filter((r) => r.kind === 'sinter' && r.size > 12);
     scene.add(this.puffs.mesh);
     const count = new Map<string, number>();
-    for (const c of w.creatures) count.set(c.sp.id, (count.get(c.sp.id) ?? 0) + 1);
+    for (const c of [...w.creatures, ...w.remains]) count.set(c.sp.id, (count.get(c.sp.id) ?? 0) + 1);
     for (const [id, n] of count) {
       const look = looks[id];
       if (!look) throw new Error(`No body for ${id}`);
@@ -238,6 +238,7 @@ export class MacroView implements StageView {
     this.player(w, mood);
     for (const k of this.kinds.values()) for (const f of k.flocks) f.begin();
     for (const c of w.creatures) this.other(w, c, mood);
+    for (const c of w.remains) this.other(w, c, mood);
     for (const k of this.kinds.values()) for (const f of k.flocks) f.end();
 
     let at = 0;
@@ -269,6 +270,7 @@ export class MacroView implements StageView {
   /** What a cloud in the water is made of. */
   private tone(w: World, t: Trace): THREE.Color {
     if (t.kind === 'cloud') return SLIME;
+    if (t.kind === 'spill') return spilt(t, MUD[w.stage.id]);
     if (t.kind === 'dust') return MUD[w.stage.id] ?? SILT;
     if (t.kind === 'swirl') return SILT;
     if (t.of === 'you') return BLEEDS[w.lineage.id] ?? PALE;

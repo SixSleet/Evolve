@@ -3,6 +3,7 @@ import { Rng } from '../core/rng';
 import { abilitiesOf, type Ability } from './abilities';
 import { blankChart, see } from './chart';
 import { blank, clockAt, sample, type Clock, type Conditions } from './conditions';
+import { Happenings } from './happenings';
 import { layoutOf, wrap, type Layout, type Rock } from './layout';
 import { LINEAGES, type Lineage, type Particle, type Transition } from './lineages';
 import type { Site } from './sites';
@@ -43,6 +44,8 @@ export interface Find {
   seed: number;
   /** How much of it has passed across, 0..1. */
   part: number;
+  /** Seconds since it began to fall apart, or to swim on. */
+  going?: number;
 }
 
 export type Cause = 'heat' | 'starved' | 'virus' | 'oxygen' | 'uv' | 'eaten' | 'stung' | 'suffocated' | 'dried' | 'digested';
@@ -55,6 +58,8 @@ export type GameEvent =
   | { type: 'bite'; hit: boolean; what?: string }
   | { type: 'kill'; what: string; ratio: number }
   | { type: 'noticed'; by: string }
+  /** It was after you and has given up, without a bite. */
+  | { type: 'lost'; by: string }
   | { type: 'infected' }
   | { type: 'cured' }
   | { type: 'gulp' }
@@ -69,11 +74,15 @@ export type GameEvent =
   /** First of the line to set foot, fin or flagellum here. */
   | { type: 'place'; id: string }
   /** Took up a mutation from outside. */
-  | { type: 'gene'; id: string; from: Find['kind'] };
+  | { type: 'gene'; id: string; from: Find['kind'] }
+  /** Something begins, you get there, and it is over. */
+  | { type: 'happen'; id: number }
+  | { type: 'arrive'; id: string }
+  | { type: 'over'; id: string; omen: 'good' | 'bad'; met: boolean };
 
 /** Something that happened a moment ago and can still be seen in the water. */
 export interface Trace {
-  kind: 'cloud' | 'dust' | 'blood' | 'dart' | 'reel' | 'swirl';
+  kind: 'cloud' | 'dust' | 'blood' | 'dart' | 'reel' | 'swirl' | 'spill';
   x: number; y: number; z: number;
   age: number;
   life: number;
@@ -82,7 +91,7 @@ export interface Trace {
   seed: number;
   /** What a thread or a dart connects the body with. */
   to?: { x: number; y: number; z: number };
-  /** Whose blood it is, or 'you'. */
+  /** Whose blood it is, or 'you'. For a spill, what was spilt. */
   of: string;
 }
 
@@ -121,6 +130,10 @@ export interface Creature {
   shoal: number;
   /** Seconds it stays paralysed. */
   numb: number;
+  /** Where it is drawn to, and how close it has to be before it does as it likes. */
+  errand: { x: number; z: number; r: number } | null;
+  /** Seconds until its new shell has hardened. */
+  soft: number;
 }
 
 export interface Player {
@@ -156,6 +169,8 @@ export interface Player {
   onLand: boolean;
   /** Fraction of cruising speed. */
   effort: number;
+  /** 0..1: lives off ready-made building blocks at the moment, and grows up to twice as fast. */
+  rich: number;
   alive: boolean;
 }
 
@@ -191,6 +206,14 @@ const smooth = (a: number, b: number, x: number) => { const k = cl((x - a) / (b 
 
 /** Share of the food that turns up at a landmark where food gathers. */
 const GATHER = 0.34;
+/** Share of the food that drifts in where some has just been spilt. */
+const SPILL = 0.5;
+/** Height of the river bed above which the big swimmers would strand. */
+export const SHALLOW = -2;
+/** Seconds until loose DNA has fallen apart. */
+const SPOIL = 3;
+/** How much a unit of matter from a feast speeds up growth. */
+const RICH = 0.05;
 /** Share of the prey a filtering body has eaten that the current replaces from close by. */
 const BROUGHT = 0.4;
 /** Strength of a feeding current far from the body, relative to close by. */
@@ -219,6 +242,12 @@ export interface WorldOptions {
   chart?: Uint8Array;
   /** Mutations that are out there for the taking. */
   strays?: readonly string[];
+  /** Things happen while you live: see `happenings.ts`. */
+  lively?: boolean;
+  /** Mutations that come with events. */
+  spare?: readonly string[];
+  /** Events of earlier lives, the last one last. */
+  recent?: readonly string[];
 }
 
 export class World {
@@ -266,6 +295,11 @@ export class World {
   /** Changes whenever there is more to see on the chart. */
   charted = 0;
   readonly finds: Find[] = [];
+  /** What is going on around here, if anything ever does. */
+  readonly happenings: Happenings | null;
+  /** Hunters that are after you, and those of them that have had a bite. */
+  private readonly chase = new Set<Creature>();
+  private readonly sated = new Set<Creature>();
   /** Mutations taken up in this life. The next generation is born with them. */
   readonly carried: string[] = [];
   private readonly mixed = new Set<number>();
@@ -317,6 +351,7 @@ export class World {
     this.smell();
     for (const gene of opts.strays ?? []) this.finds.push(this.lay(gene));
     this.look();
+    this.happenings = opts.lively ? new Happenings(this, opts.seed, opts.spare ?? [], opts.recent ?? []) : null;
   }
 
   phenotype(genome: readonly string[]): Traits {
@@ -338,12 +373,12 @@ export class World {
 
   // --- what there is to find -----------------------------------------------------
 
-  /** A find lies a fair way off, on ground that this body can live on. */
-  private lay(gene: string): Find {
+  /** A find lies a fair way off, on ground that this body can live on, or right where something happens. */
+  lay(gene: string, away: [number, number] = [38, 84], at?: { x: number; y: number; z: number }): Find {
     const { layout, stage, tile, you } = this, rng = new Rng(this.opts.seed * 31 + 17 * (this.finds.length + 1)), F = layout.field;
     let best = { x: 0, z: 0 }, score = -1e9;
     for (let k = 0; k < 60; k++) {
-      const a = rng.range(0, 6.283), d = rng.range(38, 84), x = wrap(you.x + Math.cos(a) * d, tile), z = wrap(you.z + Math.sin(a) * d, tile), y = F.height(x, z);
+      const a = rng.range(0, 6.283), d = rng.range(...away), x = wrap(you.x + Math.cos(a) * d, tile), z = wrap(you.z + Math.sin(a) * d, tile), y = F.height(x, z);
       let s = rng.range(0, 12) - y * (stage.micro ? 0.5 : 0.1);
       if (stage.id === 'delta') s -= (this.lineage.id === 'tetrapod' ? Math.max(0, y + 2.2) + Math.max(0, -9 - y) : Math.max(0, -1.5 - y) + Math.max(0, y - 5)) * 20;
       for (const p of layout.plumes) s -= Math.max(0, 20 - Math.hypot(wrap(p.x - x, tile), wrap(p.z - z, tile))) * 3;
@@ -353,7 +388,8 @@ export class World {
     }
     const a = rng.range(0, 6.283), rise = stage.micro ? 2.6 : this.traits.swim > 0.5 ? this.traits.size * 0.8 : this.clearance();
     const top = stage.id === 'delta' && this.traits.swim > 0.5 ? -this.traits.size * 0.3 : stage.ceiling - 2;
-    return { id: this.nextId++, kind: stage.micro ? 'dna' : 'mate', gene, ...best, y: Math.min(top, F.height(best.x, best.z) + rise), vx: 0, vz: 0, hx: Math.cos(a), hz: Math.sin(a), seed: rng.next(), part: 0 };
+    if (at) best = at;
+    return { id: this.nextId++, kind: stage.micro ? 'dna' : 'mate', gene, x: best.x, z: best.z, y: at?.y ?? Math.min(top, F.height(best.x, best.z) + rise), vx: 0, vz: 0, hx: Math.cos(a), hz: Math.sin(a), seed: rng.next(), part: 0 };
   }
   /** Close enough for genes to pass across. */
   reaches(f: Find): boolean {
@@ -361,7 +397,15 @@ export class World {
   }
   private gather(dt: number): void {
     for (const f of this.finds) {
-      if (this.reaches(f)) {
+      if (f.going !== undefined && !this.reaches(f)) {
+        // DNA falls apart within a minute. A stranger swims on.
+        f.going += dt;
+        if (f.kind === 'mate') this.court(f, dt);
+        if (f.kind === 'dna' ? f.going > SPOIL : f.going > 60 || this.dist(f, this.you) > 62) {
+          this.finds.splice(this.finds.indexOf(f), 1);
+          return;
+        }
+      } else if (this.reaches(f)) {
         f.part += dt / 2.6;
         // They turn towards each other.
         const dx = wrap(this.you.x - f.x, this.tile), dz = wrap(this.you.z - f.z, this.tile), n = Math.hypot(dx, dz) || 1, k = Math.min(1, dt * 2);
@@ -383,8 +427,8 @@ export class World {
   /** A stranger goes round in circles until one of its kind comes near. Then it comes closer. */
   private court(f: Find, dt: number): void {
     const { size } = this.traits, F = this.layout.field, dx = wrap(this.you.x - f.x, this.tile), dz = wrap(this.you.z - f.z, this.tile), d = Math.hypot(dx, dz) || 1;
-    const near = d < size * 7, a = Math.atan2(f.hz, f.hx), off = near ? Math.atan2(dz, dx) - a : 1, turn = Math.max(-1, Math.min(1, Math.atan2(Math.sin(off), Math.cos(off)) * 2)) * (near ? 1.2 : 0.24) * dt;
-    const v = size * (near ? 0.4 : 0.22);
+    const leaves = f.going !== undefined, near = !leaves && d < size * 7, a = Math.atan2(f.hz, f.hx), off = near ? Math.atan2(dz, dx) - a : leaves ? Math.atan2(-dz, -dx) - a : 1, turn = Math.max(-1, Math.min(1, Math.atan2(Math.sin(off), Math.cos(off)) * 2)) * (near || leaves ? 1.2 : 0.24) * dt;
+    const v = size * (leaves ? 0.9 : near ? 0.4 : 0.22);
     f.hx = Math.cos(a + turn);
     f.hz = Math.sin(a + turn);
     f.vx = f.hx * v;
@@ -438,7 +482,7 @@ export class World {
     return {
       x, y: stage.id === 'delta' && traits.swim > 0.5 ? Math.min(y, -traits.size * 0.3) : y, z, vx: 0, vy: 0, vz: 0, hx: Math.cos(a), hy: 0, hz: Math.sin(a), bend: 0, pitch: 0,
       energy: this.body.storage * 0.7, pool: 0, biomass: 0.12, health: this.body.maxHealth, oxygen: 1, moisture: 1, stamina: 1, virus: 0,
-      handling: 0, prey: 0, preyKind: '', phase: 0, jaw: 0, bite: 0, grace: 5, cover: 0, cells: 1, onLand: false, effort: 0, alive: true,
+      handling: 0, prey: 0, preyKind: '', phase: 0, jaw: 0, bite: 0, grace: 5, cover: 0, cells: 1, onLand: false, effort: 0, rich: 0, alive: true,
     };
   }
 
@@ -459,7 +503,7 @@ export class World {
       else this.grid.set(k, [r]);
     }
   }
-  private free(x: number, y: number, z: number, pad: number): boolean {
+  free(x: number, y: number, z: number, pad: number): boolean {
     for (const r of this.layout.rocks) if (Math.hypot(wrap(x - r.x, this.tile), y - r.y, wrap(z - r.z, this.tile)) < r.r + pad) return false;
     return true;
   }
@@ -522,8 +566,7 @@ export class World {
     this.traces.push({ kind, x: at.x, y: at.y, z: at.z, age: 0, life, r, seed: this.rng.next(), of: at.sp?.id ?? 'you', ...(to ? { to } : {}) });
   }
   private fade(dt: number): void {
-    for (const t of this.traces) t.age += dt;
-    while (this.traces.length && this.traces[0]!.age > this.traces[0]!.life) this.traces.shift();
+    for (let i = this.traces.length - 1; i >= 0; i--) if ((this.traces[i]!.age += dt) > this.traces[i]!.life) this.traces.splice(i, 1);
     for (const [k, v] of this.cool) this.cool.set(k, Math.max(0, v - dt));
   }
 
@@ -735,12 +778,32 @@ export class World {
       vx: 0, vy: 0, vz: 0, hx: Math.cos(a), hy: 0, hz: Math.sin(a), bend: 0, size, health: sp.health,
       gSpeed: inherit(parent?.gSpeed, parent ? 0.05 : 0.07), gWary: inherit(parent?.gWary, parent ? 0.06 : 0.1), hue: rng.next(),
       state: 'roam', target: -2, timer: rng.range(0, 4), full: rng.range(0, (sp.digest ?? 0) * 0.6), notice: 0, stamina: 1,
-      gx: Math.cos(a), gy: 0, gz: Math.sin(a), phase: rng.range(0, 6.28), jaw: 0, age: 0, shoal, numb: 0,
+      gx: Math.cos(a), gy: 0, gz: Math.sin(a), phase: rng.range(0, 6.28), jaw: 0, age: 0, shoal, numb: 0, errand: null, soft: 0,
     };
+  }
+
+  /** Bodies that lie about until you are out of sight. They no longer take part in anything. */
+  readonly remains: Creature[] = [];
+  /** `c` has died, and this is where it lies. */
+  layOut(c: Creature, x: number, z: number): void {
+    this.creatures.splice(this.creatures.indexOf(c), 1);
+    const y = this.layout.field.height(x, z) + c.size * (this.stage.micro ? 0.85 : 0.1);
+    Object.assign(c, { x, y, z, vx: 0, vy: 0, vz: 0, hy: 0, bend: 0, jaw: 0, state: 'dead', target: -2, numb: 1e9, errand: null });
+    this.remains.push(c);
+  }
+  private tidy(): void {
+    for (const c of this.remains.slice()) {
+      if (this.dist(c, this.you) < 75 || this.happenings?.now.some((h) => h.body === c)) continue;
+      this.remains.splice(this.remains.indexOf(c), 1);
+      this.creatures.push(c);
+      this.replace(c);
+    }
   }
 
   /** The dead are replaced by offspring of survivors, so whatever kills shapes the next generation. */
   replace(c: Creature): void {
+    this.chase.delete(c);
+    this.sated.delete(c);
     const kin = this.creatures.filter((o) => o.sp === c.sp && o !== c && o.state !== 'dead');
     let parent: Creature | null = null;
     if (kin.length) {
@@ -774,6 +837,12 @@ export class World {
     const { rng, layout } = this;
     const ox = this.you?.x ?? 0, oz = this.you?.z ?? 0;
     let x = 0, z = 0;
+    const spill = this.happenings?.table(away);
+    if (spill && rng.chance(SPILL)) {
+      const q = { x: 0, y: 0, z: 0, r: rng.range(...p.radius), seed: rng.next() };
+      this.happenings!.strew(q, spill);
+      return q;
+    }
     // Close to a landmark where food gathers, more of it drifts in there.
     const table = this.larders.find((s) => { const d = Math.hypot(wrap(s.x - ox, this.tile), wrap(s.z - oz, this.tile)); return d < FAR && d > away * 0.6; });
     if (table && rng.chance(GATHER)) {
@@ -814,6 +883,11 @@ export class World {
     const dt = STEP;
     this.time += dt;
     this.clock = clockAt(this.stage, this.time, this.opts.age, this.start);
+    if (this.happenings) {
+      this.happenings.step(dt);
+      this.tidy();
+      this.clock.turn = this.happenings.turn;
+    }
     sample(this.stage, this.layout, this.clock, this.you.x, this.you.y, this.you.z, this.here);
     this.postures(input, dt);
     if (input.use) this.perform(input.use, input.target, input);
@@ -1031,6 +1105,11 @@ export class World {
 
   private gain(energy: number, matter: number): void {
     const p = this.you, t = this.traits;
+    // Broth instead of bare water: at a feast everything it takes to grow is there, ready-made.
+    if (this.happenings?.feast) {
+      p.rich = Math.min(1, p.rich + matter * RICH);
+      energy += matter * 0.8;
+    }
     p.energy = Math.min(this.body.storage, p.energy + energy * t.yield * (0.6 + 0.4 * t.digest));
     p.pool += matter * t.digest;
   }
@@ -1067,6 +1146,14 @@ export class World {
   }
   edible(c: Creature): boolean {
     return c.sp.energy > 0 && c.state !== 'held' && c.state !== 'dead';
+  }
+  armour(c: Creature): number {
+    return c.soft > 0 ? 0 : (c.sp.armour ?? 0);
+  }
+  /** A hunter that this body is prey for. */
+  menaces(c: Creature): boolean {
+    const { sp } = c, { size } = this.traits;
+    return !!sp.hunts?.includes('you') && (size <= c.size * sp.gape * 1.25 || sp.bite > 0) && !(this.stage.micro && size > c.size * sp.gape * 1.6);
   }
   /** Small enough to go down whole. */
   fits(c: Creature): boolean {
@@ -1115,7 +1202,7 @@ export class World {
     }
     if (!strike) return;
     if (gap < lunge && t.bite > 0) {
-      const dmg = t.bite * (1 - (best.sp.armour ?? 0)) * (0.85 + 0.3 * this.rng.next());
+      const dmg = t.bite * (1 - this.armour(best)) * (0.85 + 0.3 * this.rng.next());
       best.health -= dmg;
       best.stamina = Math.max(best.stamina, 0.5);
       this.events.push({ type: 'bite', hit: true, what: best.sp.id });
@@ -1167,6 +1254,7 @@ export class World {
   private live(dt: number): void {
     const p = this.you, t = this.traits, L = this.lineage, c = this.here, b = this.body;
     p.grace = Math.max(0, p.grace - dt);
+    p.rich = Math.max(0, p.rich - dt / 16);
     const open = this.open, seal = 1 - this.bearing('seal');
     const night = L.light ? (c.light < 0.1 ? 0.75 : 1) : 1;
     // Swimming power rises with the cube of speed; for microbes it is a rounding error.
@@ -1185,7 +1273,7 @@ export class World {
 
     // Growth needs energy and matter, and is limited by the slower of the two.
     if (p.biomass < 1 && p.pool > 0 && p.energy > b.storage * 0.18) {
-      const boost = this.together ? 2.3 : 1;
+      const boost = (this.together ? 2.3 : 1) * (1 + p.rich);
       const need = b.matter * (this.together ? 0.55 : 1);
       const rate = t.growth * boost * cl(0.35 + p.pool / (22 * b.scale));
       const step = Math.min(rate * open * dt, p.pool / need, 1 - p.biomass);
@@ -1223,7 +1311,8 @@ export class World {
       }
     }
 
-    if (c.water === 0) {
+    if (c.water === 0 && (this.clock.turn?.rain ?? 0) > 0.3) p.moisture = cl(p.moisture + dt * 0.05);
+    else if (c.water === 0) {
       p.moisture = cl(p.moisture - 0.03 * (1 - t.skin) * (0.55 + 0.75 * c.light) * seal * dt);
       if (p.moisture <= 0) this.hurt(6 * dt, 'dried');
     } else p.moisture = cl(p.moisture + dt * 0.22);
@@ -1384,7 +1473,7 @@ export class World {
     if (sp.hunts && c.full <= 0) {
       const sight = sp.sense * (0.55 + 0.45 * this.here.light);
       let best = -2, score = 0;
-      if (p.alive && sp.hunts.includes('you') && p.grace <= 0 && !(this.stage.id === 'delta' && !sp.land && this.here.water === 0)) {
+      if (p.alive && sp.hunts.includes('you') && p.grace <= 0 && !this.beached(c)) {
         const fits = this.traits.size <= c.size * sp.gape * 1.25 || sp.bite > 0;
         const r = sight * this.visibility() * (c.state === 'hunt' ? 1.7 : 1);
         const reach = Math.max(0, toYou - c.size * (this.stage.micro ? 1 : 0.42));
@@ -1411,7 +1500,10 @@ export class World {
         }
       }
       if (best !== -2 && c.stamina > (c.state === 'hunt' ? 0.05 : 0.55)) {
-        if (best === -1 && !(c.state === 'hunt' && c.target === -1)) this.events.push({ type: 'noticed', by: sp.id });
+        if (best === -1 && !(c.state === 'hunt' && c.target === -1)) {
+          this.events.push({ type: 'noticed', by: sp.id });
+          this.chase.add(c);
+        }
         c.state = 'hunt';
         c.target = best;
         return;
@@ -1453,6 +1545,12 @@ export class World {
       }
     }
     if (sp.shoal) this.school(c);
+    if (!c.errand) return;
+    const dx = wrap(c.errand.x - c.x, this.tile), dz = wrap(c.errand.z - c.z, this.tile), d = Math.hypot(dx, dz);
+    if (d <= c.errand.r) return;
+    const k = 1.4 * Math.min(1, d / c.errand.r - 0.6);
+    c.gx = c.gx * 0.4 + (dx / d) * k;
+    c.gz = c.gz * 0.4 + (dz / d) * k;
   }
 
   private school(c: Creature): void {
@@ -1488,6 +1586,7 @@ export class World {
       c.age += dt;
       c.timer -= dt;
       c.full = Math.max(0, c.full - dt);
+      c.soft = Math.max(0, c.soft - dt);
       c.jaw = Math.max(0, c.jaw - dt * 1.6);
       if (c.numb > 0) {
         // Paralysed: it glides to a halt and sinks.
@@ -1507,12 +1606,14 @@ export class World {
         continue;
       }
       if (brains) {
-        if (sp.crowd && this.dist(c, p) > 66) this.recall(c);
+        if (sp.crowd && !c.errand && this.dist(c, p) > 66) this.recall(c);
         this.decide(c, DT_THINK);
       }
 
       let top = sp.speed * c.gSpeed, gx = c.gx, gy = c.gy, gz = c.gz;
       if (c.state === 'rest') top *= 0.12;
+      // On somebody's trail it takes its time.
+      else if (c.errand && sp.hunts && c.state === 'roam') top *= 0.62;
       if (c.state === 'flee') {
         top *= sp.burst * (0.6 + 0.4 * c.stamina);
         c.stamina = Math.max(0, c.stamina - dt / 5);
@@ -1604,6 +1705,11 @@ export class World {
       const v = Math.hypot(c.vx, c.vy, c.vz);
       c.phase += dt * Math.PI * 2 * (micro ? 0.6 + 0.3 * v : 0.3 + (1.5 * v) / c.size);
     }
+    for (const c of this.chase) {
+      if (c.state === 'hunt' && c.target === -1) continue;
+      this.chase.delete(c);
+      if (!this.sated.delete(c) && p.alive) this.events.push({ type: 'lost', by: c.sp.id });
+    }
   }
 
   /** Swimmers turn back before they strand; land animals turn back before they drown. */
@@ -1656,6 +1762,7 @@ export class World {
       return;
     }
     const shut = this.bearing('guard') > 0.7;
+    this.sated.add(c);
     this.hurt(sp.bite * (1 - this.guard) * this.rng.range(0.85, 1.15), micro ? 'digested' : 'eaten', sp.id);
     if (!micro && !shut) this.trace('blood', p, this.traits.size * 0.2, 1.8);
     // Thrown clear: a second of luck is all you get.
@@ -1704,8 +1811,12 @@ export class World {
     }
   }
 
+  /** You are where this swimmer cannot bring its mouth: on the mud, or in water too shallow for a body of its size. */
+  beached(c: Creature): boolean {
+    return this.stage.id === 'delta' && !c.sp.land && (this.here.water === 0 || this.layout.field.height(this.you.x, this.you.z) > SHALLOW);
+  }
   /** Whether this ground is deep enough, or dry enough, for a kind of animal. */
-  private suits(sp: Species, floor: number): boolean {
+  suits(sp: Species, floor: number): boolean {
     if (this.stage.id !== 'delta') return true;
     return sp.land ? floor >= 0.3 : floor < -1.2 - (sp.way === 'swim' ? sp.size[0] * 0.35 : 0);
   }

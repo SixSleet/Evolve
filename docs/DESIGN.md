@@ -146,6 +146,25 @@ Growing and dividing alone left nothing to look for, so every stage has places a
   holds the stories. Signs at the edge of the picture lead to the nearest place and gene, and a click on
   a sign, on the map or on Explore sends the body there. It goes around hunters and eats on the way.
 
+## Events
+
+Places alone do not change while you play. `src/sim/happenings.ts` lets something happen every 16 to 32
+seconds, with a place and a time limit: 13 kinds that feed, hunters on your trail, strangers with a gene,
+and changes of the water itself. Each kind comes once before any comes again.
+
+- **Real causes only.** Each one is something that is known to happen, or did: vents pulse with the tides,
+  bacteria swarm to dying cells within seconds, trilobites moulted in crowds.
+- **Nothing is made for it.** Animals and food are moved from out of sight, keep their number, and go
+  their own way afterwards. Renderers have fixed counts anyway. The one that lies there dead is laid out
+  as a real body and replaced once nobody is looking.
+- **Worth the trip.** At a feast you grow up to twice as fast (`You.rich`). Measured with bodies that
+  answer against bodies that just go on feeding: every one pays, by 10 to 45 percent.
+- **An answer that works.** Card, sign, map and the key C all give the same order (`answer` in
+  `src/sim/choices.ts`): go there and feed, hide, swim up. A hunter walks a trail to where you were last
+  noticed and looks elsewhere when little is to be seen of you. Large swimmers cannot follow into water
+  above `SHALLOW`. The topmost layer of the reef always keeps some oxygen, since waves stir in air.
+- **It never decides for you.** The game goes back to normal speed when something starts, nothing else.
+
 ## Simulation
 
 Fixed 60 Hz step, deterministic for a given seed.

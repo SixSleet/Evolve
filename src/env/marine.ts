@@ -346,7 +346,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
     look.exposure = p.exposure * (1 + 2.5 * (1 - glow) ** 2);
     if (stage === 'reef') {
       const { line, pulse } = deadWater(c.t, c.age);
-      water.murk.value.set(line - 1, 2.6, 0.16, smooth(0, 0.12, pulse));
+      water.murk.value.set(Math.min(line - 1, spec.surfaceY - 6.5), 2.6, 0.16, smooth(0, 0.12, pulse));
       water.murkColor.value.setRGB(0.036, 0.047, 0.026).multiplyScalar(0.35 + 0.65 * amb);
     }
   };

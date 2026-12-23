@@ -14,7 +14,7 @@ import { LAYER, type Pipeline } from '../gfx/pipeline';
 import type { Creature, World } from '../sim/world';
 import { microBody, neighbour, type MicroBody } from './micro-body';
 import { LooseDna } from './loose-dna';
-import { Puffs } from './puffs';
+import { Puffs, spilt } from './puffs';
 import { aim, Anchor, type Mood, type StageView } from './stage-view';
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
@@ -287,9 +287,11 @@ export class MicroView implements StageView {
     for (const f of w.finds) {
       anchor.at(f, tv);
       if (tv.distanceToSquared(camera.position) > 90 * 90) continue;
-      this.dna.add(tv, 3.6, f.seed, f.part, mood.time);
+      // Enzymes in the water take it apart.
+      const whole = 1 - smooth(0.2, 3, f.going ?? 0);
+      this.dna.add(tv, 3.6 * whole, f.seed, f.part, mood.time);
       // What is left of its owner.
-      swarm.push({ pos: tv.clone(), quat: aim(f.hx, 0.3, f.hz, tq).clone(), radius: 0.62, half: 0.9, color: C(0.6, 0.68, 0.72), core: C(0.7, 0.78, 0.8), density: 0.3, seed: f.seed, glow: 0.15 });
+      if (whole > 0.5) swarm.push({ pos: tv.clone(), quat: aim(f.hx, 0.3, f.hz, tq).clone(), radius: 0.62, half: 0.9, color: C(0.6, 0.68, 0.72), core: C(0.7, 0.78, 0.8), density: 0.3, seed: f.seed, glow: 0.15 });
     }
     this.dna.end();
     this.swarm.update(swarm, camera.position);
@@ -299,6 +301,7 @@ export class MicroView implements StageView {
     const { puffs } = this;
     puffs.begin();
     // Water this thick has no eddies: only what is let out of a cell drifts about.
+    for (const t of w.traces) if (t.kind === 'spill') puffs.trace(t, anchor.at(t, tv), spilt(t));
     for (const t of w.traces) if (t.kind === 'cloud' || t.kind === 'blood') puffs.trace(t, anchor.at(t, tv), t.kind === 'cloud' ? (POISON[w.lineage.id] ?? SAP) : SAP, t.kind === 'cloud' ? 0.8 : 0.6);
     puffs.end(camera);
   }
@@ -339,7 +342,7 @@ export class MicroView implements StageView {
     const { anchor, fil } = this;
     let phages = 0;
     const heroes = new Map<string, { c: Creature; d: number }[]>();
-    for (const c of w.creatures) {
+    for (const c of [...w.creatures, ...w.remains]) {
       anchor.at(c, tw);
       const d = tw.distanceTo(camera.position);
       if (d > 95) continue;

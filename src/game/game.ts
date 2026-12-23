@@ -274,10 +274,16 @@ export class Game {
 
   // --- worlds -----------------------------------------------------------------
 
+  /** Off for tests that need the place to themselves. */
+  lively = true;
+  /** What happened lately, in earlier lives too, so that it does not happen again at once. */
+  private recent: string[] = [];
   private makeWorld(run: Run, day?: number): World {
+    // Two genes lie about from the start, a third turns up with an event.
+    const [first, second, ...spare] = strays(run, 3);
     const w = new World({
       lineage: run.lineage, genome: run.genome.slice(), legacy: legacyOf(run), seed: run.seed + run.generation * 31 + run.path.length * 1009, age: ageOf(run), harm: this.settings.gentle ? 0.5 : 1,
-      map: mapOf(run), found: run.places, chart: unpack(run.chart), strays: strays(run), ...(day === undefined ? {} : { start: day }),
+      map: mapOf(run), found: run.places, chart: unpack(run.chart), strays: [first, second].filter((g) => g !== undefined), lively: this.lively, spare, recent: this.recent, ...(day === undefined ? {} : { start: day }),
     });
     for (const [id, g] of Object.entries(run.genes)) w.setGenes(id, g);
     return w;
@@ -658,6 +664,21 @@ export class Game {
         const c = w.creatures.find((q) => q.state === 'hunt' && q.target === -1 && q.sp.id === e.by);
         return this.hud.note(`${name(e.by)} has noticed you`, 'warn', 4, c ? { label: 'Get away', run: () => this.mind.give({ kind: 'avoid', id: c.id }) } : undefined);
       }
+      case 'lost': return this.hud.note(`${name(e.by)} has lost you`, 'good', 4);
+      case 'happen': {
+        const h = w.happenings?.now.find((q) => q.id === e.id);
+        if (!h) return;
+        this.recent = [...this.recent, h.kind.id].slice(-5);
+        // There is something to decide, so not at three times the speed of life.
+        if (this.rate > 1) this.setRate(1);
+        return h.kind.omen === 'bad' ? this.sound.warn() : this.sound.news();
+      }
+      case 'arrive': return this.sound.tick();
+      case 'over':
+        if (e.id === 'hunter' && !e.met) this.hud.note('The hunter has moved on without noticing you.', 'good', 5);
+        else if (e.id === 'rain') this.hud.note('The rain is over. On land your skin will dry out again.', 'plain', 5);
+        else if (e.id === 'dead') this.hud.note('The dead water has sunk back.', 'plain', 5);
+        return;
       case 'use': {
         const a = w.abilities.find((q) => q.id === e.id)!;
         this.sound.use(a.strike!.kind);
@@ -724,6 +745,9 @@ export class Game {
       case 'speed3': return this.setRate(3);
       case 'menu': return this.pause();
       case 'map': return this.pause('map');
+      case 'event':
+        if (!this.hud.news.act(this.world)) this.hud.note('Nothing is going on nearby at the moment.', 'plain', 3);
+        return;
       case 'escape':
         if (this.hud.pie.open) return this.closeMenu();
         if (this.hud.forget()) return;

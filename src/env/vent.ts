@@ -6,7 +6,7 @@ import { globals } from '../gfx/globals';
 import { lit } from '../gfx/lit';
 import { MicroWorld } from '../gfx/micro';
 import { defaultLook, LAYER, type Pipeline } from '../gfx/pipeline';
-import { plumeStrength } from '../sim/conditions';
+import { strengthNow } from '../sim/conditions';
 import type { Layout } from '../sim/layout';
 import { Dust } from './dust';
 import type { Environment } from './environment';
@@ -201,7 +201,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
         // Draw the copy of each column that is nearest to the viewer.
         const x = p.x - field.size * Math.round((p.x - globals.uEye.value.x) / field.size);
         const z = p.z - field.size * Math.round((p.z - globals.uEye.value.z) / field.size);
-        world.plumes[i]!.set(x, z, p.width, 0.16 * plumeStrength(p, c.t, c.age));
+        world.plumes[i]!.set(x, z, p.width, 0.16 * strengthNow(p, c));
         world.plumeSway[i]!.set(field.height(p.x, p.z), p.phase);
       });
     },

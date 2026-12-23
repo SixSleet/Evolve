@@ -42,7 +42,8 @@ const say = (ok, name, more = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${more ? ` (${more})` : ''}`);
 };
 
-async function open(name) {
+/** `lively`: things happen by themselves. Only wanted where they are the point, they would get in the way elsewhere. */
+async function open(name, lively = false) {
   const page = await browser.newPage({ viewport: { width: W, height: H } });
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
@@ -51,6 +52,7 @@ async function open(name) {
   await page.addInitScript((resolution) => localStorage.getItem('evolve.settings.v1') ?? localStorage.setItem('evolve.settings.v1', JSON.stringify({ quality: 'low', resolution, volume: 0 })), shots ? 0.35 : 0.2);
   await page.goto(base);
   await page.waitForFunction(() => window.__game?.world && window.__game.view, null, { timeout: 60000 });
+  await page.evaluate((on) => void (window.__game.lively = on), lively);
   const p = {
     page, errors, name,
     get: (f, arg) => page.evaluate(f, arg),
@@ -357,7 +359,7 @@ async function screens() {
   await get(() => void window.__game.skipTo('luca', ['etherLipids', 'skeleton', 'granules']));
   await until(() => window.__game.mode === 'play' && document.querySelector('.aim.ready'));
   await page.waitForTimeout(400);
-  const next = await get(() => { const w = document.querySelector('.way:not(.unknown, .dna)'), a = w.getBoundingClientRect(); return { says: document.querySelector('.aim').innerText.replace(/\n+/g, ', '), marked: !w.hidden && a.top > 0 && a.top < innerHeight }; });
+  const next = await get(() => { const w = document.querySelector('.way:not(.unknown, .dna, .event)'), a = w.getBoundingClientRect(); return { says: document.querySelector('.aim').innerText.replace(/\n+/g, ', '), marked: !w.hidden && a.top > 0 && a.top < innerHeight }; });
   say(/Next step: leave the vent/.test(next.says) && next.marked, 'the next step is spelled out and marked in the water', JSON.stringify(next));
   await get(() => { const g = window.__game; g.run.offered = []; g.openEvolve(); });
   await page.waitForTimeout(300);
@@ -465,8 +467,59 @@ async function stages(list) {
   await p.end();
 }
 
+/** Things that happen while you play. */
+async function events() {
+  const p = await open('events', true);
+  const { get, until, page } = p, order = () => get(() => window.__game.mind.order);
+  const card = () => get(() => { const e = document.querySelector('section.event'); return e && { text: e.innerText.replace(/\n+/g, ', '), button: e.querySelector('button').innerText.replace(/\n+/g, ' '), bad: e.classList.contains('bad') }; });
+  await get(() => void window.__game.skipTo('luca', []));
+  await until(() => window.__game.mode === 'play' && window.__game.world.lineage.id === 'luca');
+  await page.keyboard.press('c');
+  say(await until(() => /Nothing is going on/.test(document.querySelector('.notes').innerText)), 'C says when nothing is going on');
+  await page.keyboard.press('3');
+  await get(() => { const w = window.__game.world; w.happenings.wait = 1e9; w.creatures.forEach((c) => (c.sp.hunts ? (c.y = 900) : 0)); w.happenings.begin('pores'); });
+  say(await until(() => document.querySelector('section.event')), 'what happens is announced');
+  const a = await card();
+  say(/chimney wall/.test(a.text) && /away/.test(a.text) && /Go there/.test(a.button) && !a.bad, 'with what there is to get and how far it is', JSON.stringify(a));
+  say(await get(() => window.__game.rate) === 1, 'time slows down for it');
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(300);
+  say(await until(() => { const s = [...document.querySelectorAll('.way.event')].find((e) => !e.hidden), r = s?.querySelector('svg').getBoundingClientRect(); return !!r && r.width > 10 && Math.abs((r.left + r.right) / 2 - window.__game.hud.event.x) < 2 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }), 'a sign shows where');
+  await p.shot('card');
+  await page.keyboard.press('c');
+  await page.waitForTimeout(150);
+  say((await order())?.kind === 'visit', 'C sends the body there', JSON.stringify(await order()));
+  await page.keyboard.press('m');
+  await until(() => document.querySelector('.mappage .spot'));
+  say(await get(() => /chimney wall/.test(document.querySelector('.guide li').innerText) && !!document.querySelector('.spot.good')), 'the map has it first in the list');
+  await p.shot('map');
+  await page.keyboard.press('m');
+  await until(() => window.__game.mode === 'play');
+  await get(() => { const g = window.__game, w = g.world, h = w.happenings.now[0], y = w.you; Object.assign(y, { x: h.x + h.r + 5, z: h.z, y: h.y + 1, grace: 1e9 }); });
+  await page.keyboard.press(' ');
+  say(await until(() => /You are there/.test(document.querySelector('section.event')?.innerText ?? '')), 'the card knows when you have arrived', (await card())?.button);
+  await get(() => { const h = window.__game.world.happenings.now[0]; h.age = h.life - 1; });
+  say(await until(() => !document.querySelector('section.event') && ![...document.querySelectorAll('.way.event')].some((e) => !e.hidden)), 'and it goes when it is over');
+
+  await get(() => void window.__game.skipTo('arthropod', []));
+  await until(() => window.__game.mode === 'play' && window.__game.world.lineage.id === 'arthropod', null, 60000);
+  await get(() => { const w = window.__game.world; w.happenings.wait = 1e9; w.happenings.begin('carcass'); w.happenings.begin('hunter'); });
+  await until(() => document.querySelectorAll('section.event').length === 2);
+  const b = await card();
+  say(b.bad && /comes this way/.test(b.text) && /Hide/.test(b.button), 'a hunter comes first', JSON.stringify(b));
+  await page.keyboard.press(' ');
+  await p.press('section.event.second button');
+  await page.waitForTimeout(150);
+  say((await order())?.kind === 'visit', 'the button of the other one still works');
+  await page.keyboard.press('c');
+  await page.waitForTimeout(150);
+  say((await order())?.kind === 'hide', 'C hides from the hunter');
+  await p.shot('two');
+  await p.end();
+}
+
 const only = process.argv[2];
-const jobs = [['controls', controls], ['screens', screens], ['explore', explore], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['land', () => stages(['tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
+const jobs = [['controls', controls], ['screens', screens], ['explore', explore], ['events', events], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['land', () => stages(['tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
 // Two at a time: every page draws in software, and more of them only slow each other down.
 const lane = async () => {
   for (let j; (j = jobs.shift()); ) await j[1]().catch((e) => say(false, j[0], e.message.split('\n')[0]));

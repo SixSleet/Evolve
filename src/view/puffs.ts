@@ -3,12 +3,19 @@ import type { Lamp } from '../env/environment';
 import { globals } from '../gfx/globals';
 import { noiseVolume } from '../gfx/noise';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
+import type { Cloud } from '../sim/happenings';
 import type { Trace } from '../sim/world';
 
 interface Sprite { x: number; y: number; z: number; r: number; opacity: number; color: THREE.Color; seed: number; far: number }
 
 const smooth = (a: number, b: number, x: number) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 const hash = (x: number) => { const s = Math.sin(x * 127.1) * 43758.5453; return s - Math.floor(s); };
+
+/** What an event leaves hanging in the water. Mud has the colour of the ground, so it can be given. */
+export const spilt = (t: Trace, mud?: THREE.Color): THREE.Color => (t.of === 'mud' && mud) || SPILT[t.of as Cloud];
+const SPILT: Record<Cloud, THREE.Color> = {
+  sap: new THREE.Color(0.8, 0.82, 0.66), ash: new THREE.Color(0.4, 0.38, 0.37), bloom: new THREE.Color(0.36, 0.5, 0.17), mud: new THREE.Color(0.42, 0.34, 0.25), flesh: new THREE.Color(0.68, 0.5, 0.42),
+};
 
 /**
  * Clouds in the water: stirred-up mud, blood, poison, slime. Each is a heap of soft sprites with
@@ -133,6 +140,7 @@ export class Puffs {
   /** Spreads a trace of the simulation out around `at`. `size` is the player's, in world units. */
   trace(t: Trace, at: THREE.Vector3, color: THREE.Color, dense = 1): void {
     const { age, life, r, seed } = t;
+    if (t.kind === 'spill') return this.spill(t, at, color, dense);
     const out = 1 - smooth(life * 0.4, life, age);
     const [n, thick, wide, grain] = t.kind === 'cloud' ? [30, 0.34, 0.82, 0.3] : t.kind === 'dust' ? [4, 0.34, 1.5, 1.15] : t.kind === 'blood' ? [6, 0.5, 1.7, 1.5] : [4, 0.16, 2, 1.8];
     const ease = 1 - Math.exp((-age / life) * (t.kind === 'cloud' ? 7 : 4));
@@ -143,6 +151,18 @@ export class Puffs {
       const d = r * wide * ease * (0.3 + 0.7 * Math.sqrt(hash(s * 17.3 + 0.7)));
       const lift = t.kind === 'dust' ? 0.35 * r * ease * (1 + s) : t.kind === 'blood' ? 0.4 * r * ease : 0;
       this.add(at.x + Math.cos(a) * k * d, at.y + y * d * (t.kind === 'dust' ? 0.35 : 1) + lift, at.z + Math.sin(a) * k * d, r * grain * (0.3 + 0.7 * ease) * (0.7 + 0.6 * s), thick * dense * out * start, color, s);
+    }
+  }
+
+  /** Large, thin, and there for a minute: seen from afar it shows where something is going on. */
+  private spill(t: Trace, at: THREE.Vector3, color: THREE.Color, dense: number): void {
+    const { age, life, r, seed } = t, open = 0.35 + 0.65 * (1 - Math.exp(-age / 5)), thick = 0.5 * dense * smooth(0, 2.5, age) * (1 - smooth(life - 14, life, age));
+    // Ash and dead algae come down from above, everything else spreads from where it was let out.
+    const falls = t.of === 'ash' || t.of === 'bloom';
+    for (let i = 0; i < 30; i++) {
+      const s = hash(seed * 91.7 + i * 1.618), q = hash(s * 17.3 + 0.7), a = i * 2.39996 + seed * 6.28 + age * 0.012 * (s - 0.5), d = r * open * Math.sqrt((i + 0.5) / 30);
+      const y = falls ? r * 1.1 * (1 - ((age * (0.03 + 0.02 * q) + s) % 1) * 1.5) : r * open * (q - 0.42) * 1.1;
+      this.add(at.x + Math.cos(a) * d, at.y + y, at.z + Math.sin(a) * d, r * (0.3 + 0.24 * s) * (0.5 + 0.5 * open), thick * (falls ? smooth(1.15, 0.7, Math.abs(y) / r) : 1) * (1.15 - 0.5 * (d / r)), color, s);
     }
   }
 

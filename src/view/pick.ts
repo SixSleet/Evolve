@@ -78,8 +78,8 @@ export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vect
   };
 
   if (only !== 'place') {
-    for (const c of w.creatures) {
-      if (c.state === 'dead' || c.state === 'held') continue;
+    for (const c of [...w.creatures, ...w.remains]) {
+      if (c.state === 'held') continue;
       const px = vx(c), pz = vz(c);
       let py = c.y, k = 0, r = c.size, hx = c.hx, hy = c.hy, hz = c.hz, ring = c.size * 1.25;
       if (!micro) {
@@ -109,6 +109,7 @@ export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vect
       offer({ kind: 'self' }, body.x, body.y, body.z, t, gap, micro ? size * 1.1 : size * 0.15, micro ? size * 1.5 : size * 0.6, 5, 12);
     }
     for (const find of w.finds) {
+      if (find.going !== undefined) continue;
       const px = vx(find), pz = vz(find), loose = find.kind === 'dna';
       const [t, gap] = approach(px, find.y, pz, find.hx, 0, find.hz, loose ? 0 : size * 0.36);
       offer({ kind: 'find', find, id: find.id }, px, find.y, pz, t, gap, loose ? 3 : size * 0.17, loose ? 4.4 : size * 0.6, SLACK + 6);
