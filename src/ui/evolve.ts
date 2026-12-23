@@ -4,7 +4,7 @@ import { LINEAGES, type Transition } from '../sim/lineages';
 import { mutation, openRoads, roadsClosedBy, type Run } from '../sim/run';
 import { TRAIT_LABEL, type Traits, type TraitKey } from '../sim/traits';
 import { TREES } from '../sim/trees';
-import { fill, h, svg } from './dom';
+import { fill, h, svg, uiScale } from './dom';
 import { icon } from './icons';
 import { price } from './skills';
 
@@ -179,12 +179,12 @@ export class EvolveScreen {
 
   private drawTree(): void {
     const tree: Tree = TREES[this.run.lineage];
-    const room = this.map.clientWidth || innerWidth * 0.6;
+    const room = this.map.clientWidth || (innerWidth * 0.6) / uiScale();
     const { spots, width, height, heads, box } = arrange(tree, room);
     // On a wide screen the body stands between the tree and the details, otherwise above the details.
-    this.gap = room - width;
+    this.gap = (room - width) * uiScale();
     this.el.classList.toggle('wide', this.gap > 300);
-    this.el.style.setProperty('--tree', `${width}px`);
+    this.el.style.setProperty('--tree', `${width * uiScale()}px`);
     const at = (id: string) => spots.find((s) => s.m.id === id)!;
     const lines = svg('svg', { width, height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true' });
     for (const s of spots)

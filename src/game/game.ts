@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sound } from '../audio/sound';
-import { Pipeline, QUALITY } from '../gfx/pipeline';
+import { globals } from '../gfx/globals';
+import { Pipeline } from '../gfx/pipeline';
 import { Behaviour, same } from '../sim/behaviour';
 import { Bot } from '../sim/bot';
 import { choices, labelOf, rockKind, type Choice, type Label, type Thing } from '../sim/choices';
@@ -14,6 +15,8 @@ import { EvolveScreen } from '../ui/evolve';
 import { Hud, type CameraMode } from '../ui/hud';
 import { CENTRE } from '../ui/pie';
 import { SKILL_KEYS } from '../ui/skills';
+import { builtIn, PRESETS, qualityOf, restore, settingsPage, type Settings } from '../ui/settings';
+import { Meter } from './meter';
 import * as screens from '../ui/screens';
 import { CAUSE, explain, metres } from '../ui/text';
 import { ChaseCamera } from '../view/camera';
@@ -26,13 +29,14 @@ import { Controls, type Key } from './input';
 type Mode = 'title' | 'play' | 'evolve' | 'birth' | 'dead' | 'screen';
 const SETTINGS = 'evolve.settings.v1';
 const TAUGHT = 'evolve.taught.v1';
+/** Set when the graphics card gave up and the settings were lowered. */
+const EASED = 'evolve.eased.v1';
 const NEVER = new THREE.Color(1, 1, 1);
 /** Where the camera starts: well above and behind, far enough back to see what is coming. */
 const HOME = { pitch: -0.42, micro: 2.6, macro: 1.75 };
 /** Time nearly stops while a menu is open. */
 const MENU_PACE = 0.12;
 /** Automatic graphics start at the top and climb down until the frame rate holds. */
-const AUTO = ['high', 'medium', 'low'] as const;
 
 /** Storage can be missing or forbidden, for example inside a sandboxed frame. The game then runs without saving. */
 const store: Store = (() => {
@@ -52,7 +56,7 @@ export class Game {
   readonly controls: Controls;
   readonly hud: Hud;
   readonly sound = new Sound();
-  readonly settings: screens.Settings;
+  readonly settings: Settings;
   mode: Mode = 'title';
   run: Run | null = null;
   world!: World;
@@ -82,14 +86,15 @@ export class Game {
   private previewing: readonly string[] | null = null;
   private deathDelay = 0;
   private lastDeath: { cause: Cause; by?: string } | null = null;
-  private pace = { sum: 0, n: 0, scale: 1, good: 0 };
-  private rung = 0;
+  private readonly meter = new Meter();
+  /** Pictures per second, for those who want to see it. */
+  private readonly speed = document.createElement('output');
   private busy = false;
   private returnTo: (() => void) | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly canvas: HTMLCanvasElement) {
-    this.settings = { ...screens.DEFAULTS, ...this.readSettings() };
-    this.pipeline = new Pipeline(canvas, QUALITY[this.preset()]);
+    this.settings = restore(store.getItem(SETTINGS));
+    this.pipeline = new Pipeline(canvas, qualityOf(this.settings));
     this.hud = new Hud({
       rate: (r) => this.setRate(r), drop: (i) => this.mind.drop(i), instinct: () => this.key('instinct'), camera: (m) => this.setCamera(m), menu: () => this.pause(),
       choose: (c, later) => this.act(c, later), depth: (y) => {
@@ -119,8 +124,9 @@ export class Game {
       }
     }, true);
     this.evolve = new EvolveScreen({ preview: (g) => this.preview(g), choose: (id) => this.choose(id), tick: () => this.sound.tick() });
+    this.speed.className = 'speed';
     this.overlay.className = 'overlay';
-    root.append(this.hud.column.el, this.hud.el, this.overlay);
+    root.append(this.hud.column.el, this.hud.el, this.overlay, this.speed);
     addEventListener('resize', () => {
       this.resize();
       this.evolve.fit();
@@ -135,6 +141,12 @@ export class Game {
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       if (this.run) save(this.run, store);
+      // Right after a change or a start, the picture most likely asked for more than the graphics card has.
+      // Reloading with the same settings would only end the same way.
+      if (performance.now() - this.since < 60000) {
+        store.setItem(SETTINGS, JSON.stringify({ ...this.settings, ...(this.settings.resolution > 1 ? { resolution: 1 } : PRESETS.low) }));
+        store.setItem(EASED, '1');
+      }
       location.reload();
     });
     this.applySettings();
@@ -143,67 +155,83 @@ export class Game {
 
   // --- settings and quality ---------------------------------------------------
 
-  private readSettings(): Partial<screens.Settings> {
-    try {
-      return JSON.parse(store.getItem(SETTINGS) ?? '{}') as Partial<screens.Settings>;
-    } catch {
-      return {};
-    }
-  }
-  private preset(): keyof typeof QUALITY {
-    const q = this.settings.quality;
-    if (q !== 'auto') return q;
-    return AUTO[this.rung]!;
-  }
+  /** When the settings last changed. */
+  private since = 0;
   private applySettings = (): void => {
-    this.sound.setVolume(this.settings.volume);
-    const q = QUALITY[this.preset()];
-    if (q !== this.pipeline.quality) {
-      this.pace.scale = 1;
-      this.pipeline.setQuality(q);
-      this.resize();
-    }
+    this.since = performance.now();
+    const s = this.settings, { pipeline } = this, q = qualityOf(s);
+    this.sound.setVolume(s.volume);
+    if ((Object.keys(q) as (keyof typeof q)[]).some((k) => q[k] !== pipeline.quality[k])) pipeline.setQuality(q);
+    Object.assign(pipeline.taste, { bright: s.bright, sharp: s.sharp, grain: s.grain });
+    this.root.style.setProperty('--ui', String(s.size));
+    this.root.classList.toggle('middle', s.middle);
+    this.speed.hidden = !s.showRate;
+    this.resize();
+    void this.refresh();
     try {
-      store.setItem(SETTINGS, JSON.stringify(this.settings));
+      store.setItem(SETTINGS, JSON.stringify(s));
     } catch {
       /* Not saved, still applied. */
     }
   };
+  /** Shadows, rays and cells are built into the scenery. When they change it is built anew, while the old one stays on screen. */
+  private async refresh(): Promise<void> {
+    if (this.refreshing) return;
+    this.refreshing = true;
+    while (this.view && this.built !== builtIn(this.settings)) {
+      const w = this.world, want = builtIn(this.settings), next = await createView(this.pipeline, w);
+      if (w !== this.world || !this.view) {
+        next.dispose();
+        continue;
+      }
+      this.view.dispose();
+      this.view = next;
+      this.built = want;
+      next.adopt(w, w.opts.genome);
+      this.meter.settle();
+    }
+    this.refreshing = false;
+  }
+  private refreshing = false;
+  /** The settings the scenery was built with. */
+  private built = '';
+
+  /** What is being drawn right now, in words. */
+  private drawing = (): string => {
+    const { width: w, height: h, unaided } = this.pipeline, { rate } = this.meter;
+    return `Drawing ${w} × ${h} pixels${rate ? ` at ${Math.round(rate)} ${Math.round(rate) === 1 ? 'frame' : 'frames'} per second` : ''}.${unaided ? ' Your browser is not using your graphics card. Turn on hardware acceleration in the browser settings.' : ''}`;
+  };
+  private openSettings(back: () => void): void {
+    store.removeItem(EASED);
+    const done = () => {
+      this.page = null;
+      back();
+    };
+    this.resume = done;
+    this.page = settingsPage({ settings: this.settings, changed: this.applySettings, drawing: this.drawing, back: done });
+    this.show(this.page, false);
+  }
+  private page: ReturnType<typeof settingsPage> | null = null;
+
   resize(): void {
-    const w = innerWidth, hgt = innerHeight;
-    // A 4K screen gains little here and costs four times as much.
-    const most = this.preset() === 'ultra' ? 4.2e6 : this.preset() === 'high' ? 2.4e6 : 1.6e6;
-    const dpr = Math.min(devicePixelRatio || 1, Math.sqrt(most / (w * hgt)));
+    const w = innerWidth, hgt = innerHeight, s = this.settings, out = devicePixelRatio || 1;
     this.camera.aspect = w / hgt;
     this.camera.updateProjectionMatrix();
-    this.pipeline.resize(w, hgt, dpr * this.pace.scale);
+    this.root.classList.toggle('compact', w / s.size < 1420);
+    this.root.classList.toggle('tiny', w / s.size < 1080);
+    this.pipeline.resize(w, hgt, out, out * s.resolution);
   }
-  /** Keeps the frame rate up by drawing fewer pixels when the machine cannot keep pace. */
-  private keepPace(ms: number): void {
-    const p = this.pace;
-    // A long gap is a hidden tab or a shader being compiled, not a slow machine.
-    if (ms > 1500 || document.hidden) return;
-    p.sum += Math.min(ms, 300);
-    p.n++;
-    if (p.n < 40 && p.sum < 1800) return;
-    const avg = p.sum / p.n;
-    p.sum = p.n = 0;
-    if (avg > 23) {
-      p.good = 0;
-      // Cheaper effects first, then fewer pixels: a soft picture is the last resort.
-      if (this.settings.quality === 'auto' && this.rung < AUTO.length - 1 && (p.scale < 0.8 || avg > 34)) {
-        this.rung = avg > 60 ? AUTO.length - 1 : this.rung + 1;
-        p.scale = 1;
-        this.pipeline.setQuality(QUALITY[this.preset()]);
-      } else if (p.scale > 0.42) p.scale = Math.max(0.42, p.scale * (avg > 90 ? 0.5 : avg > 40 ? 0.72 : 0.87));
-      else return;
-      this.resize();
-    } else if (avg < 17.6 && p.scale < 1 && ++p.good > 10) {
-      p.scale = Math.min(1, p.scale * 1.12);
-      p.good = 0;
-      this.resize();
+  /** Once a second: how fast it runs, and one hint if that is far too slow. Changing something is up to the player. */
+  private measure(ms: number): void {
+    if (!this.meter.frame(ms)) return;
+    this.speed.textContent = `${Math.round(this.meter.rate)} fps`;
+    this.page?.tick();
+    if (this.meter.slow && !this.hinted && this.mode === 'play') {
+      this.hinted = true;
+      this.hud.note('This runs slowly here. A lower resolution or simpler shadows help most.', 'warn', 14, { label: 'Settings', run: () => this.pause('settings') });
     }
   }
+  private hinted = false;
 
   /** Moves the subject off centre, in half screens. */
   private frameSubject(right: number, up: number): void {
@@ -245,9 +273,11 @@ export class Game {
   private async stage(w: World, genome: readonly string[]): Promise<void> {
     if (this.view && this.world?.stage.id === w.stage.id && this.world.lineage.id === w.lineage.id) this.world = w;
     else {
-      const next = await createView(this.pipeline, w);
+      const want = builtIn(this.settings), next = await createView(this.pipeline, w);
       this.view?.dispose();
       this.view = next;
+      this.built = want;
+      this.meter.settle();
       this.world = w;
     }
     this.view!.adopt(w, genome);
@@ -284,21 +314,30 @@ export class Game {
     this.mode = 'title';
     this.rest();
     this.run = null;
-    const saved = load(store);
     this.cam.setFree(false);
     this.own = null;
     this.frameSubject(0.36, 0);
     this.hud.column.set(4200);
-    this.show(screens.title({
-      saved, settings: this.settings, changed: this.applySettings,
-      play: () => void this.begin(saved!), fresh: () => { forget(store); void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1)); },
-    }), false);
+    this.titlePage();
     // Something lives behind the title: the bot, as a cell at the vent.
     const w = new World({ lineage: 'luca', genome: ['etherLipids', 'archaellum', 'skeleton'], seed: 11, age: 0.3, harm: 0 });
     this.fade = 1;
     await this.stage(w, w.opts.genome);
     this.fadeTo = 0;
   }
+
+  private warning(): string | null {
+    if (this.pipeline.unaided) return 'Your browser draws this without your graphics card, so it will be slow. Turn on hardware acceleration in the browser settings, then reload.';
+    return store.getItem(EASED) ? 'The graphics card gave up at the last settings, so the picture is simpler now. You can change it in the settings.' : null;
+  }
+  private titlePage = (): void => {
+    const saved = load(store);
+    this.resume = null;
+    this.show(screens.title({
+      saved, warning: this.warning(), settings: () => this.openSettings(this.titlePage),
+      play: () => void this.begin(saved!), fresh: () => { forget(store); void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1)); },
+    }), false);
+  };
 
   private async begin(run: Run): Promise<void> {
     if (this.busy) return;
@@ -478,7 +517,7 @@ export class Game {
   }
 
   /** Stops the world. With `genome`, goes straight to the mutation tree and back to the game from there. */
-  pause(genome = false): void {
+  pause(to: 'menu' | 'genome' | 'settings' = 'menu'): void {
     if (this.mode !== 'play') return;
     this.mode = 'screen';
     this.rest();
@@ -503,12 +542,13 @@ export class Game {
       this.resume = resume;
       this.ownView();
       this.show(screens.paused({
-        run, settings: this.settings, changed: this.applySettings, resume, quit: () => void this.showTitle(),
+        run, settings: () => this.openSettings(menu), resume, quit: () => void this.showTitle(),
         genome: () => look(menu),
         stay: () => { stay(run); save(run, store); this.finish(); },
       }));
     };
-    if (genome) look(resume);
+    if (to === 'genome') look(resume);
+    else if (to === 'settings') this.openSettings(resume);
     else menu();
   }
 
@@ -586,6 +626,7 @@ export class Game {
     const bar = (id: string) => (this.root.querySelector(`.bar [data-id="${id}"]`) as HTMLElement | null)?.click();
     switch (k) {
       case 'pause': return this.setRate(0);
+      case 'settings': return this.pause('settings');
       case 'speed1': return this.setRate(1);
       case 'speed2': return this.setRate(2);
       case 'speed3': return this.setRate(3);
@@ -684,7 +725,7 @@ export class Game {
     if (fromMenu) this.hud.did('thing');
     switch (c.act) {
       case 'divide': case 'together': return this.confirm();
-      case 'genome': return this.pause(true);
+      case 'genome': return this.pause('genome');
       case 'about': return about ? this.explain(about.thing) : undefined;
     }
     if (!c.order) return;
@@ -702,12 +743,19 @@ export class Game {
 
   // --- the frame -----------------------------------------------------------------------
 
+  /** With a limit on the frame rate, when the next picture is due. */
+  private due = 0;
   private loop = (now: number): void => {
     requestAnimationFrame(this.loop);
+    const { limit } = this.settings;
+    if (limit) {
+      if (now < this.due - 1) return;
+      this.due = Math.max(this.due + 1000 / limit, now);
+    }
     const ms = this.last ? now - this.last : 16;
     this.last = now;
     if (document.hidden) return;
-    this.keepPace(ms);
+    this.measure(ms);
     this.frame(Math.min(0.1, ms / 1000));
   };
 
@@ -761,9 +809,11 @@ export class Game {
     view.update(w, this.camera, mood);
     this.cam.behind = this.settings.behind && mode === 'play' && pace > 0;
     this.cam.update(w, view.pos, view.framing, dt, this.time);
+    const blur = this.cam.depthOfField * this.settings.blur;
+    globals.uBlur.value = blur;
     view.env.update(this.camera, view.pos, this.time, this.cam.focus);
     if (mode === 'play') this.interface(dt);
-    this.pipeline.render(frameOf(view, this.camera, this.time, this.cam.focus, this.fade, this.cam.depthOfField));
+    this.pipeline.render(frameOf(view, this.camera, this.time, this.cam.focus, this.fade, blur));
   }
 
   /** Everything on screen that is not the world. */

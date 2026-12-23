@@ -117,7 +117,7 @@ void main() {
   vec4 s = texture2D(tScene, vUv);
   vec4 b = texture2D(tBlur, vUv);
   float px = abs(cocAt(s.a)) * uHeight;
-  float k = max(smoothstep(0.6, 2.6, px), b.a);
+  float k = max(smoothstep(1.0, 3.2, px), b.a);
   gl_FragColor = vec4(mix(s.rgb, b.rgb, k), s.a);
 }`;
 
@@ -219,18 +219,12 @@ void main() {
   gl_FragColor = vec4(clamp(c, 0.0, 1.0) * (1.0 - uFade), 1.0);
 }`;
 
-/** FXAA (console variant) plus luminance-dependent film grain. */
-export const FINISH = /* glsl */ `
+/** FXAA (console variant), at the size the picture is drawn in. */
+export const SMOOTH = /* glsl */ `
 uniform sampler2D tMap;
 uniform vec2 uTexel;
-uniform float uGrain, uTime;
 varying vec2 vUv;
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-float hash(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * vec3(443.897, 441.423, 437.195));
-  q += dot(q, q.yzx + 19.19);
-  return fract((q.x + q.y) * q.z);
-}
 void main() {
   vec3 m = texture2D(tMap, vUv).rgb;
   float lM = luma(m);
@@ -241,7 +235,8 @@ void main() {
   float lo = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
   float hi = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
   vec3 c = m;
-  if (hi - lo > max(0.035, hi * 0.1)) {
+  // Fine texture stays as it is: only real edges are smoothed.
+  if (hi - lo > max(0.06, hi * 0.14)) {
     vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
     float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
     float inv = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
@@ -251,8 +246,43 @@ void main() {
     float lB = luma(b);
     c = (lB < lo || lB > hi) ? a : b;
   }
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+/**
+ * Drawn at the full size of the screen: Catmull-Rom enlargement where the picture is smaller,
+ * contrast-adaptive sharpening (after AMD's CAS), and film grain of one real pixel.
+ */
+export const FINISH = /* glsl */ `
+uniform sampler2D tMap;
+uniform vec2 uTexel;
+uniform float uGrain, uTime, uSharp, uEnlarge;
+varying vec2 vUv;
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+float hash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(443.897, 441.423, 437.195));
+  q += dot(q, q.yzx + 19.19);
+  return fract((q.x + q.y) * q.z);
+}
+/** Catmull-Rom in five bilinear fetches (Jimenez 2016). */
+vec3 enlarge(vec2 uv) {
+  vec2 p = uv / uTexel, c = floor(p - 0.5) + 0.5, f = p - c;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2, a = (c - 1.0) * uTexel, b = (c + w2 / w12) * uTexel, d = (c + 2.0) * uTexel;
+  vec4 s = vec4(texture2D(tMap, vec2(b.x, a.y)).rgb, 1.0) * (w12.x * w0.y) + vec4(texture2D(tMap, vec2(a.x, b.y)).rgb, 1.0) * (w0.x * w12.y)
+    + vec4(texture2D(tMap, b).rgb, 1.0) * (w12.x * w12.y) + vec4(texture2D(tMap, vec2(d.x, b.y)).rgb, 1.0) * (w3.x * w12.y) + vec4(texture2D(tMap, vec2(b.x, d.y)).rgb, 1.0) * (w12.x * w3.y);
+  return max(s.rgb / s.a, 0.0);
+}
+void main() {
+  vec3 c = uEnlarge > 0.5 ? enlarge(vUv) : texture2D(tMap, vUv).rgb;
+  vec3 n = texture2D(tMap, vUv - vec2(0.0, uTexel.y)).rgb, s = texture2D(tMap, vUv + vec2(0.0, uTexel.y)).rgb;
+  vec3 e = texture2D(tMap, vUv + vec2(uTexel.x, 0.0)).rgb, w = texture2D(tMap, vUv - vec2(uTexel.x, 0.0)).rgb;
+  float lC = luma(c), lN = luma(n), lS = luma(s), lE = luma(e), lW = luma(w);
+  float lo = min(lC, min(min(lN, lS), min(lE, lW))), hi = max(lC, max(max(lN, lS), max(lE, lW)));
+  float k = -sqrt(clamp(min(lo, 1.0 - hi) / max(hi, 1e-3), 0.0, 1.0)) * uSharp;
+  c = clamp((c + (n + s + e + w) * k) / (1.0 + 4.0 * k), 0.0, 1.0);
   float l = luma(c);
-  float n = hash(gl_FragCoord.xy + fract(uTime * 7.13) * 311.7) + hash(gl_FragCoord.xy * 1.37 + fract(uTime * 3.71) * 173.3) - 1.0;
-  c += n * uGrain * (0.35 + 0.65 * (1.0 - l)) * sqrt(max(l, 0.004)) ;
+  float g = hash(gl_FragCoord.xy + fract(uTime * 7.13) * 311.7) + hash(gl_FragCoord.xy * 1.37 + fract(uTime * 3.71) * 173.3) - 1.0;
+  c += g * uGrain * (0.35 + 0.65 * (1.0 - l)) * sqrt(max(l, 0.004));
   gl_FragColor = vec4(c, 1.0);
 }`;

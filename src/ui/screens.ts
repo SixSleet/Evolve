@@ -4,27 +4,13 @@ import { STAGES } from '../sim/stages';
 import { h } from './dom';
 import { ago, eraAt } from './time';
 
-export interface Settings {
-  quality: 'auto' | 'low' | 'medium' | 'high' | 'ultra';
-  volume: number;
-  /** How fast the camera turns with the mouse. */
-  sensitivity: number;
-  gentle: boolean;
-  /** Without orders, the body looks after itself. */
-  instinct: boolean;
-  /** The camera stays where it is put instead of following. */
-  free: boolean;
-  /** While following, the camera turns with the body. */
-  behind: boolean;
-}
-export const DEFAULTS: Settings = { quality: 'auto', volume: 0.7, sensitivity: 1, gentle: false, instinct: true, free: false, behind: false };
 
 const button = (text: string, onclick: () => void, cls = '') => h('button', { type: 'button', class: cls, onclick }, text);
 
 const CONTROLS: [string, string][] = [
   ['Click in the water', 'go there, double-click to hurry'], ['Click on something', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
   ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V', 'the camera follows you, or is free'], ['Arrows, middle button', 'move a free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
-  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
+  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['O', 'settings'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
 ];
 const controlList = () => h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 
@@ -35,18 +21,7 @@ function fullScreen(): HTMLElement | null {
   return b;
 }
 
-function settingsForm(s: Settings, changed: () => void): HTMLElement {
-  const pick = h('select', { onchange: (e: Event) => { s.quality = (e.target as HTMLSelectElement).value as Settings['quality']; changed(); } },
-    ([['auto', 'Automatic'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']] as const).map(([v, t]) => h('option', { value: v, selected: s.quality === v }, t)));
-  const range = (v: number, max: number, set: (v: number) => void) => h('input', { type: 'range', min: 0, max, step: 0.05, value: v, oninput: (e: Event) => { set(Number((e.target as HTMLInputElement).value)); changed(); } });
-  return h('form', { class: 'settings', onsubmit: (e: Event) => e.preventDefault() },
-    h('label', {}, h('span', {}, 'Graphics'), pick),
-    h('label', {}, h('span', {}, 'Sound'), range(s.volume, 1, (v) => (s.volume = v))),
-    h('label', {}, h('span', {}, 'Camera speed'), range(s.sensitivity, 2.5, (v) => (s.sensitivity = Math.max(0.1, v)))),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.gentle, onchange: (e: Event) => { s.gentle = (e.target as HTMLInputElement).checked; changed(); } }), h('span', {}, 'Gentler world: half the damage')));
-}
-
-export function title(o: { saved: Run | null; settings: Settings; play: () => void; fresh: () => void; changed: () => void }): HTMLElement {
+export function title(o: { saved: Run | null; settings: () => void; play: () => void; fresh: () => void; warning: string | null }): HTMLElement {
   const s = o.saved;
   return h('div', { class: 'title' },
     h('div', { class: 'lead' },
@@ -54,21 +29,20 @@ export function title(o: { saved: Run | null; settings: Settings; play: () => vo
       h('p', {}, 'You begin as one cell, 4.2 billion years ago. Your DNA copies itself, and never perfectly. You decide which mistakes to keep, and live with what they cost.'),
       h('div', { class: 'choices' },
         s ? button(s.ending ? 'See where your line ended' : `Continue as ${LINEAGES[s.lineage].name}`, o.play, 'go') : button('Begin', o.fresh, 'go'),
-        s ? button('Start a new life', o.fresh, 'quiet') : null, fullScreen()),
+        s ? button('Start a new life', o.fresh, 'quiet') : null, button('Settings', o.settings, 'quiet'), fullScreen()),
       s && !s.ending ? h('p', { class: 'dim' }, `${ago(yearOf(s))}, ${s.genome.length} ${s.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage`) : null,
-      controlList(),
-      h('details', {}, h('summary', {}, 'Settings'), settingsForm(o.settings, o.changed))));
+      o.warning ? h('p', { class: 'cost' }, o.warning) : null,
+      controlList()));
 }
 
-export function paused(o: { run: Run; settings: Settings; resume: () => void; genome: () => void; quit: () => void; stay: () => void; changed: () => void }): HTMLElement {
+export function paused(o: { run: Run; settings: () => void; resume: () => void; genome: () => void; quit: () => void; stay: () => void }): HTMLElement {
   const L = LINEAGES[o.run.lineage], st = STAGES[L.stage];
   return h('div', { class: 'sheetpage' },
     h('div', { class: 'card' },
       h('h1', {}, 'Paused'),
       h('p', {}, L.what), h('p', { class: 'dim' }, `${st.place}, ${ago(yearOf(o.run))}. ${st.crisis}`),
-      h('div', { class: 'choices' }, button('Resume', o.resume, 'go'), button('Look at your genome', o.genome, 'quiet'), fullScreen()),
+      h('div', { class: 'choices' }, button('Resume', o.resume, 'go'), button('Look at your genome', o.genome, 'quiet'), button('Settings', o.settings, 'quiet'), fullScreen()),
       controlList(),
-      h('details', {}, h('summary', {}, 'Settings'), settingsForm(o.settings, o.changed)),
       h('details', {}, h('summary', {}, 'Stop evolving here'), h('p', {}, 'Your line stays as it is, for good, and you see what became of it.'), button('Stay as you are', o.stay, 'quiet')),
       button('Save and go to the title', o.quit, 'quiet')));
 }

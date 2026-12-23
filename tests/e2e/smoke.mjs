@@ -47,16 +47,10 @@ async function open(name) {
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.addInitScript(() => localStorage.setItem('evolve.settings.v1', JSON.stringify({ quality: 'low', volume: 0 })));
+  // A software renderer draws a handful of frames per second: draw fewer pixels.
+  await page.addInitScript((resolution) => localStorage.getItem('evolve.settings.v1') ?? localStorage.setItem('evolve.settings.v1', JSON.stringify({ quality: 'low', resolution, volume: 0 })), shots ? 0.35 : 0.2);
   await page.goto(base);
   await page.waitForFunction(() => window.__game?.world && window.__game.view, null, { timeout: 60000 });
-  // A software renderer draws a handful of frames per second: draw fewer pixels.
-  await page.evaluate((keep) => {
-    const g = window.__game;
-    g.keepPace = () => {};
-    g.pace.scale = keep ? 0.35 : 0.2;
-    g.resize();
-  }, !!shots);
   const p = {
     page, errors, name,
     get: (f, arg) => page.evaluate(f, arg),
@@ -201,6 +195,65 @@ async function controls() {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   say(await get(() => window.__game.mode === 'play'), 'and closes it again');
+
+  // Settings: chosen by the player, applied at once, and kept.
+  await page.keyboard.press('o');
+  say(await until(() => window.__game.mode === 'screen' && document.querySelector('.choosing')), 'O opens the settings');
+  const drawn = () => get(() => { const c = document.getElementById('c'), q = window.__game.pipeline; return { canvas: [c.width, c.height].join(), drawn: q.width / c.width, shadows: q.quality.shadowSize }; });
+  await page.locator('.choosing select').first().selectOption('0.5');
+  await page.locator('.choosing select').nth(2).selectOption('1536');
+  const now = await drawn();
+  say(now.canvas === [W, H].join() && Math.abs(now.drawn - 0.5) < 0.01 && now.shadows === 1536, 'a choice applies at once, and the canvas keeps the size of the screen', JSON.stringify(now));
+  await page.locator('.choosing select').first().selectOption('0.5');
+  await get((k) => { const g = window.__game; g.settings.resolution = k; g.applySettings(); }, shots ? 0.35 : 0.2);
+  await page.locator('.choosing .go').click();
+  say(await until(() => window.__game.mode === 'play'), 'Done goes back to the game');
+  say(await until(() => !window.__game.refreshing && JSON.parse(localStorage.getItem('evolve.settings.v1')).shadows === 1536), 'and the choice is kept');
+
+  // Everything off, then everything at its highest: there is a picture either way.
+  const picture = (values) => get(async (values) => {
+    const g = window.__game;
+    Object.assign(g.settings, values);
+    g.applySettings();
+    while (g.refreshing) await new Promise((r) => setTimeout(r, 100));
+    g.frame(0.016);
+    g.frame(0.016);
+    const gl = g.pipeline.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let sum = 0, square = 0, n = 0;
+    for (let i = 0; i < px.length; i += 404, n++) {
+      const v = px[i] + px[i + 1] + px[i + 2];
+      sum += v / 3;
+      square += (v / 3) ** 2;
+    }
+    return { mean: Math.round(sum / n), spread: Math.round(Math.sqrt(square / n - (sum / n) ** 2)), error: gl.getError() };
+  }, values);
+  const fair = (p) => p.mean > 12 && p.mean < 200 && p.spread > 8 && !p.error;
+  const kept = await get(() => ({ ...window.__game.settings }));
+  const least = await picture({ smoothing: 0, shadows: 1024, rays: 0, detail: 12, blur: 0, sharp: 0, grain: 0, bright: 1 });
+  say(fair(least), 'the simplest settings give a picture', JSON.stringify(least));
+  const most = await picture({ smoothing: 4, shadows: 4096, rays: 28, detail: 34, blur: 1, sharp: 1, grain: 1, bright: 1 });
+  say(fair(most), 'the richest settings give a picture', JSON.stringify(most));
+  await picture(kept);
+
+  // Ultrawide: the world fills the screen, nothing on it leaves the window or covers something else.
+  for (const [w, hgt] of [[2560, 1080], [2560, 720]]) {
+    await page.setViewportSize({ width: w, height: hgt });
+    await page.waitForTimeout(400);
+    const bad = await get(() => {
+      const g = window.__game, c = document.getElementById('c').getBoundingClientRect(), out = [];
+      if (Math.abs(g.camera.aspect - innerWidth / innerHeight) > 0.01 || c.width !== innerWidth || c.height !== innerHeight) out.push('canvas');
+      const box = (q) => { const el = document.querySelector(q); const r = el?.getBoundingClientRect(); return r && r.width ? { q, r } : null; };
+      const all = ['.who', '.aim', '.tray', '.cams', '.scale', '.depth'].map(box).filter(Boolean);
+      for (const { q, r } of all) if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(q);
+      const parts = ['.now', '.bar', '.needs'].map((q) => box(`.tray ${q}`)).filter(Boolean);
+      for (let i = 1; i < parts.length; i++) if (parts[i - 1].r.right > parts[i].r.left + 1) out.push(`${parts[i - 1].q} under ${parts[i].q}`);
+      return out;
+    });
+    say(!bad.length, `${w} by ${hgt} is laid out properly`, bad.join(', '));
+  }
+  await page.setViewportSize({ width: W, height: H });
+  await page.waitForTimeout(300);
 
   // One generation.
   await get(() => { const y = window.__game.world.you; y.biomass = 1; y.health = window.__game.world.body.maxHealth; });

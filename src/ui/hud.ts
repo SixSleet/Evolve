@@ -4,7 +4,7 @@ import { actions, conditions, doingText, orderText, type Choice, type Label } fr
 import type { LineageId } from '../sim/trees';
 import type { World } from '../sim/world';
 import type { Hit } from '../view/pick';
-import { fill, h, svg } from './dom';
+import { fill, h, svg, uiScale } from './dom';
 import { icon } from './icons';
 import { Pie } from './pie';
 import { Skills } from './skills';
@@ -363,7 +363,7 @@ export class Hud {
 
   private marks(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, hit: Hit | null, label: Label | null): void {
     // Smell and sight: a small ring on what is in view, an arrow at the edge for what is not.
-    const right = innerWidth - 40, bottom = innerHeight - 128, { micro } = w.stage;
+    const right = innerWidth - 40, bottom = innerHeight - 128 * uiScale(), { micro } = w.stage;
     const inside = (p: THREE.Vector3) => p.z > 0.1 && p.x > 24 && p.x < right && p.y > 12 && p.y < bottom;
     const edge = (el: SVGPathElement, p: THREE.Vector3) => {
       const cx = innerWidth / 2, cy = innerHeight / 2 - 40;

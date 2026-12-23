@@ -9,4 +9,6 @@ export const globals = {
   uTile: { value: 240 },
   /** What must stay in sight: position, and the radius of the hole cut into scenery in front of it. 0 cuts nothing. */
   uCut: { value: new THREE.Vector4() },
+  /** Strength of the lens blur, 1 for a macro lens close up. */
+  uBlur: { value: 1 },
 };

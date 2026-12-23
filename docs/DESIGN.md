@@ -172,8 +172,21 @@ A lineage changes shape gradually instead of swapping models. The spine swims wi
 tail-beat frequency set by speed (Strouhal number about 0.3).
 
 **Performance budget:** 60 fps at 1080p on a mid-range graphics card at high quality, and on a
-recent integrated one at medium. Effects, then resolution, scale automatically from measured
-frame time.
+recent integrated one at medium. The game never lowers anything by itself: it starts at high with
+every pixel of the screen, and the player decides what to give up for speed.
+
+**Settings:** four presets, and below them resolution (50 to 150% of the screen's own), edge
+smoothing, shadows, rays of light, detail of cells, frame rate limit, lens blur, sharpness, film
+grain, brightness, text size, sound and camera. The world stays visible beside the page and every
+change shows at once. The canvas always has as many pixels as the screen. When fewer are drawn,
+the last pass enlarges and sharpens them, so text stays crisp at any setting. One exception to
+"never by itself": if the graphics card gives up within a minute of a change, the page would
+crash again after every reload, so the picture is lowered one step and the title page says so.
+
+**Ultrawide:** the vertical field of view is fixed, so 21:9 and 32:9 show more world at the sides
+instead of cutting the top and bottom. Lens effects count from a 16:9 frame, which keeps the
+sides as bright and clear as the middle. Text and buttons stay in the middle 16:9, or move to
+the edges if the player prefers.
 
 ## Controls
 

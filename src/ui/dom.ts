@@ -34,3 +34,6 @@ export function fill(el: Element, ...children: Child[]): void {
   el.replaceChildren();
   put(el, children);
 }
+
+/** How much larger or smaller the player wants text and buttons. */
+export const uiScale = (): number => Number(document.getElementById('app')?.style.getPropertyValue('--ui')) || 1;

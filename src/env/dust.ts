@@ -116,7 +116,7 @@ export class Dust {
   update(camera: THREE.PerspectiveCamera, focus: number, look: Look): void {
     const u = this.material.uniforms;
     u.tScene!.value = this.pipeline.sceneTexture;
-    (u.uDof!.value as THREE.Vector4).set(focus, look.aperture, look.maxBlur, 1);
+    (u.uDof!.value as THREE.Vector4).set(focus, look.aperture * globals.uBlur.value, look.maxBlur, 1);
     u.uPxPerUnit!.value = this.pipeline.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
   }
 

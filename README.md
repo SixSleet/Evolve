@@ -51,7 +51,19 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | E | Divide or reproduce, when fully grown |
 | G | Look at your genome |
 | I | Instinct on or off. With instinct on, a body without orders feeds itself and runs from hunters |
+| O | Settings |
 | P or Esc | Menu |
+
+## Settings
+
+Nothing is guessed for you. The game starts at high, with every pixel your screen has, and changes nothing by itself. Open Settings on the title page, in the menu, or with O:
+
+- Low, medium, high or ultra, or each thing on its own: resolution (50 to 150%), smooth edges, shadows, rays of light, detail of cells, frame rate limit, lens blur, sharpness, film grain, brightness
+- Size of text and buttons, sound, camera speed, a gentler world
+
+If it runs slowly, lower the resolution first, then the shadows. If the title page says that your browser is not using your graphics card, turn on hardware acceleration in the browser settings.
+
+Ultrawide screens (21:9 and 32:9) show more of the world at the sides. Text and buttons stay in the middle, or go to the edges if you prefer.
 
 ## Hosting
 

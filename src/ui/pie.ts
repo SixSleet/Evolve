@@ -1,6 +1,6 @@
 /** The menu that opens around whatever was clicked: its choices branch off it like a small family tree. */
 import type { Choice, Label } from '../sim/choices';
-import { fill, h, svg } from './dom';
+import { fill, h, svg, uiScale } from './dom';
 import { icon } from './icons';
 
 /** Clicks this close to the middle take the first choice. */
@@ -67,7 +67,7 @@ export class Pie {
       l = Math.max(l, 22 - q.left);
       r = Math.max(r, q.right - innerWidth + 34);
       t = Math.max(t, 10 - q.top);
-      b = Math.max(b, q.bottom - innerHeight + 130);
+      b = Math.max(b, q.bottom - innerHeight + 130 * uiScale());
     }
     this.shift = [l - r, t - b];
     this.move(x, y);

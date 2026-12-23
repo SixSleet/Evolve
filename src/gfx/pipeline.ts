@@ -22,8 +22,8 @@ export interface Quality {
 }
 
 export const QUALITY: Record<'low' | 'medium' | 'high' | 'ultra', Quality> = {
-  low: { scale: 0.62, msaa: 0, dofTaps: 16, shaftSteps: 8, shadowSize: 1024, cellSteps: 12 },
-  medium: { scale: 0.8, msaa: 2, dofTaps: 24, shaftSteps: 14, shadowSize: 1536, cellSteps: 18 },
+  low: { scale: 0.75, msaa: 0, dofTaps: 16, shaftSteps: 8, shadowSize: 1024, cellSteps: 12 },
+  medium: { scale: 0.9, msaa: 2, dofTaps: 24, shaftSteps: 14, shadowSize: 1536, cellSteps: 18 },
   high: { scale: 1, msaa: 4, dofTaps: 36, shaftSteps: 20, shadowSize: 2048, cellSteps: 26 },
   ultra: { scale: 1.35, msaa: 4, dofTaps: 48, shaftSteps: 28, shadowSize: 4096, cellSteps: 34 },
 };
@@ -56,7 +56,7 @@ export const defaultLook = (): Look => ({
   power: new THREE.Vector3(1.3, 1.3, 1.3),
   saturation: 1.3,
   vignette: 0.35,
-  grain: 0.035,
+  grain: 0.02,
   aberration: 0.0006,
 });
 
@@ -100,6 +100,7 @@ export class Pipeline {
   private bloomDown: THREE.WebGLRenderTarget[] = [];
   private bloomUp: THREE.WebGLRenderTarget[] = [];
   private ldr!: THREE.WebGLRenderTarget;
+  private edges!: THREE.WebGLRenderTarget;
 
   private readonly copy = passMaterial(S.COPY, { tMap: { value: null } });
   private readonly blur = passMaterial(S.SHAFT_BLUR, { tMap: { value: null }, uDir: { value: new THREE.Vector2() } });
@@ -142,12 +143,18 @@ export class Pipeline {
     uAspect: { value: 1 },
     uFade: { value: 0 },
   });
+  private readonly smooth = passMaterial(S.SMOOTH, { tMap: { value: null }, uTexel: { value: new THREE.Vector2() } });
   private readonly finish = passMaterial(S.FINISH, {
     tMap: { value: null },
     uTexel: { value: new THREE.Vector2() },
+    uSharp: { value: 0.14 },
+    uEnlarge: { value: 0 },
     uGrain: { value: 0.03 },
     uTime: { value: 0 },
   });
+
+  /** What the player prefers: brightness as a factor, sharpness and film grain from 0 to 1. */
+  readonly taste = { bright: 1, sharp: 0.5, grain: 0.4 };
 
   constructor(canvas: HTMLCanvasElement, quality: Quality) {
     this.renderer = new THREE.WebGLRenderer({
@@ -210,6 +217,7 @@ export class Pipeline {
     this.dofC = this.target(w / 2, h / 2);
     this.lit = this.target(w, h);
     this.ldr = this.target(w, h, { type: THREE.UnsignedByteType });
+    this.edges = this.target(w, h, { type: THREE.UnsignedByteType });
     this.bloomDown = [];
     this.bloomUp = [];
     for (let i = 0; i < BLOOM_LEVELS; i++) {
@@ -222,13 +230,13 @@ export class Pipeline {
   }
 
   dispose(): void {
-    for (const t of [this.scene, this.backdropRT, this.medium, this.shafts, this.shaftsBlur, this.dofA, this.dofB, this.dofC, this.lit, this.ldr])
+    for (const t of [this.scene, this.backdropRT, this.medium, this.shafts, this.shaftsBlur, this.dofA, this.dofB, this.dofC, this.lit, this.ldr, this.edges])
       t?.dispose();
     for (const t of [...this.bloomDown, ...this.bloomUp]) t.dispose();
   }
 
   setQuality(q: Quality): void {
-    if (q.dofTaps !== this.quality.dofTaps) {
+    if (q.dofTaps > 0 && q.dofTaps !== this.quality.dofTaps) {
       this.dofGather.dispose();
       this.dofGather = this.makeGather(q.dofTaps);
       this.dofFill.dispose();
@@ -238,15 +246,18 @@ export class Pipeline {
     this.allocate();
   }
 
-  /** `cssW/H` are layout pixels; the drawing buffer is scaled by DPR and quality. */
-  resize(cssW: number, cssH: number, dpr: number): void {
-    const scale = Math.min(dpr, 2) * this.quality.scale;
-    const w = Math.max(16, Math.round(cssW * scale));
-    const h = Math.max(16, Math.round(cssH * scale));
+  /**
+   * `cssW/H` are layout pixels. `out` is how many real pixels the canvas has for each of them, and
+   * `inner` how many of those are drawn. The last pass makes up the difference.
+   */
+  resize(cssW: number, cssH: number, out: number, inner = out * this.quality.scale): void {
+    const size = (k: number): [number, number] => [Math.max(16, Math.round(cssW * k)), Math.max(16, Math.round(cssH * k))];
+    const [W, H] = size(out), [w, h] = size(inner), c = this.renderer.domElement;
+    if (c.width !== W || c.height !== H) this.renderer.setSize(W, H, false);
+    this.finish.uniforms.uEnlarge!.value = w < W ? 1 : 0;
     if (w === this.width && h === this.height) return;
     this.width = w;
     this.height = h;
-    this.renderer.setSize(w, h, false);
     this.allocate();
   }
 
@@ -279,6 +290,7 @@ export class Pipeline {
     // 4. Participating medium.
     let current = this.scene.texture;
     if (f.medium) {
+      if (f.medium.uniforms.tShafts) f.medium.uniforms.tShafts.value = null;
       if (f.shafts && this.quality.shaftSteps > 0) {
         f.shafts.uniforms.tScene!.value = current;
         drawPass(r, f.shafts, this.shafts);
@@ -355,11 +367,11 @@ export class Pipeline {
       sh = t.height;
     }
 
-    // 8. Grade to display, then antialias and grain.
+    // 8. Grade to display, antialias, then sharpen at the size of the screen.
     const g = this.grade.uniforms;
     g.tMap!.value = this.lit.texture;
     g.tBloom!.value = src;
-    g.uExposure!.value = look.exposure;
+    g.uExposure!.value = look.exposure * this.taste.bright;
     g.uBloom!.value = look.bloom;
     (g.uSlope!.value as THREE.Vector3).copy(look.slope);
     (g.uOffset!.value as THREE.Vector3).copy(look.offset);
@@ -367,14 +379,25 @@ export class Pipeline {
     g.uSaturation!.value = look.saturation;
     g.uVignette!.value = look.vignette;
     g.uAberration!.value = look.aberration;
-    g.uAspect!.value = w / h;
+    // An ultrawide lens is not darker or worse at the sides than a normal one.
+    g.uAspect!.value = Math.min(w / h, 16 / 9);
     g.uFade!.value = f.fade ?? 0;
     drawPass(r, this.grade, this.ldr);
-    this.finish.uniforms.tMap!.value = this.ldr.texture;
+    this.smooth.uniforms.tMap!.value = this.ldr.texture;
+    (this.smooth.uniforms.uTexel!.value as THREE.Vector2).set(1 / w, 1 / h);
+    drawPass(r, this.smooth, this.edges);
+    this.finish.uniforms.tMap!.value = this.edges.texture;
     (this.finish.uniforms.uTexel!.value as THREE.Vector2).set(1 / w, 1 / h);
-    this.finish.uniforms.uGrain!.value = look.grain;
+    this.finish.uniforms.uGrain!.value = look.grain * this.taste.grain * 2.5;
+    this.finish.uniforms.uSharp!.value = 0.2 * this.taste.sharp ** 0.6;
     this.finish.uniforms.uTime!.value = f.time;
     drawPass(r, this.finish, null);
+  }
+
+  /** True when the browser draws on the processor instead of a graphics card. */
+  get unaided(): boolean {
+    const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    return /swiftshader|llvmpipe|basic render|software/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
   }
 
   /** Depth texture source for particle shaders (depth is in alpha). */
