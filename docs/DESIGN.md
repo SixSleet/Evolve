@@ -164,9 +164,10 @@ never steer it.
   switched off.
 - **Time** stops, runs, or runs up to three times as fast. Orders and the camera work while it
   stands still, and being noticed by a hunter brings it back to normal speed.
-- **The camera never moves by itself.** It follows the body from where you put it: right button
-  to turn, wheel to come closer. It can also be set free and moved over the ground. What stands
-  between the lens and the body is cut away.
+- **The camera is attached to the body** and only turns when the player turns it: right button to
+  turn, wheel to come closer. It can also stay behind the body and turn with it, or be set free
+  and moved over the ground. The three choices are always on screen, and an arrow points to the
+  body whenever it is out of the picture. What stands between the lens and the body is cut away.
 - **Deeds**, such as swallowing a bacterium without digesting it, are orders like any other.
 
 ## Interface

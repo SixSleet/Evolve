@@ -18,12 +18,15 @@ function gauge(name: string): Gauge {
   return { bar, limit, label, value, row: h('div', { class: 'gauge' }, label, value, h('div', { class: 'track' }, bar, limit)) };
 }
 
+/** On the body, on it and turning with it, or wherever the player puts it. */
+export type CameraMode = 'follow' | 'behind' | 'free';
+
 /** What the player can do through the interface. */
 export interface HudHands {
   rate(r: number): void;
   drop(i: number): void;
   instinct(): void;
-  camera(): void;
+  camera(m: CameraMode): void;
   menu(): void;
   choose(c: Choice, later: boolean): void;
   depth(y: number): void;
@@ -139,7 +142,7 @@ export class Hud {
   private readonly bar = h('div', { class: 'bar' });
   private readonly rates: HTMLButtonElement[];
   private readonly instinct: HTMLButtonElement;
-  private readonly cam: HTMLButtonElement;
+  private readonly cams: Record<CameraMode, HTMLButtonElement>;
   private readonly depth: Depth;
   private readonly tip = h('div', { class: 'tip', hidden: true });
   private readonly about = h('aside', { class: 'about', hidden: true });
@@ -148,7 +151,7 @@ export class Hud {
   private readonly route = svg('path', { class: 'route' });
   private readonly target = svg('path', { class: 'target' });
   private readonly hover = svg('path', { class: 'hover' });
-  private readonly you = svg('path', { class: 'you', d: 'M0 0-6.5-9.5 0-14 6.5-9.5z' });
+  private readonly you = svg('path', { class: 'you' });
   private readonly scents: SVGPathElement[] = [];
   private shown = new Map<HTMLElement, boolean>();
   private barKey = '';
@@ -163,17 +166,18 @@ export class Hud {
       h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': 'false', onclick: () => hands.rate(r) }, icon(id));
     this.rates = [rate(0, 'pause', 'Stop time (Space)'), rate(1, 'play', 'Normal speed (1)'), rate(2, 'fast', 'Twice as fast (2)'), rate(3, 'faster', 'Three times as fast (3)')];
     this.instinct = h('button', { type: 'button', class: 'switch', title: 'When you give no orders, the body feeds itself and runs from hunters (I)', onclick: () => hands.instinct() }, icon('instinct'), h('span', {}, 'Instinct'));
-    this.cam = h('button', { type: 'button', class: 'switch', title: 'Follow your body, or move the camera freely (V)', onclick: () => hands.camera() });
+    const cam = (m: CameraMode, text: string, name: string) => h('button', { type: 'button', title: name, 'aria-pressed': 'false', onclick: () => hands.camera(m) }, icon(`${m}-cam`), text);
+    this.cams = { follow: cam('follow', 'Follow', 'The camera stays on your body (V)'), behind: cam('behind', 'Behind', 'The camera stays on your body and turns with it'), free: cam('free', 'Free', 'The camera goes where you put it, with the arrow keys or the middle button (V)') };
     for (let i = 0; i < 9; i++) this.scents.push(svg('path', { d: 'M0 0' }));
     this.over.append(...this.scents, this.route, this.target, this.hover, this.you);
     this.el = h('div', { class: 'hud' },
       this.flash, this.over, this.depth.el,
       h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), h('div', { class: 'aim' }, this.goal, this.road)),
-      this.notes, this.scale, this.tip, this.pie.el,
+      this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.tip, this.pie.el,
       h('div', { class: 'tray' },
         h('div', { class: 'growth' }, this.growBar, this.grown),
         h('div', { class: 'now' },
-          h('div', { class: 'clock' }, h('div', { class: 'rates', role: 'group', 'aria-label': 'Speed of time' }, this.rates), this.instinct, this.cam,
+          h('div', { class: 'clock' }, h('div', { class: 'rates', role: 'group', 'aria-label': 'Speed of time' }, this.rates), this.instinct,
             h('button', { type: 'button', class: 'switch', title: 'Menu (P)', 'aria-label': 'Menu', onclick: () => hands.menu() }, icon('menu'))),
           h('div', { class: 'orders' }, this.doing, this.queue)),
         this.bar,
@@ -285,7 +289,7 @@ export class Hud {
 
   // --- what it does, and what it can do ----------------------------------------------------------
 
-  private orders(w: World, b: Behaviour, rate: number, free: boolean): void {
+  private orders(w: World, b: Behaviour, rate: number, cam: CameraMode): void {
     // While time stands still, what counts is what happens next.
     const text = rate > 0 ? doingText(w, b.doing) : b.order ? `Next: ${orderText(w, b.order).text.replace(/^./, (c) => c.toLowerCase())}` : 'Time stands still';
     if (this.doing.textContent !== text) this.doing.textContent = text;
@@ -301,9 +305,7 @@ export class Hud {
     }
     this.rates.forEach((el, i) => el.setAttribute('aria-pressed', String(i === rate)));
     this.instinct.setAttribute('aria-pressed', String(b.instinct));
-    const cam = free ? 'Free camera' : 'Following';
-    if (this.cam.textContent !== cam) fill(this.cam, icon(free ? 'free-cam' : 'follow-cam'), h('span', {}, cam));
-    this.cam.setAttribute('aria-pressed', String(free));
+    for (const [m, el] of Object.entries(this.cams)) el.setAttribute('aria-pressed', String(m === cam));
 
     const list = actions(w, b), doing = b.order?.kind;
     const barKey = list.map((a) => `${a.id}${a.label}${a.why ? '-' : ''}${a.order?.kind === doing ? '*' : ''}`).join();
@@ -358,28 +360,34 @@ export class Hud {
   private marks(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, hit: Hit | null, label: Label | null): void {
     // Smell and sight: a small ring on what is in view, an arrow at the edge for what is not.
     const right = innerWidth - 40, bottom = innerHeight - 128, { micro } = w.stage;
+    const inside = (p: THREE.Vector3) => p.z > 0.1 && p.x > 24 && p.x < right && p.y > 12 && p.y < bottom;
+    const edge = (el: SVGPathElement, p: THREE.Vector3) => {
+      const cx = innerWidth / 2, cy = innerHeight / 2 - 40;
+      let dx = p.x - cx, dy = p.y - cy;
+      if (p.z < 0.1) [dx, dy] = [-dx, -dy];
+      const k = Math.min((dx > 0 ? right - 14 - cx : cx - 42) / Math.max(1, Math.abs(dx)), (dy > 0 ? bottom - 14 - cy : cy - 26) / Math.max(1, Math.abs(dy)));
+      el.setAttribute('transform', `translate(${(cx + dx * k).toFixed(1)} ${(cy + dy * k).toFixed(1)}) rotate(${((Math.atan2(dy, dx) * 180) / Math.PI).toFixed(1)})`);
+    };
     this.scents.forEach((el, i) => {
       const s = w.scents[i];
       if (!s) return el.setAttribute('d', '');
       const p = this.project(unwrap(s, v), camera);
       el.setAttribute('class', s.kind);
       el.style.opacity = Math.min(1, 0.3 + s.strength * 0.7).toFixed(2);
-      if (p.z > 0.1 && p.x > 24 && p.x < right && p.y > 12 && p.y < bottom) {
+      if (inside(p)) {
         el.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
         return el.setAttribute('d', s.kind === 'fuel' || s.kind === 'light' ? 'M-7 0h4M3 0h4M0-7v4M0 3v4' : 'M-6.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0');
       }
-      const cx = innerWidth / 2, cy = innerHeight / 2 - 40;
-      let dx = p.x - cx, dy = p.y - cy;
-      if (p.z < 0.1) [dx, dy] = [-dx, -dy];
-      const k = Math.min((dx > 0 ? right - 14 - cx : cx - 42) / Math.max(1, Math.abs(dx)), (dy > 0 ? bottom - 14 - cy : cy - 26) / Math.max(1, Math.abs(dy)));
-      el.setAttribute('transform', `translate(${(cx + dx * k).toFixed(1)} ${(cy + dy * k).toFixed(1)}) rotate(${((Math.atan2(dy, dx) * 180) / Math.PI).toFixed(1)})`);
+      edge(el, p);
       el.setAttribute('d', 'M-9-7 8 0-9 7-5 0z');
     });
 
     // Your own body, wherever the camera is.
     const r = micro ? w.traits.size * 1.1 : w.traits.size * 0.2, top = this.project(v.set(at.x, at.y + r, at.z), camera);
-    this.you.style.display = top.z > 0.1 ? '' : 'none';
-    this.you.setAttribute('transform', `translate(${top.x.toFixed(1)} ${(top.y - 9).toFixed(1)})`);
+    const seen = inside(top);
+    this.you.setAttribute('d', seen ? 'M0 0-6.5-9.5 0-14 6.5-9.5z' : 'M-12-10 11 0-12 10-6 0z');
+    if (seen) this.you.setAttribute('transform', `translate(${top.x.toFixed(1)} ${(top.y - 9).toFixed(1)})`);
+    else edge(this.you, top);
 
     // Where it has been told to go.
     let route = '', target = '';
@@ -424,10 +432,10 @@ export class Hud {
     this.tip.style.transform = `translate(${(x + (flip ? -16 : 18)).toFixed(0)}px, ${(y + 16).toFixed(0)}px)${flip ? ' translateX(-100%)' : ''}`;
   }
 
-  update(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, o: { rate: number; free: boolean; hit: Hit | null; label: Label | null; x: number; y: number; dt: number }): void {
+  update(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, o: { rate: number; cam: CameraMode; hit: Hit | null; label: Label | null; x: number; y: number; dt: number }): void {
     this.el.classList.toggle('asking', this.pie.open);
     this.gauges(w);
-    this.orders(w, b, o.rate, o.free);
+    this.orders(w, b, o.rate, o.cam);
     this.depth.update(w, b.depth ?? (b.order?.kind === 'go' ? b.order.y : null), o.dt);
     this.marks(w, b, camera, at, unwrap, o.hit, o.label);
     this.label(o.label, o.x, o.y);

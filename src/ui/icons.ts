@@ -2,7 +2,7 @@ import type { Icon } from '../sim/choices';
 import { svg } from './dom';
 
 /** Line drawings on a 24 by 24 grid. Things that belong together share a shape: a ring is a body. */
-const D: Record<Icon | 'pause' | 'play' | 'fast' | 'faster' | 'menu' | 'close' | 'follow-cam' | 'free-cam', string> = {
+const D: Record<Icon | 'pause' | 'play' | 'fast' | 'faster' | 'menu' | 'close' | 'follow-cam' | 'behind-cam' | 'free-cam', string> = {
   go: 'M12 3v13.5M8.6 13.2l3.4 3.4 3.4-3.4M5 17.6c0 1.9 3.1 3.4 7 3.4s7-1.5 7-3.4',
   hurry: 'M4.5 5.5 11 12l-6.5 6.5M12.5 5.5 19 12l-6.5 6.5',
   eat: 'M17.4 6.2A8.2 8.2 0 1 0 17.4 17.8L11.4 12zM20.4 12h.1',
@@ -30,6 +30,7 @@ const D: Record<Icon | 'pause' | 'play' | 'fast' | 'faster' | 'menu' | 'close' |
   menu: 'M4 6.5h16M4 12h16M4 17.5h16',
   close: 'M6 6l12 12M18 6 6 18',
   'follow-cam': 'M8.6 12a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0-6.8 0M3.4 8V3.4H8M16 3.4h4.6V8M20.6 16v4.6H16M8 20.6H3.4V16',
+  'behind-cam': 'M8.8 9.6a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0M12 6.2V2.4M9.8 4.3 12 2.1l2.2 2.2M4.6 21.4l4.6-8.2M19.4 21.4l-4.6-8.2',
   'free-cam': 'M12 2.6v18.8M2.6 12h18.8M9.4 5.2 12 2.6l2.6 2.6M9.4 18.8l2.6 2.6 2.6-2.6M5.2 9.4 2.6 12l2.6 2.6M18.8 9.4l2.6 2.6-2.6 2.6',
 };
 const SOLID = new Set(['play', 'fast', 'faster']);

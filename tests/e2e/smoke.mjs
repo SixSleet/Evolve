@@ -170,6 +170,27 @@ async function controls() {
   await page.waitForTimeout(200);
   say((await cam()).free, 'V frees the camera');
   await page.keyboard.press('v');
+  await page.waitForTimeout(200);
+  say(!(await cam()).free, 'and V attaches it to the body again');
+  // A long way in one straight line, away from where the camera looks.
+  const travel = (side) => get((side) => {
+    const g = window.__game, y = g.world.you, a = g.cam.yaw + side;
+    y.energy = g.world.body.storage;
+    window.__from = { x: y.x, y: y.y, z: y.z };
+    window.__off = 0;
+    g.mind.give({ kind: 'go', x: y.x + Math.cos(a) * 34, y: y.y + 6, z: y.z + Math.sin(a) * 34 });
+  }, side);
+  const moved = () => {
+    const g = window.__game, v = g.view.pos.clone().project(g.camera);
+    window.__off = Math.max(window.__off, Math.hypot(v.x, v.y));
+    return g.world.dist(window.__from, g.world.you) > 9;
+  };
+  await travel(1.6);
+  say(await until(moved) && (await get(() => window.__off)) < 0.45, 'the camera follows the body', `never further than ${((await get(() => window.__off)) * 100).toFixed(0)}% of the way to the edge`);
+  await get(() => [...document.querySelectorAll('.cams button')].find((b) => /Behind/.test(b.textContent)).click());
+  await travel(1.6);
+  say(await until(() => { const g = window.__game, y = g.world.you, d = Math.atan2(y.hz, y.hx) - g.cam.yaw; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) < 0.45 && y.effort > 0.4; }), 'set to Behind, it turns with the body as well');
+  await get(() => [...document.querySelectorAll('.cams button')].find((b) => /Follow/.test(b.textContent)).click());
   await p.click(W - 6, 200);
   await page.waitForTimeout(150);
   say(await get(() => window.__game.mind.order?.kind === 'level'), 'the strip on the right sets the depth');
@@ -227,7 +248,11 @@ async function stages(list) {
 
 const only = process.argv[2];
 const jobs = [['controls', controls], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])]].filter(([n]) => !only || n === only);
-await Promise.all(jobs.map(([n, f]) => f().catch((e) => say(false, n, e.message.split('\n')[0]))));
+// Two at a time: every page draws in software, and more of them only slow each other down.
+const lane = async () => {
+  for (let j; (j = jobs.shift()); ) await j[1]().catch((e) => say(false, j[0], e.message.split('\n')[0]));
+};
+await Promise.all([lane(), lane()]);
 await browser.close();
 server.close();
 console.log(failed ? `${failed} failed` : 'all passed');

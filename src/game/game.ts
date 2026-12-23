@@ -11,7 +11,7 @@ import { ageOf, conceive, cross, die, forget, legacyOf, load, newRun, openRoads,
 import { TREES } from '../sim/trees';
 import { idle, STEP, World, type Cause, type GameEvent } from '../sim/world';
 import { EvolveScreen } from '../ui/evolve';
-import { Hud } from '../ui/hud';
+import { Hud, type CameraMode } from '../ui/hud';
 import { CENTRE } from '../ui/pie';
 import * as screens from '../ui/screens';
 import { CAUSE, explain, metres } from '../ui/text';
@@ -90,7 +90,7 @@ export class Game {
     this.settings = { ...screens.DEFAULTS, ...this.readSettings() };
     this.pipeline = new Pipeline(canvas, QUALITY[this.preset()]);
     this.hud = new Hud({
-      rate: (r) => this.setRate(r), drop: (i) => this.mind.drop(i), instinct: () => this.key('instinct'), camera: () => this.key('camera'), menu: () => this.pause(),
+      rate: (r) => this.setRate(r), drop: (i) => this.mind.drop(i), instinct: () => this.key('instinct'), camera: (m) => this.setCamera(m), menu: () => this.pause(),
       choose: (c, later) => this.act(c, later), depth: (y) => {
         this.mind.give({ kind: 'level', y });
         this.sound.tick();
@@ -597,20 +597,24 @@ export class Game {
         this.mind.instinct = this.settings.instinct = !this.mind.instinct;
         this.applySettings();
         return this.hud.note(this.mind.instinct ? 'Instinct on: without orders, the body feeds itself and runs from hunters.' : 'Instinct off: the body only does what you tell it.', 'plain', 4);
-      case 'camera':
-        this.settings.free = !this.cam.free;
-        this.cam.setFree(this.settings.free);
-        this.applySettings();
-        return this.hud.note(this.settings.free ? 'Free camera: drag with the middle button or use the arrow keys. V follows your body again.' : 'The camera follows your body.', 'plain', 4.5);
+      case 'camera': return this.setCamera(!this.cam.free ? 'free' : this.settings.behind ? 'behind' : 'follow');
       default: return bar(k);
     }
   }
+  private get cameraMode(): CameraMode {
+    return this.cam.free ? 'free' : this.settings.behind ? 'behind' : 'follow';
+  }
+  private setCamera(m: CameraMode): void {
+    this.settings.free = m === 'free';
+    if (m !== 'free') this.settings.behind = m === 'behind';
+    this.cam.setFree(this.settings.free);
+    this.applySettings();
+    this.sound.tick();
+    if (m === 'free') this.hud.note('Move the camera with the arrow keys, or drag with the middle button.', 'plain', 4.5);
+  }
   /** Moves the view over the ground, which lets go of the body. */
   private slide(right: number, ahead: number): void {
-    if (!this.cam.free) {
-      this.settings.free = true;
-      this.hud.note('Free camera. Press V to follow your body again.', 'plain', 4);
-    }
+    // Only for now: the next life starts with the camera on the body again.
     this.cam.move(right, ahead);
   }
 
@@ -752,6 +756,7 @@ export class Game {
     }
     const mood: Mood = { lag: live ? this.acc : 0, time: this.time, dt: wdt, divide: this.divide, pain: this.pain, painTint: this.painTint };
     view.update(w, this.camera, mood);
+    this.cam.behind = this.settings.behind && mode === 'play' && pace > 0;
     this.cam.update(w, view.pos, view.framing, dt, this.time);
     view.env.update(this.camera, view.pos, this.time, this.cam.focus);
     if (mode === 'play') this.interface(dt);
@@ -774,7 +779,7 @@ export class Game {
       }
     } else if (controls.over && !controls.dragging && y.alive) hit = this.at(controls.x, controls.y);
     if (!controls.dragging) this.canvas.style.cursor = hit && hit.thing.kind !== 'place' ? 'pointer' : '';
-    hud.update(w, this.mind, this.camera, view.pos, unwrap, { rate: this.rate, free: this.cam.free, hit, label: hit && !hud.pie.open ? this.name(hit.thing) : null, x: controls.x, y: controls.y, dt });
+    hud.update(w, this.mind, this.camera, view.pos, unwrap, { rate: this.rate, cam: this.cameraMode, hit, label: hit && !hud.pie.open ? this.name(hit.thing) : null, x: controls.x, y: controls.y, dt });
     hud.hit(this.pain > 0 ? this.painTint : NEVER, this.pain * 0.8 + (y.health < w.body.maxHealth * 0.3 && y.alive ? 0.18 + 0.1 * Math.sin(performance.now() / 200) : 0));
   }
 

@@ -43,7 +43,9 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | Strip on the right edge | Rise or dive |
 | Hold the right button and move | Turn the camera |
 | Wheel | Closer or further away |
-| V, middle button or arrow keys | Free camera. V again follows your body |
+| Follow, Behind, Free (bottom right) | The camera stays on your body, stays on it and turns with it, or goes where you put it |
+| V | Switches between a camera on your body and a free one |
+| Arrow keys or middle button | Move a free camera |
 | Space, 1, 2, 3 | Stop time, or let it run faster. You can give orders while time stands still |
 | F, H, R, X, B | Feed, hide, rest, get away, get air |
 | E | Divide or reproduce, when fully grown |

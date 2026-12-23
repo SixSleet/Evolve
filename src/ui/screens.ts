@@ -14,14 +14,16 @@ export interface Settings {
   instinct: boolean;
   /** The camera stays where it is put instead of following. */
   free: boolean;
+  /** While following, the camera turns with the body. */
+  behind: boolean;
 }
-export const DEFAULTS: Settings = { quality: 'auto', volume: 0.7, sensitivity: 1, gentle: false, instinct: true, free: false };
+export const DEFAULTS: Settings = { quality: 'auto', volume: 0.7, sensitivity: 1, gentle: false, instinct: true, free: false, behind: false };
 
 const button = (text: string, onclick: () => void, cls = '') => h('button', { type: 'button', class: cls, onclick }, text);
 
 const CONTROLS: [string, string][] = [
   ['Click in the water', 'go there, double-click to hurry'], ['Click on something', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
-  ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V, middle button, arrows', 'free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
+  ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V', 'the camera follows you, or is free'], ['Arrows, middle button', 'move a free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
   ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
 ];
 const controlList = () => h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));

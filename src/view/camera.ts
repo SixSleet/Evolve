@@ -9,8 +9,9 @@ const FAR = 62;
 const cl = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /**
- * Third-person camera that looks down on the body from a distance. It follows, and never turns by
- * itself: only the player turns it. Set free, it stays where the player put it. Yaw 0 looks along +x.
+ * Third-person camera that looks down on the body from a distance. It follows, and only the player
+ * turns it, unless it is told to stay behind the body. Set free, it stays where the player put it.
+ * Yaw 0 looks along +x.
  */
 export class ChaseCamera {
   yaw = 0;
@@ -25,6 +26,10 @@ export class ChaseCamera {
   focus = 5;
   /** Stays where it is instead of following the body. */
   free = false;
+  /** While following, swings round until it looks where the body is heading. */
+  behind = false;
+  /** Seconds left of the view the player just turned to. */
+  private held = 0;
   /** Point a free camera looks at, view coordinates. */
   private readonly spot = new THREE.Vector3();
   private readonly at = new THREE.Vector3(NaN, 0, 0);
@@ -59,6 +64,7 @@ export class ChaseCamera {
   }
 
   turn(dx: number, dy: number): void {
+    this.held = 2.5;
     this.yaw += dx;
     this.pitch = cl(this.pitch - dy, -1.45, 1.2);
   }
@@ -94,6 +100,13 @@ export class ChaseCamera {
       this.at.copy(target);
       this.spot.copy(target);
       this.dist = want;
+    }
+    this.held = Math.max(0, this.held - dt);
+    if (this.behind && !this.free && this.held === 0) {
+      // Slow enough that a cell tumbling about does not make anyone seasick.
+      const p = w.you, drive = cl(p.effort * 1.6 - 0.15, 0, 1) * Math.hypot(p.hx, p.hz);
+      const off = Math.atan2(p.hz, p.hx) - this.yaw;
+      this.yaw += Math.atan2(Math.sin(off), Math.cos(off)) * (1 - Math.exp(-dt * 1.1 * drive));
     }
     if (this.free) {
       const dx = this.spot.x - target.x, dz = this.spot.z - target.z, d = Math.hypot(dx, dz);
