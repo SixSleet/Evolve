@@ -218,7 +218,7 @@ export function actions(w: World, b?: Behaviour): Choice[] {
     const label = w.stage.micro ? 'Divide' : 'Reproduce';
     out.push({ id: 'divide', label, icon: 'divide', act: 'divide', ...(p.biomass >= 1 && !w.colony ? {} : { why: w.colony ? 'The next divisions add cells to your body' : `You have grown ${Math.floor(p.biomass * 100)}% of what it takes` }) });
   }
-  out.push({ id: 'genome', label: 'Genome', icon: 'genome', act: 'genome' });
+  out.push({ id: 'genome', label: 'Web of DNA', icon: 'genome', act: 'genome' });
   return out;
 }
 /** Sets out for whatever is nearest that this line has not seen yet. */

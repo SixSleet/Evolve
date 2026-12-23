@@ -9,7 +9,8 @@ import { treeOf } from '../../src/sim/heritage';
 import { layoutOf, MAPS, wrap } from '../../src/sim/layout';
 import { LINEAGES } from '../../src/sim/lineages';
 import { NOTES } from '../../src/sim/notes';
-import { absorb, conceive, cross, MOST_EXTRA, newRun, openRoads, parse, readyRoads, reproduce, rewind, settle, strays, take, takeOneOf } from '../../src/sim/run';
+import { absorb, cross, FIND, newRun, openRoads, parse, readyRoads, rewind, settle, strays } from '../../src/sim/run';
+import { grow } from './grow';
 import { PART, PLACES, placeOf } from '../../src/sim/sites';
 import { STAGE_LIST } from '../../src/sim/stages';
 import type { LineageId } from '../../src/sim/trees';
@@ -152,7 +153,7 @@ describe('genes to be found', () => {
           expect(openRoads(run).length, id).toBe(open);
           run.generation++;
           const next = reachable(treeOf(run), run.genome)[0];
-          if (next) take(run, next.id);
+          if (next) grow(run, next.id);
         }
       }
   });
@@ -168,47 +169,34 @@ describe('genes to be found', () => {
 });
 
 describe('what a discovery is worth', () => {
-  it('gives room for one more mutation, once for each place', () => {
+  it('brings mutations, once for each place', () => {
     const run = newRun(5);
     settle(run, 'needles');
     settle(run, 'needles');
-    expect(run).toMatchObject({ places: ['needles'], extra: 1, population: 68 });
+    expect(run).toMatchObject({ places: ['needles'], points: FIND, population: 68 });
     for (const p of ['roses', 'bubbles', 'magnetite', 'raspberries']) settle(run, p);
-    expect(run.extra).toBe(MOST_EXTRA);
-  });
-
-  it('lets several mutations be taken in one generation', () => {
-    const run = newRun(5);
-    settle(run, 'needles');
-    const first = conceive(run, 1)[0]!;
-    expect(takeOneOf(run, first, 1)).toBe(true);
-    expect(run).toMatchObject({ extra: 0, generation: 0 });
-    expect(run.genome).toContain(first);
-    const second = run.offered!.find((o) => o !== first)!;
-    expect(takeOneOf(run, second, 1)).toBe(false);
-    reproduce(run, second);
-    expect(run.generation).toBe(1);
-    expect(run.genome).toEqual(expect.arrayContaining([first, second]));
+    expect(run.points).toBe(5 * FIND);
   });
 
   it('comes along to the next stage, but the chart does not', () => {
     const run = newRun(5);
-    for (let i = 0; i < 40 && !readyRoads(run).length; i++) reproduce(run, conceive(run, 3)[0] ?? null);
-    const road = readyRoads(run)[0];
-    if (!road) throw new Error('no road');
+    grow(run, ...openRoads(run)[0]!.needs);
+    const road = readyRoads(run)[0]!;
     settle(run, 'needles');
     run.chart = 'f'.repeat(256);
     cross(run, road);
-    expect(run).toMatchObject({ chart: '', extra: 1, places: ['needles'] });
+    expect(run).toMatchObject({ chart: '', points: FIND, places: ['needles'] });
     settle(run, PLACES[LINEAGES[run.lineage].stage][0]!.id);
     rewind(run, 0);
-    expect(run).toMatchObject({ places: [], extra: 0, chart: '', lineage: 'luca' });
+    expect(run).toMatchObject({ places: [], points: 0, chart: '', lineage: 'luca' });
   });
 
   it('loads saves from before there was anything to find', () => {
-    const { places, chart, extra, ...old } = newRun(9);
-    expect([places, chart, extra]).toEqual([[], '', 0]);
-    expect(parse(JSON.stringify(old))).toMatchObject({ places: [], chart: '', extra: 0 });
-    expect(parse(JSON.stringify({ ...old, places: ['needles', 'atlantis'], extra: 99 }))).toMatchObject({ places: ['needles'], extra: MOST_EXTRA });
+    const { places, chart, points, letters, ripe, aim, ...old } = newRun(9);
+    expect([places, chart, points, letters, ripe, aim]).toEqual([[], '', 0, [], false, null]);
+    expect(parse(JSON.stringify(old))).toMatchObject({ places: [], chart: '', points: 0, letters: [] });
+    // Every mutation that was still to be taken is worth a gene.
+    expect(parse(JSON.stringify({ ...old, places: ['needles', 'atlantis'], extra: 2 }))).toMatchObject({ places: ['needles'], points: 6, ripe: false });
+    expect(parse(JSON.stringify({ ...old, offered: ['granules'], extra: 0 }))).toMatchObject({ ripe: true, points: 4 });
   });
 });

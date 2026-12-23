@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cross, newRun, readyRoads, reproduce, conceive } from '../../src/sim/run';
+import { cross, newRun, readyRoads } from '../../src/sim/run';
+import { nextSteps } from '../../src/sim/web/rules';
+import { grow } from './grow';
 import { TREES, type LineageId } from '../../src/sim/trees';
 import { HUE, lineAt, plan, stops } from '../../src/ui/line';
 import { FAMILY_IDS } from '../../src/sim/heritage';
@@ -38,7 +40,7 @@ describe('the DNA line', () => {
     const run = newRun(1);
     run.genome = ['etherLipids', 'skeleton', 'granules', 'pili'];
     cross(run, readyRoads(run)[0]!);
-    reproduce(run, conceive(run, 1)[0]!);
+    grow(run, nextSteps(run)[0]!);
     expect(lineAt(run, 'luca')).toMatchObject({ lineage: 'luca', genome: ['etherLipids', 'skeleton', 'granules', 'pili'] });
     expect(lineAt(run, 'archaeon')).toBe(run);
     const fish = lineAt(run, 'fish');

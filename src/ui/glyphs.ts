@@ -1,4 +1,5 @@
 import type { Family } from '../sim/heritage';
+import type { EndingId } from '../sim/lineages';
 import type { LineageId } from '../sim/trees';
 import { svg } from './dom';
 import sheet from './glyphs.svg?url';
@@ -108,9 +109,18 @@ const STRANDS: Record<Family, string> = {
   sense: 'eyeball', move: 'whiplash', cover: 'layered-armor', power: 'power-lightning', guard: 'healing-shield', bond: 'linked-rings', hunt: 'fangs', store: 'honey-jar', copy: 'dna2',
 };
 
+/** One for everything alive today that a line can end up as. */
+export const ENDS: Record<EndingId, string> = {
+  vents: 'smoking-volcano', mud: 'swamp', salt: 'salt-shaker', drifters: 'own-drifters', mats: 'stone-stack', ciliates: 'own-ciliate', diatoms: 'own-diatom', plants: 'oak', volvox: 'own-volvox', lichens: 'own-lichen',
+  jellies: 'jellyfish', lampreys: 'lamprey-mouth', squirts: 'own-squirt', insects: 'dragonfly', trilobites: 'trilobite', sharks: 'shark-bite', rayfins: 'clownfish', giants: 'own-giant', sweepers: 'own-sweeper',
+  tetrapods: 'gecko', amphibians: 'frog', rivers: 'eel', landArthropods: 'hanging-spider', scorpions: 'scorpion', harvestmen: 'long-legged-spider',
+};
+
 const draw = (name: string): SVGSVGElement => {
   const [id, turn] = name.split('@');
   return svg('svg', { viewBox: '0 0 512 512', class: 'glyph', 'aria-hidden': 'true' }, svg('use', { href: `${sheet}#${id}`, ...(turn ? { transform: `rotate(${turn} 256 256)` } : {}) }));
 };
 export const glyph = (lineage: LineageId, id: string): SVGSVGElement => draw(GLYPHS[lineage][id] ?? 'dna1');
 export const strandGlyph = (f: Family): SVGSVGElement => draw(STRANDS[f]);
+export const endGlyph = (id: EndingId): SVGSVGElement => draw(ENDS[id]);
+export { STRANDS, sheet as GLYPH_SHEET };

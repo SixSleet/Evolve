@@ -2,7 +2,7 @@ import { expect } from 'vitest';
 import { Rng } from '../../src/core/rng';
 import { Bot } from '../../src/sim/bot';
 import { LINEAGES } from '../../src/sim/lineages';
-import { ageOf, conceive, die, newRun, reproduce } from '../../src/sim/run';
+import { ageOf, conceive, die, lettersOf, newRun, reproduce } from '../../src/sim/run';
 import type { LineageId } from '../../src/sim/trees';
 import { STEP, World } from '../../src/sim/world';
 
@@ -12,7 +12,7 @@ export function playTo(lineage: LineageId, transition: string, maxMinutes = 30):
   for (const seed of [100, 113, 126]) {
     const run = { ...newRun(seed), lineage, population: 72 };
     for (let secs = 0; secs < maxMinutes * 60; ) {
-      const w = new World({ lineage, genome: run.genome, seed: run.seed + run.generation * 31, age: ageOf(run) });
+      const w = new World({ lineage, genome: run.genome, small: lettersOf(run), seed: run.seed + run.generation * 31, age: ageOf(run) });
       const r = new Rng(run.seed + run.generation);
       const bot = new Bot(() => r.next());
       const ready = goal.needs.every((n) => run.genome.includes(n));
@@ -27,7 +27,8 @@ export function playTo(lineage: LineageId, transition: string, maxMinutes = 30):
           break;
         }
         if (w.you.biomass >= 1 && !ready) {
-          reproduce(run, bot.choose(w, run.genome, conceive(run, w.traits.mutation), goal));
+          conceive(run, w.variety);
+          reproduce(run, bot.choose(run, goal));
           break;
         }
       }

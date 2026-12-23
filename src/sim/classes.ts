@@ -1,5 +1,5 @@
 /**
- * Every line can become one of three things. Each class is a path through the mutation tree with one mutation that
+ * Every line can become one of three things. Each class is a way through the web of DNA with one mutation that
  * decides it (`sign`): taking it closes the other two. The path ends in a transition of the same id as `road`.
  */
 export interface Class {

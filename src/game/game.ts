@@ -14,13 +14,15 @@ import { pack, unpack } from '../sim/chart';
 import { describe, placeOf } from '../sim/sites';
 import { STAGES } from '../sim/stages';
 import { CLASSES, classOf, classTo } from '../sim/classes';
-import { absorb, ageOf, aimOf, conceive, cross, die, forget, legacyOf, load, mapOf, newRun, openRoads, reproduce, rewind, save, settle, spent, stay, strays, takeOneOf, mutation, yearOf, type Run, type Store } from '../sim/run';
+import { absorb, ageOf, aimOf, conceive, cross, die, FIND, forget, legacyOf, lettersOf, load, mapOf, newRun, openRoads, reproduce, rewind, save, settle, spent, stay, strays, mutation, yearOf, type Run, type Store } from '../sim/run';
+import { holds, isLetter, journey, lengthOf, WEB } from '../sim/web/rules';
 import { idle, STEP, World, type Cause, type GameEvent } from '../sim/world';
-import { EvolveScreen } from '../ui/evolve';
 import { Hud, type Aim, type CameraMode } from '../ui/hud';
 import { mapPage } from '../ui/map';
 import { CENTRE } from '../ui/pie';
 import { SKILL_KEYS } from '../ui/skills';
+import { nameOf, WebScreen } from '../ui/web/screen';
+import { many } from '../ui/web/words';
 import { builtIn, PRESETS, qualityOf, restore, settingsPage, type Settings } from '../ui/settings';
 import { Meter } from './meter';
 import * as screens from '../ui/screens';
@@ -68,7 +70,7 @@ export class Game {
   run: Run | null = null;
   world!: World;
   private view: StageView | null = null;
-  private readonly evolve: EvolveScreen;
+  private readonly web: WebScreen;
   private readonly overlay = document.createElement('div');
   private readonly bot = new Bot(() => Math.random());
   /** Carries out the player's orders. */
@@ -100,9 +102,11 @@ export class Game {
   private returnTo: (() => void) | null = null;
   /** What to tell at the start of the next life. */
   private news: string[] = [];
-  /** Mutations picked up in the life that just ended, and how many were taken since. */
+  /** Genes picked up in the life that just ended, and those taken since. */
   private gained: string[] = [];
-  private taken = 0;
+  private taken: string[] = [];
+  /** While the web is open the world is only a window in its panel: where that is, in pixels. */
+  private box: { x: number; y: number; w: number; h: number } | null = null;
   /** The large map is open. */
   private mapped = false;
 
@@ -132,19 +136,27 @@ export class Game {
     });
     // The menu closes the way it opened.
     addEventListener('keydown', (e) => {
-      if ((e.key === 'Escape' || e.key === 'p' || (e.key === 'm' && this.mapped)) && this.resume && !this.controls.active && !e.repeat) {
+      if (e.target instanceof HTMLInputElement && e.target.type === 'search') return;
+      if ((e.key === 'Escape' || e.key === 'p' || (e.key === 'm' && this.mapped) || (e.key === 'g' && this.returnTo)) && this.resume && !this.controls.active && !e.repeat) {
         e.stopImmediatePropagation();
         this.resume();
       }
     }, true);
-    this.evolve = new EvolveScreen({ preview: (g) => this.preview(g), choose: (id) => this.choose(id), leave: () => this.leave(), tick: () => this.sound.tick() });
+    this.web = new WebScreen({
+      preview: (g) => this.preview(g), live: (steps) => this.live(steps), close: () => this.returnTo?.(), leave: () => this.leave(),
+      aim: (key) => {
+        this.run!.aim = key;
+        save(this.run!, store);
+      },
+      sound: (what) => (what === 'take' ? this.sound.take() : what === 'back' ? this.sound.giveBack() : this.sound.tick()),
+    });
     this.speed.className = 'speed';
     this.overlay.className = 'overlay';
     root.append(this.hud.column.el, this.hud.el, this.overlay, this.speed);
     addEventListener('resize', () => {
       this.resize();
-      this.evolve.fit();
-      if (this.previewing) this.frameSubject(...this.besidePanel());
+      this.web.fit();
+      if (this.box) this.intoPanel();
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -228,12 +240,15 @@ export class Game {
   private page: ReturnType<typeof settingsPage> | null = null;
 
   resize(): void {
-    const w = innerWidth, hgt = innerHeight, s = this.settings, out = devicePixelRatio || 1;
-    this.camera.aspect = w / hgt;
+    const w = innerWidth, s = this.settings, out = devicePixelRatio || 1, c = this.canvas.style, { box } = this;
+    for (const [k, v] of Object.entries({ left: box?.x, top: box?.y, width: box?.w, height: box?.h })) c.setProperty(k, v === undefined ? '' : `${v}px`);
+    // The web is light work, so it is always as sharp as the screen. Below half there is no setting: that is for tests.
+    this.web.ratio = Math.min(out, 2) * (s.resolution < 0.5 ? s.resolution : 1);
+    this.camera.aspect = box ? box.w / box.h : w / innerHeight;
     this.camera.updateProjectionMatrix();
     this.root.classList.toggle('compact', w / s.size < 1420);
     this.root.classList.toggle('tiny', w / s.size < 1080);
-    this.pipeline.resize(w, hgt, out, out * s.resolution);
+    this.pipeline.resize(box?.w ?? w, box?.h ?? innerHeight, out, out * s.resolution);
   }
   /** Once a second: how fast it runs, and one hint if that is far too slow. Changing something is up to the player. */
   private measure(ms: number): void {
@@ -264,12 +279,23 @@ export class Game {
     Object.assign(this.cam, { yaw: this.own.yaw, pitch: this.own.pitch, zoom: this.own.zoom });
     this.frameSubject(0, 0);
   }
-  /** Puts the body in the part of the window the mutation tree leaves free. */
-  private besidePanel(): [number, number] {
-    const r = this.evolve.stage();
+  /** The world goes into the window of the web's panel, and the lens close to the body. */
+  private intoPanel(): void {
+    const { x, y, w, h } = this.web.stage(), { you, stage } = this.world;
+    this.box = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
     this.cam.setFree(false);
-    this.cam.zoom = Math.min(2.4, Math.max(0.9, (innerHeight / Math.min(r.h, r.w * 0.95)) * 0.46));
-    return [((r.x + r.w / 2) / innerWidth) * 2 - 1, 1 - ((r.y + r.h / 2) / innerHeight) * 2];
+    this.cam.zoom = (stage.micro ? 0.85 : 0.62) / Math.min(1, w / h);
+    // An animal is seen from the side, a little from the front.
+    if (!stage.micro) Object.assign(this.cam, { yaw: Math.atan2(you.hz, you.hx) + 2, pitch: -0.26 });
+    this.frameSubject(0, 0);
+    this.resize();
+  }
+  /** And back to the whole screen. */
+  private outOfPanel(): void {
+    this.web.close();
+    if (!this.box) return;
+    this.box = null;
+    this.resize();
   }
 
   // --- worlds -----------------------------------------------------------------
@@ -282,7 +308,7 @@ export class Game {
     // Two genes lie about from the start, a third turns up with an event.
     const [first, second, ...spare] = strays(run, 3);
     const w = new World({
-      lineage: run.lineage, genome: run.genome.slice(), legacy: legacyOf(run), seed: run.seed + run.generation * 31 + run.path.length * 1009, age: ageOf(run), harm: this.settings.gentle ? 0.5 : 1,
+      lineage: run.lineage, genome: run.genome.slice(), small: lettersOf(run), legacy: legacyOf(run), seed: run.seed + run.generation * 31 + run.path.length * 1009, age: ageOf(run), harm: this.settings.gentle ? 0.5 : 1,
       map: mapOf(run), found: run.places, chart: unpack(run.chart), strays: [first, second].filter((g) => g !== undefined), lively: this.lively, spare, recent: this.recent, ...(day === undefined ? {} : { start: day }),
     });
     for (const [id, g] of Object.entries(run.genes)) w.setGenes(id, g);
@@ -372,7 +398,7 @@ export class Game {
     this.fadeTo = 1;
     await this.stage(this.makeWorld(run), run.genome);
     this.busy = false;
-    if (run.offered) return this.openEvolve();
+    if (run.ripe) return this.openWeb();
     this.play();
   }
 
@@ -389,13 +415,19 @@ export class Game {
     this.hud.forget();
     const cls = classOf(run.lineage, run.genome);
     this.hud.begin(w, cls ? `${w.lineage.name}, ${cls.name.toLowerCase()}` : w.lineage.name, yearOf(run), run.generation, this.aim());
-    this.hud.map.reward(w, run.extra);
+    this.hud.map.reward(w, run.points);
     if (run.path.length === 0 && run.generation === 0 && !store.getItem(TAUGHT)) this.hud.teach();
-    const last = run.genome.at(-1), at = w.abilities.findIndex((a) => a.id === last);
-    if (at >= 0) this.hud.note(`New: ${w.abilities[at]!.label.toLowerCase()} (${SKILL_KEYS[at] ?? ''}). ${w.abilities[at]!.text}`, 'good', 11);
-    if (cls && last === cls.sign) this.hud.note(`Your class is decided: ${cls.name}. ${cls.text}`, 'good', 11);
+    for (const id of this.taken.splice(0)) {
+      const at = w.abilities.findIndex((a) => a.id === id);
+      if (at >= 0) this.hud.note(`New: ${w.abilities[at]!.label.toLowerCase()} (${SKILL_KEYS[at] ?? ''}). ${w.abilities[at]!.text}`, 'good', 11);
+      if (id === cls?.sign) this.hud.note(`Your class is decided: ${cls.name}. ${cls.text}`, 'good', 11);
+    }
     if (w.deeds.length) this.hud.note('Your genome has all it takes for the next step.', 'good', 6);
     for (const text of this.news.splice(0)) this.hud.note(text, 'good', 9);
+    // The first division should not have to wait for the drawings of the web.
+    const early = () => this.web.prepare();
+    if ('requestIdleCallback' in window) requestIdleCallback(early, { timeout: 8000 });
+    else setTimeout(early, 3000);
   }
 
   /** Says that the way on is open, with a button that takes it. */
@@ -405,14 +437,20 @@ export class Game {
   }
   /** What the player is working towards, in words. */
   private aim(): Aim {
-    const run = this.run!, { road, needs } = aimOf(run), L = run.lineage, divide = this.world.stage.micro ? 'divide' : 'reproduce';
+    const run = this.run!, { road, needs, left } = aimOf(run), L = run.lineage, divide = this.world.stage.micro ? 'divide' : 'reproduce', saved = run.points ? ` You have ${many(run.points, 'mutation')} saved up.` : '';
+    const goal = run.aim ? WEB.spots.get(run.aim) : null, way = goal && !(goal.lineage === L && holds(run, goal.id)) ? journey(run, goal.key) : null;
+    const steps = needs.map((n) => ({ ...n, name: mutation(L, n.id).name }));
+    if (goal && way && lengthOf(way.laps)) {
+      const genes = way.laps[0]!.lineage === L ? way.laps[0]!.steps.filter((id) => !isLetter(id)) : [];
+      return { title: `Your goal: ${nameOf(goal).replace(/^(The|An?) /, (x) => x.toLowerCase())}`, text: `${many(lengthOf(way.laps), 'mutation')} to go. Grow and ${divide} to get more.${saved}`, needs: genes.slice(0, 5).map((id) => ({ id, name: mutation(L, id).name, done: false })) };
+    }
     if (!road) {
       const names = CLASSES[L]!.map((c) => c.name.toLowerCase());
-      return { title: `Grow, then ${divide}`, text: `${this.world.lineage.goal} Each time you ${divide} you choose a mutation, and one of them decides your class: ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`, needs: [] };
+      return { title: `Grow, then ${divide}`, text: `${this.world.lineage.goal} Every time you ${divide}, new mutations turn up for you to use. Some decide your class: ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.${saved}`, needs: [] };
     }
     return {
-      title: `Your aim: ${classTo(L, road.id)!.becomes.replace(/^(The|An?) /, (x) => x.toLowerCase())}`, needs: needs.map((n) => ({ ...n, name: mutation(L, n.id).name })),
-      text: `Grow and ${divide}. Each time you can take one of these. With all of them the way on opens.`,
+      title: `Your aim: ${classTo(L, road.id)!.becomes.replace(/^(The|An?) /, (x) => x.toLowerCase())}`, needs: steps,
+      text: `${left ? `${many(left, 'mutation')} to go. ` : ''}Grow and ${divide} to get more. With all of these the way on opens.${saved}`,
     };
   }
 
@@ -437,10 +475,9 @@ export class Game {
     this.keep();
     // What was picked up on the way is part of every daughter.
     this.gained = absorb(this.run!, w.carried);
-    this.taken = 0;
     conceive(this.run!, w.variety);
     save(this.run!, store);
-    this.openEvolve();
+    this.openWeb();
   }
 
   /** What this generation did to everyone else stays in their gene pools, and what it saw stays on the map. */
@@ -454,28 +491,31 @@ export class Game {
 
   // --- evolution -----------------------------------------------------------------
 
-  private openEvolve(): void {
+  /** The offspring are there: what did they change? */
+  private openWeb(): void {
     this.mode = 'evolve';
     this.rest();
     this.world.you.biomass = 1;
     this.fadeTo = 0;
     this.sound.ready();
-    this.evolve.open(this.run!, (g) => this.world.phenotype(g), true, { gained: this.gained, taken: this.taken });
-    this.show(this.evolve.el, false);
+    this.showWeb(true);
+  }
+  private showWeb(choosing: boolean): void {
+    this.show(this.web.el, false);
+    this.web.open(this.run!, (g, small) => this.world.phenotype(g, small), choosing, choosing ? this.gained : []);
+    this.intoPanel();
   }
 
   private preview(genome: readonly string[]): void {
     if (this.previewing?.join() !== genome.join()) this.view?.adopt(this.world, genome);
     this.previewing = genome;
-    requestAnimationFrame(() => {
-      if (this.previewing) this.frameSubject(...this.besidePanel());
-    });
   }
 
-  /** From the mutation tree straight to the next step, with the body that is alive now. */
+  /** From the web straight to the next great step, with the body that is alive now. */
   private leave(): void {
     const run = this.run!, d = this.world.deeds.find((q) => q.progress < 1);
     this.returnTo = this.previewing = null;
+    this.outOfPanel();
     this.view?.adopt(this.world, run.genome);
     this.mode = 'play';
     this.show(null);
@@ -485,26 +525,16 @@ export class Game {
     if (d) this.mind.give({ kind: 'deed', id: d.t.id });
   }
 
-  private choose(id: string | null): void {
-    if (this.returnTo) {
-      const back = this.returnTo;
-      this.returnTo = null;
-      this.preview(this.run!.genome);
-      this.previewing = null;
-      return back();
-    }
-    const run = this.run!, before = run.genome.length, again = !!id && takeOneOf(run, id, this.world.variety);
-    if (!again) reproduce(run, id);
-    for (const more of run.genome.slice(before)) if (more !== id) this.news.push(`${mutation(run.lineage, more).name} came with it: it runs in your family.`);
+  /** Hands the genome on, with these changes. */
+  private live(steps: readonly string[]): void {
+    const run = this.run!;
+    for (const more of reproduce(run, steps)) this.news.push(`${mutation(run.lineage, more).name} came with it: it runs in your family.`);
+    this.taken = steps.filter((id) => !isLetter(id));
     save(run, store);
     this.previewing = null;
-    this.sound.mutate();
-    if (again) {
-      this.taken++;
-      return this.openEvolve();
-    }
     this.gained = [];
-    this.taken = 0;
+    this.outOfPanel();
+    this.sound.mutate();
     this.sound.divide();
     this.mode = 'birth';
     this.show(null);
@@ -584,7 +614,7 @@ export class Game {
     void this.begin(this.run!);
   }
 
-  /** Stops the world. With `genome`, goes straight to the mutation tree and back to the game from there. */
+  /** Stops the world. With `genome`, goes straight to the web of DNA and back to the game from there. */
   pause(to: 'menu' | 'genome' | 'settings' | 'map' = 'menu'): void {
     if (this.mode !== 'play') return;
     this.mode = 'screen';
@@ -592,20 +622,24 @@ export class Game {
     const run = this.run!, { yaw } = this.cam;
     run.chart = pack(this.world.chart);
     save(run, store);
-    const resume = () => {
-      this.returnTo = null;
-      this.mapped = false;
+    const shut = () => {
+      this.outOfPanel();
       if (this.previewing) this.view?.adopt(this.world, run.genome);
-      this.previewing = null;
+      this.returnTo = this.previewing = null;
+    };
+    const resume = () => {
+      shut();
+      this.mapped = false;
       this.mode = 'play';
       this.show(null);
       this.takeOver();
     };
     const look = (back: () => void) => {
-      this.returnTo = back;
-      this.resume = back;
-      this.evolve.open(run, (g) => this.world.phenotype(g), false);
-      this.show(this.evolve.el, false);
+      this.returnTo = this.resume = () => {
+        shut();
+        back();
+      };
+      this.showWeb(false);
     };
     const menu = () => {
       this.mode = 'screen';
@@ -622,7 +656,7 @@ export class Game {
       this.mapped = true;
       this.resume = resume;
       this.show(mapPage({
-        w, b: this.mind, relief: this.hud.map.relief, era: eraAt(year).color, yaw, aspect: this.camera.aspect, extra: run.extra, earlier: run.places, where: `${STAGES[w.stage.id].place}, ${ago(year)}`, back: resume,
+        w, b: this.mind, relief: this.hud.map.relief, era: eraAt(year).color, yaw, aspect: this.camera.aspect, points: run.points, earlier: run.places, where: `${STAGES[w.stage.id].place}, ${ago(year)}`, back: resume,
         choose: (c) => {
           resume();
           this.act(c, false);
@@ -695,15 +729,15 @@ export class Game {
       case 'cured': return this.hud.note('Infection cleared.', 'good', 4);
       case 'gulp': return this.hud.note('Air.', 'good', 1.5);
       case 'place': {
-        const run = this.run!, { name, text } = describe(placeOf(e.id)!, run.lineage), before = run.extra;
+        const run = this.run!, { name, text } = describe(placeOf(e.id)!, run.lineage);
         settle(run, e.id);
         run.chart = pack(w.chart);
         save(run, store);
-        this.hud.map.reward(w, run.extra);
+        this.hud.map.reward(w, run.points);
         this.sound.discover();
         this.hud.did('explore');
         this.hud.explain(name, false, '', text, 40);
-        return this.hud.note(`You found ${name.replace(/^[AT]/, (x) => x.toLowerCase())}.${run.extra > before ? ` ${run.extra + 1} mutations to keep at your next ${w.stage.micro ? 'division' : 'brood'}.` : ''}`, 'good', 10);
+        return this.hud.note(`You found ${name.replace(/^[AT]/, (x) => x.toLowerCase())}. ${FIND} more mutations for your next ${w.stage.micro ? 'division' : 'brood'}.`, 'good', 10);
       }
       case 'gene': {
         const m = mutation(this.run!.lineage, e.id);
@@ -947,6 +981,7 @@ export class Game {
       if (this.own) Object.assign(this.own, { yaw: this.cam.yaw, pitch: this.cam.pitch, zoom: this.cam.zoom });
     }
     const mood: Mood = { lag: live ? this.acc : 0, time: this.time, dt: wdt, divide: this.divide, pain: this.pain, painTint: this.painTint };
+    this.web.paint(dt);
     view.update(w, this.camera, mood);
     this.cam.behind = this.settings.behind && mode === 'play' && pace > 0;
     this.cam.update(w, view.pos, view.framing, dt, this.time);

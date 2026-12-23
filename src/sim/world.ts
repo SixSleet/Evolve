@@ -227,6 +227,8 @@ export interface WorldOptions {
   lineage: LineageId;
   genome: string[];
   legacy?: Fx[];
+  /** The small changes: single letters. */
+  small?: Fx[];
   seed: number;
   /** How far through the stage, 0..1. */
   age: number;
@@ -354,9 +356,9 @@ export class World {
     this.happenings = opts.lively ? new Happenings(this, opts.seed, opts.spare ?? [], opts.recent ?? []) : null;
   }
 
-  phenotype(genome: readonly string[]): Traits {
+  phenotype(genome: readonly string[], small: readonly Fx[] = this.opts.small ?? []): Traits {
     const nodes = TREES[this.lineage.id].nodes;
-    return applyFx(this.lineage.base, [...(this.opts.legacy ?? []), ...genome.map((g) => nodes.find((n) => n.id === g)?.fx)]);
+    return applyFx(this.lineage.base, [...(this.opts.legacy ?? []), ...small, ...genome.map((g) => nodes.find((n) => n.id === g)?.fx)]);
   }
 
   measure(t: Traits): Body {

@@ -4,16 +4,19 @@ import { ENDINGS, LINEAGES, type Transition } from '../sim/lineages';
 import { mutation, stayedAs, yearOf, type Loss, type Run } from '../sim/run';
 import { STAGES } from '../sim/stages';
 import { h } from './dom';
-import { bequest, chip, DnaLine, oldest } from './line';
+import { bequest, chip, DnaLine, list, oldest } from './line';
 import { ago, eraAt } from './time';
+import { many } from './web/words';
 
+/** Everything the line has changed itself, letters included, from the first cell until now. */
+const changesOf = (line: Line) => whole(line).reduce((n, p) => n + p.genome.length - (p.born ?? 0) + (p.letters?.length ?? 0), 0);
 const button = (text: string, onclick: () => void, cls = '') => h('button', { type: 'button', class: cls, onclick }, text);
 
 const CONTROLS: [string, string][] = [
   ['Hold left button', 'swim after the pointer, or after whoever is under it'], ['Click in the water', 'go there, double-click to hurry'], ['Click on food', 'fetch it'], ['Click on something else', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
   ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V', 'the camera follows you, or is free'], ['Arrows, middle button', 'move a free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
   ['N', 'explore: go to the nearest place you have not seen'], ['M', 'the whole map, and what you have found'], ['Click on the round map', 'go there'],
-  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['O', 'settings'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
+  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['E', 'divide or reproduce'], ['G', 'open the web of DNA'], ['O', 'settings'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
 ];
 const controlList = () => h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 
@@ -39,7 +42,7 @@ export function title(o: { saved: Run | null; found: readonly string[]; settings
       h('div', { class: 'choices' },
         s ? button(s.ending ? 'See where your line ended' : `Continue as ${LINEAGES[s.lineage].name}`, o.play, 'go') : button('Begin', o.fresh, 'go'),
         s ? button('Start a new life', o.fresh, 'quiet') : null, button('Settings', o.settings, 'quiet'), fullScreen()),
-      s && !s.ending ? h('p', { class: 'dim' }, `${ago(yearOf(s))}, ${s.genome.length} ${s.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage`) : null,
+      s && !s.ending ? h('p', { class: 'dim' }, `${ago(yearOf(s))}, ${many(changesOf(s), 'mutation')} since the first cell`) : null,
       o.warning ? h('p', { class: 'cost' }, o.warning) : null,
       collection(o.found), controlList(),
       h('details', {}, h('summary', {}, 'Credits'), h('p', { class: 'dim' }, 'Pictures of the mutations: Lorc, Delapouite and others at ', link('game-icons.net', 'https://game-icons.net'), ', ', link('CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/'),
@@ -52,7 +55,7 @@ export function paused(o: { run: Run; settings: () => void; resume: () => void; 
     h('div', { class: 'card' },
       h('h1', {}, 'Paused'),
       h('p', {}, L.what), h('p', { class: 'dim' }, `${st.place}, ${ago(yearOf(o.run))}. ${st.crisis}`),
-      h('div', { class: 'choices' }, button('Resume', o.resume, 'go'), button('Look at your genome', o.genome, 'quiet'), button('Settings', o.settings, 'quiet'), fullScreen()),
+      h('div', { class: 'choices' }, button('Resume', o.resume, 'go'), button('Open the web of DNA', o.genome, 'quiet'), button('Settings', o.settings, 'quiet'), fullScreen()),
       controlList(),
       h('details', {}, h('summary', {}, 'Stop evolving here'), h('p', {}, 'Your line stays as it is, for good, and you see what became of it.'), button('Stay as you are', o.stay, 'quiet')),
       button('Save and go to the title', o.quit, 'quiet')));
@@ -65,7 +68,7 @@ export function dead(o: { title: string; why: string; helps: string[]; run: Run;
       h('h1', {}, o.title), h('p', {}, o.why),
       loss.extinct
         ? [h('p', {}, 'You were one of the last of your kind, and now your line has died out. A cousin that split off earlier carries on.'),
-          loss.lost.length ? h('p', { class: 'cost' }, `Mutations lost with you: ${loss.lost.map((m) => mutation(run.lineage, m).name).join(', ')}.`) : null]
+          loss.lost.length || loss.letters ? h('p', { class: 'cost' }, `Lost with you: ${list([...loss.lost.map((m) => mutation(run.lineage, m).name), ...(loss.letters ? [many(loss.letters, 'changed letter')] : [])])}.`) : null]
         : h('p', {}, `You leave no offspring, but your siblings share your genome. ${Math.round(run.population)}% of the population is left. The smaller it gets, the fewer mutations turn up.`),
       o.helps.length ? h('p', { class: 'dim' }, `Mutations that would have helped: ${o.helps.join(', ')}.`) : null,
       h('div', { class: 'choices' }, button(loss.extinct ? 'Carry on as a cousin' : 'Carry on as a sibling', o.again, 'go'))));

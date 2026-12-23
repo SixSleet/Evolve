@@ -1,10 +1,11 @@
 /** The whole DNA line on one page: from the first cell, through every stage, to something alive today. */
 import { classOf, classTo, type Class } from '../sim/classes';
-import { arrival, chapter, FAMILIES, FAMILY_IDS, familyOf, forecast, genesOf, inherited, outlook, past, ripples, ROOTS, stageNo, strands, whole, within, type Family, type Line, type Strand } from '../sim/heritage';
+import { arrival, chapter, FAMILIES, FAMILY_IDS, familyOf, forecast, genesOf, inherited, outlook, past, plus, ripples, ROOTS, stageNo, strands, whole, within, type Family, type Line, type Strand } from '../sim/heritage';
 import type { Kin } from '../sim/kin';
 import { LINEAGES } from '../sim/lineages';
 import { mutation } from '../sim/run';
 import { STAGES } from '../sim/stages';
+import { WEB } from '../sim/web/build';
 import { TREES, type LineageId } from '../sim/trees';
 import { fill, h, uiScale } from './dom';
 import { glyph, strandGlyph } from './glyphs';
@@ -31,7 +32,7 @@ export interface Stop {
 
 /** The line stage by stage. With `picked`, as it would be with that mutation too. */
 export function stops(line: Line, picked: string | null): Stop[] {
-  const then: Line = picked ? { ...line, genome: [...line.genome, picked] } : line, behind = past(line), spells = whole(then);
+  const then: Line = picked ? plus(line, picked) : line, behind = past(line), spells = whole(then);
   const legs = forecast(then)?.legs ?? [], reach = within(then), stirred = picked ? ripples(line, picked).map((r) => r.lineage) : [];
   const gifts = (l: LineageId, ids: readonly string[]): Gift[] => ids.map((id) => ({ id, family: familyOf(l, id) }));
   return (Object.keys(TREES) as LineageId[]).map((lineage): Stop => {
@@ -160,20 +161,20 @@ export function bequest(line: Line, over = false): HTMLElement | null {
     gone ? h('p', {}, h('i', { class: 'bead no' }, glyph(line.lineage, gone.sign)), h('span', {}, h('b', {}, `${gone.name} ${over ? 'was' : 'is'} out of reach`), h('small', {}, `It would have needed more ${weak(gone.road)}.`))) : null);
 }
 
-/** What one more mutation changes later on: at the very end, and stage by stage, those on the way there first. */
-export function laterOn(line: Line, id: string, most = 3): HTMLElement | null {
-  const then = forecast({ ...line, genome: [...line.genome, id] }), was = forecast(line)?.kin, will = then?.kin, on = (l: LineageId) => Number(!then?.legs.some((q) => q.lineage === l));
-  const all = ripples(line, id).sort((a, b) => on(a.lineage) - on(b.lineage));
+/** What one more step changes later on, or several at once: at the very end, and body plan by body plan, those on the way there first. */
+export function laterOn(line: Line, step: string | Line, most = 3): HTMLElement | null {
+  const next = typeof step === 'string' ? plus(line, step) : step, then = forecast(next), was = forecast(line)?.kin, will = then?.kin, on = (l: LineageId) => Number(!then?.legs.some((q) => q.lineage === l));
+  const all = ripples(line, next).sort((a, b) => on(a.lineage) - on(b.lineage));
   if (!all.length && was === will) return null;
-  const f = familyOf(line.lineage, id), name = (l: LineageId, g: Gift[]) => list(g.map((x) => mutation(l, x.id).name));
+  const f = typeof step === 'string' ? WEB.spots.get(`${line.lineage}/${step}`)?.family ?? familyOf(line.lineage, step) : null, name = (l: LineageId, g: Gift[]) => list(g.map((x) => mutation(l, x.id).name));
   return h('div', { class: 'later' },
-    h('p', {}, chip(f), h('b', {}, `Adds to ${FAMILIES[f].name}. Later on:`)),
+    f ? h('p', {}, chip(f), h('b', {}, `Adds to ${FAMILIES[f].name}. Later on:`)) : h('p', {}, h('b', {}, 'What this changes later on:')),
     will && was !== will ? h('p', { class: 'fate' }, 'At the end of your line: ', h('b', {}, will.name), was ? ` instead of ${was.name}.` : '.') : null,
     h('ul', {}, all.slice(0, most).map((r) => h('li', {}, h('b', {}, LINEAGES[r.lineage].name), ' ', list([
       r.gains.length ? `is born with ${name(r.lineage, r.gains)}${r.loses.length ? `, not ${name(r.lineage, r.loses)}` : ''}` : '',
       r.closes ? `${r.closes.name} closes${r.opens ? `, ${r.opens.name} opens` : ''}` : '',
       r.favours ? `${r.favours.name} comes easily` : '',
-    ].filter(Boolean)), '.')), all.length > most ? h('li', {}, `And ${all.length - most} more ${all.length - most === 1 ? 'stage changes' : 'stages change'}.`) : null));
+    ].filter(Boolean)), '.')), all.length > most ? h('li', {}, `And ${all.length - most} more ${all.length - most === 1 ? 'body plan changes' : 'body plans change'}.`) : null));
 }
 
 // --- the thing itself -----------------------------------------------------------------------------
@@ -202,7 +203,7 @@ export class DnaLine {
 
   draw(s: LineState): void {
     const { line, picked } = s, W = this.el.clientWidth, H = this.el.clientHeight, q = (this.q = plan(W, H));
-    const list = (this.stops = stops(line, picked)), then = picked ? { ...line, genome: [...line.genome, picked] } : line;
+    const list = (this.stops = stops(line, picked)), then = picked ? plus(line, picked) : line;
     const f = forecast(then), was = picked ? forecast(line)?.kin : undefined, kin = s.end === undefined ? f?.kin : s.end;
     this.pulse = picked ? TINT[familyOf(line.lineage, picked)] : null;
     this.ends = kin ? f?.legs.at(-1)?.lineage ?? null : null;

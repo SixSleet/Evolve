@@ -31,7 +31,7 @@ const both = (a: readonly string[] | undefined, b: readonly string[]) => [...new
 
 /** Sorts a tree by class: what serves every path comes first, then each class with the mutation that decides it on top. */
 function byClass(id: LineageId): Tree {
-  const classes = CLASSES[id]!, signs = classes.map((c) => c.sign), all: Mutation[] = [...PLAIN[id].nodes, ...(MORE[id] ?? []).map((m) => ({ ...m, branch: '' })), ...(HEIR_NODES[id] ?? []).map((m) => ({ ...m, branch: '', heir: true as const }))];
+  const classes = CLASSES[id]!, signs = classes.map((c) => c.sign), all: Mutation[] = [...PLAIN[id].nodes, ...(MORE[id] ?? []).map((m) => ({ ...m, branch: '' })), ...(HEIR_NODES[id] ?? []).map((m) => ({ ...m, branch: '' }))];
   const nodes = all.map((m): Mutation => {
     const c = classes.find((k) => k.steps.includes(m.id));
     if (!c) return { ...m, branch: 'every' };

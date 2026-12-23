@@ -7,111 +7,13 @@ import { CLASSES, classOf, type Class } from './classes';
 import { blockedBy, pathTo, type Tree } from './genome';
 import { KIN, type Kin } from './kin';
 import { LINEAGES, type EndingId, type Transition } from './lineages';
+import { FAMILY_IDS, familyOf, HEIRS, ROOTS, type Family } from './families';
 import { STAGES } from './stages';
+import { WEB } from './web/build';
 import type { Fx } from './traits';
 import { TREES, type LineageId } from './trees';
 
-export const FAMILY_IDS = ['sense', 'move', 'cover', 'power', 'guard', 'bond', 'hunt', 'store', 'copy'] as const;
-export type Family = (typeof FAMILY_IDS)[number];
-
-export const FAMILIES: Record<Family, { name: string; what: string }> = {
-  sense: { name: 'Senses', what: 'taste, touch, sight and nerves' },
-  move: { name: 'Movement', what: 'whips, muscles, fins and legs' },
-  cover: { name: 'Cover', what: 'membranes, walls, shells and skin' },
-  power: { name: 'Energy', what: 'more out of light, food and air' },
-  guard: { name: 'Defence', what: 'repair, and resistance to germs and poison' },
-  bond: { name: 'Togetherness', what: 'holding on to others and sharing with them' },
-  hunt: { name: 'Weapons', what: 'gripping, biting and poisoning' },
-  store: { name: 'Thrift', what: 'stores, and a life on little' },
-  copy: { name: 'Genome', what: 'copying, shuffling and switching genes' },
-};
-
-/** Which family each mutation belongs to. */
-const TAGS: Record<LineageId, Partial<Record<Family, string>>> = {
-  luca: {
-    sense: 'chemo lamp', move: 'skeleton archaellum flagellum', cover: 'etherLipids esterLipids sLayer murein', power: 'hyd2 carbon photosystem hydFast sulfur',
-    guard: 'crispr repair clasps tetraether', bond: 'sticky', hunt: 'pili', store: 'granules hydScarce', copy: 'mutator ribosomes gyrase',
-  },
-  archaeon: {
-    sense: 'aerophobe purple', move: 'actin tubulin', cover: 'coat glycans', power: 'peptides breathe', guard: 'sod catalase antiviral saltIn',
-    bond: 'syntrophy bridges', hunt: 'arms hooks', store: 'sugars slow dormant', copy: 'escrt histones hoard',
-  },
-  cyano: {
-    sense: 'clock lens', move: 'vesicles glide', cover: 'slime chalk', power: 'antenna carboxysome nitrogen blueLight', guard: 'sunscreen carotenoids survive',
-    bond: 'leaky filament heterocyst parcels', hunt: 'toxin microcins', store: 'thrifty grains', copy: 'copies handOver tiny',
-  },
-  protist: {
-    sense: 'signals loops', move: 'whip pseudopods cilia', cover: 'sterols shell glass', power: 'lysosome mitochondria stolen', guard: 'alarm',
-    bond: 'glue matrix rosette', hunt: 'collar mouth harpoons punch', store: 'cyst oil', copy: 'sex kinase twoNuclei',
-  },
-  alga: {
-    sense: 'eyespot', move: 'twin rolling inversion', cover: 'cellulose zygote cutin', power: 'chlB pyrenoid', guard: 'screen dryOut valve',
-    bond: 'joined clump lichen fungus vitamins', hunt: 'bitter', store: 'starch scavenge ribitol', copy: 'eggs apical soma',
-  },
-  animal: {
-    sense: 'nerves eyespots nerveCord balance', move: 'muscle burrow notochord blocks legs medusa', cover: 'cuticle slime', power: 'gut blood gillSlits', guard: 'young',
-    bond: 'radial guests crowd', hunt: 'rasp stingers', store: 'flat', copy: 'bilateral segments hox microrna',
-  },
-  chordate: {
-    sense: 'lensEye ear brain', move: 'tailfin keel pairedFins', cover: 'countershade tunic bone', power: 'heart arches filter', guard: 'mucus memory',
-    bond: 'shoal', hunt: 'jaws sucker toothTongue throatTeeth', store: 'settle pouch', copy: 'crest doubling',
-  },
-  arthropod: {
-    sense: 'compound antennae stoneEyes', move: 'flaps wave', cover: 'headshield calcite spines', power: 'biramous blueBlood bookGills gillLobes', guard: 'moult enroll',
-    bond: 'queue', hunt: 'graspers legbases mandibles spring', store: 'plough giant', copy: 'larva splicing',
-  },
-  fish: {
-    sense: 'myelin electro', move: 'lobeFins armBones crescent rayFins redMuscle', cover: 'plates denticles thinScales', power: 'airSac bigGills lungs splitHeart', guard: 'antibodies',
-    bond: 'team', hunt: 'suction toothRows shootJaws', store: 'innerBone cartilage liver swimBladder fat', copy: 'again',
-  },
-  scorpion: {
-    sense: 'slits sharpEyes combs', move: 'walkers toeClaws paddles rudder', cover: 'mottled chamber waxy thick', power: 'gillTracts bookLungs', guard: 'river clots',
-    bond: 'company', hunt: 'telson venom pincers clawTeeth spinyArms', store: 'compact colossus hunger', copy: 'doubled',
-  },
-  tetrapod: {
-    sense: 'neck stapes topEyes thirdEye', move: 'wrist digits hips eel finTail', cover: 'ribs keratin amnion', power: 'throatPump spiracles moistSkin', guard: 'regrow',
-    bond: 'voice', hunt: 'tongue snout toothPlates tusks', store: 'noGills urea cocoon bladder', copy: 'metamorph jumping',
-  },
-  arachnid: {
-    sense: 'hairs web glow', move: 'stance hydraulic claws', cover: 'wax tough oneBody', power: 'sealedLungs tubes', guard: 'dropLeg stink defensins',
-    bond: 'silk brood tolerance', hunt: 'soup fangs stinger pedipalps', store: 'dryWaste big', copy: 'packets',
-  },
-};
-const FAMILY_OF = Object.fromEntries((Object.entries(TAGS) as [LineageId, Partial<Record<Family, string>>][]).map(([l, t]) =>
-  [l, Object.fromEntries((Object.entries(t) as [Family, string][]).flatMap(([f, ids]) => ids.split(' ').map((id) => [id, f])))])) as Record<LineageId, Record<string, Family>>;
-export const familyOf = (lineage: LineageId, id: string): Family => FAMILY_OF[lineage][id]!;
-
-/** The gene each family hands on to a new stage. */
-const H = (sense: string, move: string, cover: string, power: string, guard: string, bond: string, hunt: string, store: string, copy: string): Record<Family, string> => ({ sense, move, cover, power, guard, bond, hunt, store, copy });
-export const HEIRS: Record<Exclude<LineageId, 'luca'>, Record<Family, string>> = {
-  archaeon: H('aerophobe', 'actin', 'glycans', 'peptides', 'sod', 'bridges', 'hooks', 'sugars', 'histones'),
-  cyano: H('lens', 'vesicles', 'chalk', 'antenna', 'sunscreen', 'parcels', 'microcins', 'grains', 'copies'),
-  protist: H('loops', 'whip', 'sterols', 'mitochondria', 'alarm', 'rosette', 'punch', 'cyst', 'sex'),
-  alga: H('eyespot', 'twin', 'cellulose', 'chlB', 'valve', 'vitamins', 'bitter', 'starch', 'eggs'),
-  animal: H('nerves', 'muscle', 'slime', 'blood', 'young', 'crowd', 'rasp', 'flat', 'microrna'),
-  chordate: H('ear', 'tailfin', 'countershade', 'heart', 'memory', 'shoal', 'throatTeeth', 'pouch', 'doubling'),
-  arthropod: H('compound', 'wave', 'headshield', 'blueBlood', 'moult', 'queue', 'spring', 'plough', 'splicing'),
-  fish: H('myelin', 'redMuscle', 'plates', 'airSac', 'antibodies', 'team', 'suction', 'fat', 'again'),
-  scorpion: H('slits', 'rudder', 'mottled', 'gillTracts', 'clots', 'company', 'telson', 'hunger', 'doubled'),
-  tetrapod: H('thirdEye', 'wrist', 'ribs', 'throatPump', 'regrow', 'voice', 'tusks', 'bladder', 'jumping'),
-  arachnid: H('hairs', 'stance', 'wax', 'tubes', 'defensins', 'tolerance', 'soup', 'dryWaste', 'packets'),
-};
-
-/** Every class grows out of two families. */
-export const ROOTS: Record<LineageId, Record<string, [Family, Family]>> = {
-  luca: { toArchaeon: ['move', 'copy'], toCyano: ['power', 'sense'], toVents: ['guard', 'store'] },
-  archaeon: { toProtist: ['move', 'hunt'], toMud: ['store', 'cover'], toSalt: ['power', 'guard'] },
-  cyano: { toAlga: ['bond', 'guard'], toDrifters: ['store', 'power'], toMats: ['cover', 'move'] },
-  protist: { toAnimal: ['bond', 'copy'], toCiliates: ['move', 'hunt'], toDiatoms: ['power', 'cover'] },
-  alga: { toPlants: ['cover', 'copy'], toVolvox: ['move', 'bond'], toLichens: ['store', 'guard'] },
-  animal: { toChordate: ['move', 'sense'], toArthropod: ['cover', 'copy'], toJellies: ['hunt', 'bond'] },
-  chordate: { toFish: ['hunt', 'power'], toSquirts: ['store', 'cover'], toLampreys: ['guard', 'sense'] },
-  arthropod: { toScorpion: ['hunt', 'power'], toInsects: ['sense', 'copy'], toTrilobites: ['cover', 'guard'] },
-  fish: { toTetrapod: ['move', 'power'], toSharks: ['hunt', 'sense'], toRayfins: ['store', 'copy'] },
-  scorpion: { toArachnid: ['cover', 'power'], toGiants: ['hunt', 'sense'], toSweepers: ['store', 'move'] },
-  tetrapod: { toLand: ['cover', 'sense'], toAmphibians: ['power', 'copy'], toRivers: ['store', 'hunt'] },
-  arachnid: { toLandArthropods: ['bond', 'sense'], toScorpions: ['hunt', 'cover'], toHarvestmen: ['guard', 'move'] },
-};
+export * from './families';
 
 const ORDER = Object.keys(STAGES);
 /** 0 for the first cell, 6 for the delta. */
@@ -123,7 +25,9 @@ export interface Line {
   genome: readonly string[];
   /** How many of the genes were there from birth. */
   born?: number;
-  path?: readonly { lineage: LineageId; genome: readonly string[]; born?: number }[];
+  /** Single letters it changed on the way. */
+  letters?: readonly string[];
+  path?: readonly { lineage: LineageId; genome: readonly string[]; born?: number; letters?: readonly string[] }[];
 }
 /** One stage of a line: what it was, and what it picked up there. */
 export type Spell = NonNullable<Line['path']>[number];
@@ -133,12 +37,12 @@ export interface Gene { id: string; lineage: LineageId; family: Family; stage: n
 /** The stages behind this one. */
 export const past = (line: Line): Spell[] => [...(line.path ?? [])];
 /** The same, with the one it is in. */
-export const whole = (line: Line): Spell[] => [...past(line), { lineage: line.lineage, genome: line.genome, born: line.born ?? 0 }];
+export const whole = (line: Line): Spell[] => [...past(line), { lineage: line.lineage, genome: line.genome, born: line.born ?? 0, letters: line.letters ?? [] }];
 const own = (s: Spell): string[] => s.genome.slice(s.born ?? 0);
 export const genesOf = (spells: readonly Spell[]): Gene[] => spells.flatMap((s) => own(s).map((id) => ({ id, lineage: s.lineage, family: familyOf(s.lineage, id), stage: stageNo(s.lineage) })));
 
 /** How many mutations of a family a stage has to offer. */
-const SIZE = Object.fromEntries((Object.keys(TREES) as LineageId[]).map((l) => [l, Object.fromEntries(FAMILY_IDS.map((f) => [f, TREES[l].nodes.filter((n) => !n.heir && familyOf(l, n.id) === f).length]))])) as Record<LineageId, Record<Family, number>>;
+const SIZE = Object.fromEntries((Object.keys(TREES) as LineageId[]).map((l) => [l, Object.fromEntries(FAMILY_IDS.map((f) => [f, TREES[l].nodes.filter((n) => familyOf(l, n.id) === f).length]))])) as Record<LineageId, Record<Family, number>>;
 /** What one gene is worth to its family. Where a family has few to offer, each of them counts for more. */
 const worthOf = (l: LineageId, f: Family) => 2 / Math.sqrt(Math.max(1, SIZE[l][f]));
 /** An old gene has had more time to be copied, changed and put to other uses. */
@@ -153,7 +57,7 @@ function usual(l: LineageId, road: string | null, born: readonly string[], n: nu
   const out = Object.fromEntries(FAMILY_IDS.map((f) => [f, { mean: 0, spread: 0 }])) as Tally;
   const roads = LINEAGES[l].transitions.filter((t) => !road || t.id === road), tree = TREES[l];
   for (const t of roads) {
-    const path = pathTo(tree, t.needs).filter((id) => !born.includes(id)), rest = tree.nodes.filter((m) => !m.heir && !path.includes(m.id) && !born.includes(m.id) && (m.branch === 'every' || m.branch === t.id) && !blockedBy(tree, path, m));
+    const path = pathTo(tree, t.needs).filter((id) => !born.includes(id)), rest = tree.nodes.filter((m) => !path.includes(m.id) && !born.includes(m.id) && (m.branch === 'every' || m.branch === t.id) && !blockedBy(tree, path, m));
     const sure = Math.min(1, n / Math.max(1, path.length)), chance = Math.min(1, Math.max(0, n - path.length) / Math.max(1, rest.length));
     const add = (id: string, q: number) => {
       const f = familyOf(l, id), w = worthOf(l, f);
@@ -171,9 +75,28 @@ function usual(l: LineageId, road: string | null, born: readonly string[], n: nu
   return out;
 }
 
+/** A letter weighs far less than a gene, but there are many of them. */
+const LETTER = 0.3;
+const shares = new Map<string, Record<Family, number>>();
+/** Which families the letters of a line on this road usually belong to: those on its arm first, then those around the body plan. */
+function mixOf(l: LineageId, road: string | null): Record<Family, number> {
+  const key = `${l} ${road}`, known = shares.get(key);
+  if (known) return known;
+  const out = Object.fromEntries(FAMILY_IDS.map((f) => [f, 0])) as Record<Family, number>;
+  let sum = 0;
+  for (const s of WEB.spots.values()) if (s.lineage === l && s.letter && (!road || !s.road || s.road === road)) {
+    const w = s.road ? (road ? 1.5 : 0.5) : 1;
+    out[s.letter.family] += w;
+    sum += w;
+  }
+  for (const f of FAMILY_IDS) out[f] /= sum;
+  shares.set(key, out);
+  return out;
+}
+
 export interface Strand {
   family: Family;
-  /** All its genes, weighed. */
+  /** All its genes and letters, weighed. */
   strength: number;
   /** What lines that came the same way usually have. */
   usual: number;
@@ -186,13 +109,19 @@ export function strands(spells: readonly Spell[], stage: number): Strand[] {
   const genes = genesOf(spells);
   const all = FAMILY_IDS.map((family) => {
     const mine = genes.filter((g) => g.family === family);
-    let mean = 0, spread = 0;
+    let mean = 0, spread = 0, small = 0;
     for (const s of spells) {
       const t = usual(s.lineage, classOf(s.lineage, s.genome)?.road ?? null, s.genome.slice(0, s.born ?? 0), own(s).length)[family], k = age(stageNo(s.lineage), stage);
       mean += t.mean * k;
       spread += t.spread * k * k;
+      const letters = s.letters ?? [];
+      if (!letters.length) continue;
+      const q = mixOf(s.lineage, classOf(s.lineage, s.genome)?.road ?? null)[family];
+      small += letters.filter((id) => WEB.spots.get(`${s.lineage}/${id}`)?.letter?.family === family).length * LETTER * k;
+      mean += letters.length * q * LETTER * k;
+      spread += letters.length * q * (1 - q) * (LETTER * k) ** 2;
     }
-    const strength = mine.reduce((sum, g) => sum + worthOf(g.lineage, g.family) * age(g.stage, stage), 0);
+    const strength = small + mine.reduce((sum, g) => sum + worthOf(g.lineage, g.family) * age(g.stage, stage), 0);
     return { strand: { family, strength, usual: mean, lead: (strength - mean) / Math.sqrt(spread + 0.15), genes: mine }, since: mine.length ? genes.indexOf(mine[0]!) : 1e9 };
   });
   return all.sort((a, b) => (Math.abs(a.strand.lead - b.strand.lead) < 1e-9 ? a.since - b.since : b.strand.lead - a.strand.lead)).map((x) => x.strand);
@@ -228,12 +157,11 @@ export function outlook(spells: readonly Spell[], lineage: LineageId): Outlook {
 /** What a line's own past made of the stage it is in. */
 export const inherited = (line: Line): Outlook => outlook(past(line), line.lineage);
 
-/** The mutation tree as this line finds it: with the genes it was born with, and without the class its past has closed. */
+/** The genes as this line finds them: without the class its past has closed. */
 export function treeOf(line: Line): Tree {
   const tree = TREES[line.lineage], { closed } = inherited(line);
   const shut = closed ? CLASSES[line.lineage]!.find((c) => c.road === closed)! : null;
-  const nodes = tree.nodes.filter((n) => !n.heir || line.genome.includes(n.id));
-  return { ...tree, nodes: shut && !line.genome.includes(shut.sign) ? nodes.map((n) => (n.id === shut.sign ? { ...n, barred: true as const } : n)) : nodes };
+  return shut && !line.genome.includes(shut.sign) ? { ...tree, nodes: tree.nodes.map((n) => (n.id === shut.sign ? { ...n, barred: true as const } : n)) } : tree;
 }
 
 /** The step that comes with a class when it runs in the family. */
@@ -262,7 +190,7 @@ export function kinOf(ending: EndingId, spells: readonly Spell[]): Kin {
 /** If this line follows its strengths, and goes as far as it can: which classes, and what is alive today. */
 export function forecast(line: Line): Forecast | null {
   const spells = whole(line);
-  if (!genesOf(spells).length) return null;
+  if (!genesOf(spells).length && !spells.some((s) => s.letters?.length)) return null;
   const legs: Leg[] = [];
   let at = line.lineage;
   for (;;) {
@@ -307,9 +235,11 @@ export interface Ripple {
   closes: Class | null;
   favours: Class | null;
 }
-/** What one more gene changes in every later stage: small now, large later. */
-export function ripples(line: Line, id: string): Ripple[] {
-  const then = { ...line, genome: [...line.genome, id] }, before = whole(line), after = whole(then);
+/** This line with one more gene or letter. */
+export const plus = (line: Line, id: string): Line => (id.includes('.') ? { ...line, letters: [...(line.letters ?? []), id] } : { ...line, genome: [...line.genome, id] });
+/** What one more step, or a few, changes in every later stage: small now, large later. */
+export function ripples(line: Line, step: string | Line): Ripple[] {
+  const then = typeof step === 'string' ? plus(line, step) : step, before = whole(line), after = whole(then);
   return within(then).map((l) => {
     const a = outlook(before, l), b = outlook(after, l), cls = (r: string | null) => CLASSES[l]!.find((c) => c.road === r) ?? null;
     return {

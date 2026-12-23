@@ -3,11 +3,11 @@
  * its own senses, the state of its body, and the water around it. Tests use it to prove that
  * every road can be walked; the title screen uses it to keep the world alive.
  */
-import { pathTo } from './genome';
 import { idle, type Input, type World } from './world';
-import { TREES } from './trees';
 import type { Transition } from './lineages';
 import { wrap } from './layout';
+import { take, type Run } from './run';
+import { isLetter, nextSteps, route } from './web/rules';
 
 export class Bot {
   private heading = 0;
@@ -183,17 +183,15 @@ export class Bot {
     push((gx / l) * up, w.here.water && p.oxygen < 0.6 ? 2.5 : w.here.water && w.layout.field.height(p.x, p.z) < -3 ? -0.2 : 0, (gz / l) * up);
   }
 
-  /** Mutation to pick: straight towards the goal, then whatever keeps it alive. */
-  choose(w: World, genome: readonly string[], offered: readonly string[], target: Transition): string | null {
-    const tree = TREES[w.lineage.id];
-    const path = pathTo(tree, target.needs);
-    const onPath = offered.filter((id) => path.includes(id));
-    const barred = (id: string) => {
-      const m = tree.nodes.find((n) => n.id === id)!;
-      return path.some((q) => !genome.includes(q) && (m.excludes?.includes(q) || tree.nodes.find((n) => n.id === q)!.excludes?.includes(id)));
-    };
-    if (onPath.length) return onPath[0]!;
-    const free = offered.filter((id) => !barred(id));
-    return free[0] ?? null;
+  /** What to do with this generation's mutations: straight towards the goal, then letters around the body plan. */
+  choose(run: Run, target: Transition): string[] {
+    const now = structuredClone(run), out: string[] = [];
+    while (now.points > 0) {
+      const next = route(now, target.needs)?.[0] ?? nextSteps(now).find(isLetter);
+      if (!next) break;
+      take(now, next);
+      out.push(next);
+    }
+    return out;
   }
 }

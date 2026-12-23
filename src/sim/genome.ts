@@ -1,4 +1,3 @@
-import type { Rng } from '../core/rng';
 import type { Fx } from './traits';
 
 /** How geneticists would classify the change. */
@@ -27,8 +26,6 @@ export interface Mutation {
   fx: Fx;
   /** Smaller effect that stays with every later descendant. */
   legacy?: Fx;
-  /** Nobody can pick this up on the way: a line has it only if it is born with it. */
-  heir?: true;
   /** Out of reach for this line because of its past. Set in the tree of a run, never in the tables. */
   barred?: true;
 }
@@ -63,34 +60,9 @@ export function isClosed(tree: Tree, genome: readonly string[], m: Mutation): Mu
   return null;
 }
 
-/** One mutational step away. */
+/** Genes whose conditions are met. Whether they are near enough is up to the web. */
 export function reachable(tree: Tree, genome: readonly string[]): Mutation[] {
-  return tree.nodes.filter((m) => !m.barred && !m.heir && !has(genome, m.id) && (m.needs ?? []).every((n) => has(genome, n)) && !blockedBy(tree, genome, m));
-}
-
-/** How many different mutants a population of this size is likely to hold (N x mu). */
-export function mutantsOnOffer(population: number, mutation: number): number {
-  return Math.max(2, Math.round((1.2 + population / 11) * mutation));
-}
-
-/**
- * Which reachable mutations actually occurred this generation. A large population holds all of
- * them; a small one only a few. Something that leads towards an open route is always among them.
- */
-export function offer(tree: Tree, genome: readonly string[], keys: readonly string[], population: number, mutation: number, rng: Rng): string[] {
-  const all = reachable(tree, genome).map((m) => m.id);
-  const n = mutantsOnOffer(population, mutation);
-  if (all.length <= n) return all;
-  const pool = all.slice();
-  const out: string[] = [];
-  const onward = pool.filter((id) => keys.includes(id));
-  if (onward.length) {
-    const id = rng.pick(onward);
-    out.push(id);
-    pool.splice(pool.indexOf(id), 1);
-  }
-  while (out.length < n && pool.length) out.push(...pool.splice(rng.int(pool.length), 1));
-  return all.filter((id) => out.includes(id));
+  return tree.nodes.filter((m) => !m.barred && !has(genome, m.id) && (m.needs ?? []).every((n) => has(genome, n)) && !blockedBy(tree, genome, m));
 }
 
 /** Every node needed, directly or not, to reach these. */

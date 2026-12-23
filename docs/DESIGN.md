@@ -53,7 +53,7 @@ What that means here:
 
 One world unit is a different real length in each stage, so the same camera and physics
 code runs from a micrometre to a metre. The environment of a stage is shared; the body,
-diet and mutation tree depend on the lineage that arrives there.
+diet and part of the web of DNA depend on the lineage that arrives there.
 
 | # | Stage | Time | Place | The crisis that drives selection |
 | --- | --- | --- | --- | --- |
@@ -90,7 +90,7 @@ Names in capitals are endings. Each one closes with what that line became.
 
 1. **Live.** Find energy and building blocks, avoid being killed.
 2. **Grow** to reproductive size.
-3. **Reproduce** and open the **mutation tree**. Choosing a node shows the change to the
+3. **Reproduce** and open the **web of DNA**. Taking a spot shows the change to the
    DNA, what it gives, what it costs and what it closes off, and morphs the live body so
    you see the result before committing.
 4. **Follow that offspring.** Time jumps forward along the geological column.
@@ -98,11 +98,11 @@ Names in capitals are endings. Each one closes with what that line became.
    the forks between lineages, and each is something you do in the world (for example,
    engulf an aerobic bacterium without digesting it).
 
-A tree holds roughly twice as many mutations as one run can take, so two runs differ.
+A body plan's part of the web holds far more than one line can take, so two runs differ.
 
 Death is not game over. Another member of your population carries on, but the population
-shrinks, and a small population holds fewer mutants, so **fewer branches are open to you
-next time** (mutation supply, N x mu, is how adaptation is limited in nature). At zero the
+shrinks, and a small population holds fewer mutants, so **you get fewer mutations next time**
+(mutation supply, N x mu, is how adaptation is limited in nature). At zero the
 line is extinct and the stage restarts from its fossil record.
 
 ## Heritage: one line of DNA
@@ -135,7 +135,7 @@ Growing and dividing alone left nothing to look for, so every stage has places a
   can be pointed at. `src/sim/layout.ts` places them at least 52 units apart and one of them within 78 of
   the start, in twelve ways; the seed of a line decides which.
 - **Reward.** Experience never changes genes. A new place means room for more of the kind, more offspring
-  and so more mutations to choose from: one more at the next division, three saved up at most.
+  and so more mutations: two more for the next division.
 - **Finds** (`World.finds`): two genes per generation that lie loose (cells take up DNA from burst
   neighbours) or are carried by a stranger of the same kind (gene flow). The first leads towards the
   way on if one does. Never one that decides a class or shuts anything out: those stay with the player.
@@ -148,8 +148,8 @@ Growing and dividing alone left nothing to look for, so every stage has places a
 
 ## Events
 
-Places alone do not change while you play. `src/sim/happenings.ts` lets something happen every 16 to 32
-seconds, with a place and a time limit: 13 kinds that feed, hunters on your trail, strangers with a gene,
+Places alone do not change while you play. `src/sim/happenings.ts` lets something happen 16 to 32
+seconds after the last thing is over, with a place and a time limit of 48 to 90 seconds: 17 kinds that feed, hunters on your trail, strangers with a gene,
 and changes of the water itself. Each kind comes once before any comes again.
 
 - **Real causes only.** Each one is something that is known to happen, or did: vents pulse with the tides,
@@ -158,7 +158,8 @@ and changes of the water itself. Each kind comes once before any comes again.
   their own way afterwards. Renderers have fixed counts anyway. The one that lies there dead is laid out
   as a real body and replaced once nobody is looking.
 - **Worth the trip.** At a feast you grow up to twice as fast (`You.rich`). Measured with bodies that
-  answer against bodies that just go on feeding: every one pays, by 10 to 45 percent.
+  answer against bodies that just go on feeding: the feasts pay by 10 to 45 percent. Two are different:
+  a bursting cell close to viruses is a gamble, and moving up out of dead water saves lives, not time.
 - **An answer that works.** Card, sign, map and the key C all give the same order (`answer` in
   `src/sim/choices.ts`): go there and feed, hide, swim up. A hunter walks a trail to where you were last
   noticed and looks elsewhere when little is to be seen of you. Large swimmers cannot follow into water
@@ -261,8 +262,8 @@ it by the hand for a while.
   easy reach and holds its place in the current. It only roams when told to feed, or before it
   would starve.
 - **The next step is always on screen**: what the class still needs, or, once it has everything,
-  what to do, how far it is, a mark in the world and a button that does it. When nothing new is
-  left to take, the mutation tree itself leads there.
+  what to do, how far it is, a mark in the world and a button that does it. The web has the same
+  button, and a goal set there stays on screen with the number of mutations to go.
 - **Point and choose.** A click on the water or the ground sends the body there. A click on
   anything else opens a menu around it with what this body can really do with that thing. What
   it cannot do is shown too, with the reason, because that is what evolution might change.
@@ -284,33 +285,52 @@ it by the hand for a while.
 A field instrument, not a game HUD. The one bold element is the figure every
 palaeontologist knows: a **phylogeny drawn against the stratigraphic column**, in the
 official colours of the International Chronostratigraphic Chart. During play it is a thin
-column on the left edge that your marker climbs. When you reproduce it opens into the
-mutation tree: time runs upward, your line is the bright one, and closed branches carry the
-names of what they became. A scale bar, as on any micrograph, always shows the true size of
+column on the left edge that your marker climbs. When you reproduce, the phylogeny opens as the
+web of DNA: your line is the bright one, and every end carries the name of what lives there today.
+A scale bar, as on any micrograph, always shows the true size of
 what you are looking at.
 
 **Three classes in every stage.** `src/sim/classes.ts` names them, the mutation that decides each (its
 sign) and the steps of its path. `src/sim/trees/index.ts` sorts each tree by them: signs rule each other
-out, and the steps after a sign need it. A road onward or an ending needs the sign of its class. Until a
-class is chosen, every sign within reach is among the offspring. A save from before there were classes
+out, and the steps after a sign need it. A road onward or an ending needs the sign of its class. A save from before there were classes
 keeps the mutations that still fit together.
 
-**The whole line stands above the tree.** A strip across the top of the genome screen shows the double
-helix from the first cell to today, through all twelve stages. Where roads part, the strands part, as
-when DNA is copied. Coloured base pairs are genes, beads are what a stage inherits. Selecting a mutation
-sends a wave of its family's colour down the line, marks every stage it changes and names the species
-it leads to. A click on a stage opens its helix below: as it was, or as it would begin. Families always
-appear with colour and picture together. The same strip stands beside the arrival in a new stage and on the
-last page. `src/ui/line.ts` works it out and paints it.
+**One web for all of evolution** (`src/sim/web/`, `src/ui/web/`). It works like the great skill trees of role
+playing games: many small steps, few that change everything.
 
-**The mutation tree is a DNA double helix.** Its first half turn holds what serves every class, the other
-three hold one class each. They run from one
-crossing to the next, and each mutation is a bead on one of the two strands. What needs something
-else sits below it. Two mutations that rule each other out face each other on one base pair with an
-"or" between them. The helix turns to the right, the strands run in opposite directions (5′ to 3′),
-and what the line already carries lights up its stretch of the strand. Every mutation has a picture,
-so the tree can be read at a glance. `src/ui/helix.ts` lays it out for any window and paints it,
-`src/ui/glyphs.ts` says which picture belongs to which mutation.
+- *Layout* (`build.ts`). LUCA lies in the middle, the other eleven body plans around it on a honeycomb. Each
+  sits in a flower of rings; a ring is a circuit of six letters with whole genes around it. Three arms lead out
+  between the rings, one for each class, to the next body plan or to something alive today. 695 letters,
+  256 genes, 36 class genes, 12 body plans, 25 ends, 1,186 strands. No two spots touch and no strand runs
+  through a spot; tests check it. Saves hold the places of letters, so the layout stays as it is.
+- *Three sizes of change.* A letter is a point mutation worth a few percent (`letters.ts`). A gene is a part
+  or an ability with a price. A class gene has a ring of DNA around it and decides what you become. All six
+  letters of a ring count twice once it is complete, because genes work in networks.
+- *Rules* (`rules.ts`). One mutation buys one spot next to one you have. `supply` says how many turn up per
+  generation: two to seven, more with a larger population. What is not used is kept. Along an arm the needed
+  genes come first, so whoever walks to the end of it has all that the way on takes: 6 to 13 mutations,
+  about three generations.
+- *Taking is provisional.* Clicks work on a copy of the run (`WebScreen.draft`), and only "Live on" makes them
+  real. A click on something far away takes the whole way. Giving a step back lets everything fall out that
+  hung on it.
+- *Looking ahead* (`journey`, `standing.ts`). From any spot it is known how many mutations away it is, through
+  however many body plans, and which strands lead there. If the line's own past would close a class on the way,
+  it says which families it lacks.
+- *Picture* (`painter.ts`, `shaders.ts`). A second WebGL canvas behind the page. Everything is drawn by
+  formula: two rails around each other and a coloured pair of letters on every step, so it is as sharp from
+  close up as from far away. The water around a body plan has the ICS colour of its time. The game's own
+  canvas shrinks into the window at the top of the panel, where the living body shows every change.
+- *For everyone.* Every spot one mutation can buy is a real button, arrow keys go from spot to spot, colours
+  of families always come with a picture, and with reduced motion nothing moves by itself.
+
+`src/ui/glyphs.ts` says which picture belongs to which gene and to which end. Eight of them did not exist and are
+drawn in `tools/own-glyphs.mjs`; `npm run glyphs` puts all of them in one file. The portraits of the body plans
+are photographs of the game's own bodies (`tools/portraits.mjs` and `tools/portraits.py`).
+
+**The whole line in one strip.** Beside the arrival in a new stage and on the last page stands the double helix
+from the first cell to today, through all twelve body plans. Where roads part, the strands part, as when DNA is
+copied. Coloured base pairs are genes, beads are what a body plan inherits. `src/ui/line.ts` works it out and
+paints it, together with the sentences about what a mutation changes later on.
 
 On the right edge, opposite the column of time, is the column of water: coloured by what
 matters at each height here (heat, oxygen, light, ultraviolet), with a mark where you are. A
@@ -324,9 +344,10 @@ growth. "What is it?" opens a short field note on any species or rock, with its 
 - A headless bot plays every lineage to its ending, so "winnable" is proven, not assumed.
 - Every order is carried out in the real simulation, and every body is left to its instinct
   for two minutes in several worlds: it has to stay alive and grow without help.
-- Every node in every mutation tree is checked: reachable, has a cost, and closes only what
-  it says it closes.
+- Every gene is checked: reachable, has a cost, and closes only what it says it closes. The web is
+  checked as a whole: layout, rules, the way to every spot, and giving steps back.
 - The heritage is measured on hundreds of random lines: none gets stuck, and early genes change
   what comes later in most of them.
-- A browser test plays the built game with a real mouse and keyboard: every control, one whole
-  generation, the map with a place and a gene to find, and orders and menus in every stage.
+- A browser test plays the built game with a real mouse and keyboard: every control, the web of DNA
+  and one whole generation, the map with a place and a gene to find, events, and orders and menus in
+  every stage.

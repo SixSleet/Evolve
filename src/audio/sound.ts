@@ -196,6 +196,21 @@ export class Sound {
     [196, 246.9, 293.7, 392].forEach((f, i) => this.tone(f, f * 1.002, 1.7, 0.09, 'sine', i * 0.09));
     this.hiss(900, 1.2, 0.8, 0.25);
   }
+  /** One step in the web: a drop, a little higher every time in a row. */
+  take(): void {
+    const now = performance.now();
+    this.streak = now - this.took < 2500 ? Math.min(9, this.streak + 1) : 0;
+    this.took = now;
+    const f = 330 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21][this.streak]! / 12);
+    this.tone(f, f * 1.004, 0.7, 0.1);
+    this.tone(f * 2, f * 2.01, 0.4, 0.035, 'sine', 0.03);
+    this.hiss(1500, 0.16, 0.9, 0.12);
+  }
+  private streak = 0;
+  private took = -1e9;
+  giveBack(): void {
+    this.tone(290, 205, 0.3, 0.08);
+  }
   /** Something is going on out there. */
   news(): void {
     [293.7, 440].forEach((f, i) => this.tone(f, f * 1.003, 1.3, 0.075, 'sine', i * 0.15));

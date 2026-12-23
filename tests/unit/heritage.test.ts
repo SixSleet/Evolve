@@ -5,20 +5,20 @@ import { blockedBy, pathTo, reachable } from '../../src/sim/genome';
 import { ahead, familyOf, FAMILY_IDS, forecast, genesOf, HEIRS, inherited, kinOf, outlook, past, ripples, ROOTS, strands, treeOf, whole, type Family, type Line, type Spell } from '../../src/sim/heritage';
 import { ALL_KIN, found, KIN, remember } from '../../src/sim/kin';
 import { ENDINGS, LINEAGES } from '../../src/sim/lineages';
-import { ageOf, conceive, cross, die, legacyOf, newRun, openRoads, parse, readyRoads, reproduce, rewind, spent, type Run } from '../../src/sim/run';
+import { ageOf, cross, die, legacyOf, newRun, openRoads, parse, readyRoads, rewind, spent, type Run } from '../../src/sim/run';
 import { TREES, type LineageId } from '../../src/sim/trees';
+import { nextSteps, WEB } from '../../src/sim/web/rules';
+import { grow, wander } from './grow';
 
 const ALL = Object.keys(TREES) as LineageId[], LATER = ALL.filter((l): l is Exclude<LineageId, 'luca'> => l !== 'luca');
 const pairs = FAMILY_IDS.flatMap((a, i) => FAMILY_IDS.slice(i + 1).map((b): [Family, Family] => [a, b]));
 
-/** Takes whatever turns up until a way on is open, and a few steps more. */
+/** Goes for one of the ways on, with a few steps to either side. */
 function live(run: Run, rng: Rng): void {
-  let extra = rng.int(4);
-  for (let i = 0; i < 60; i++) {
-    if (readyRoads(run).length && (extra-- <= 0 || spent(run))) return;
-    const o = conceive(run, 1);
-    reproduce(run, o.length ? rng.pick(o) : null);
-  }
+  wander(run, rng, rng.int(9));
+  const roads = openRoads(run);
+  if (!readyRoads(run).length && roads.length) grow(run, ...rng.pick(roads).needs);
+  if (!spent(run)) wander(run, rng, rng.int(9));
 }
 
 describe('gene families', () => {
@@ -37,7 +37,6 @@ describe('gene families', () => {
         expect(m!.needs, `${l} ${id} needs nothing`).toBeUndefined();
         expect(CLASSES[l]!.some((c) => c.sign === id), `${l} ${id} decides no class`).toBe(false);
       }
-      for (const n of TREES[l].nodes) if (n.heir) expect(Object.values(HEIRS[l]), `${l} ${n.id} is handed on by somebody`).toContain(n.id);
     }
   });
   it('are the roots of every class, two for each', () => {
@@ -80,12 +79,12 @@ describe('what a line is born with', () => {
     run.genome = ['etherLipids', 'skeleton', 'granules', 'chemo'];
     cross(run, readyRoads(run)[0]!);
     const born = run.genome.slice();
-    reproduce(run, reachable(treeOf(run), run.genome)[0]!.id);
-    run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: 0, born: run.born });
+    grow(run, reachable(treeOf(run), run.genome)[0]!.id);
+    run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: 0, born: run.born, letters: run.letters.slice() });
     rewind(run, 1);
     expect(run.genome).toEqual(born);
     rewind(run, 0);
-    expect(run).toMatchObject({ lineage: 'luca', genome: [], born: 0 });
+    expect(run).toMatchObject({ lineage: 'luca', genome: [], born: 0, letters: [] });
   });
   it('is kept in a saved game, and an old saved game without it still loads', () => {
     const run = newRun(3);
@@ -96,8 +95,11 @@ describe('what a line is born with', () => {
     delete old.born;
     expect(parse(JSON.stringify(old))).toMatchObject({ genome: ['sod', 'catalase'], born: 0 });
   });
-  it('cannot be picked up by anybody else', () => {
-    for (const l of LATER) for (const n of TREES[l].nodes) if (n.heir) expect(reachable(TREES[l], []).includes(n), n.id).toBe(false);
+  it('lies in the web like an island, and the line can grow on from there', () => {
+    const run = newRun(3);
+    run.genome = ['etherLipids', 'skeleton', 'granules', 'pili', 'sticky'];
+    cross(run, readyRoads(run)[0]!);
+    for (const id of run.genome) for (const k of WEB.near.get(`${run.lineage}/${id}`)!) if (WEB.spots.get(k)!.tier === 'letter') expect(nextSteps(run), `${k} beside ${id}`).toContain(k.split('/')[1]);
   });
 });
 
@@ -132,15 +134,16 @@ describe('classes and the past', () => {
     run.genome = ['etherLipids', 'skeleton', 'granules', 'hyd2', 'carbon', 'repair'];
     cross(run, readyRoads(run)[0]!);
     const c = CLASSES.archaeon!.find((k) => k.road === inherited(run).favoured)!;
-    for (const id of pathTo(treeOf(run), [c.sign])) if (id !== c.sign && !run.genome.includes(id)) reproduce(run, id);
-    const n = run.genome.length, more = reproduce(run, c.sign);
-    expect(c.steps).toContain(more);
+    const before = pathTo(treeOf(run), [c.sign]).filter((id) => id !== c.sign && !run.genome.includes(id));
+    if (before.length) grow(run, ...before);
+    const n = run.genome.length, more = grow(run, c.sign);
+    expect(more).toHaveLength(1);
+    expect(c.steps).toContain(more[0]);
     expect(run.genome).toHaveLength(n + 2);
     const other = newRun(5);
     Object.assign(other, { lineage: 'archaeon', genome: [], path: run.path });
     const slow = CLASSES.archaeon!.find((k) => k.road !== inherited(other).favoured && k.road !== inherited(other).closed)!;
-    for (const id of pathTo(treeOf(other), [slow.sign])) if (id !== slow.sign) reproduce(other, id);
-    expect(reproduce(other, slow.sign)).toBeNull();
+    expect(grow(other, slow.sign)).toEqual([]);
   });
   it('leaves the class of an old saved game alone', () => {
     const l = line('hyd2', 'carbon', 'crispr', 'repair'), shut = CLASSES.archaeon!.find((c) => c.road === inherited(l).closed)!;
@@ -181,6 +184,18 @@ describe('the butterfly effect', () => {
     expect(classes / n).toBeGreaterThan(0.8);
     expect(kin / n).toBeGreaterThan(0.55);
     expect(items / n).toBeGreaterThan(10);
+  });
+  it('starts with a single letter', () => {
+    const rng = new Rng(5);
+    let n = 0;
+    for (let i = 0; i < 80; i++) {
+      const run = newRun(i + 1);
+      live(run, rng);
+      const twin: Run = { ...run, letters: run.letters.slice() }, all = nextSteps(twin).filter((id) => id.includes('.'));
+      if (all.length) twin.letters.push(rng.pick(all));
+      n += Number(LATER.some((l) => JSON.stringify(outlook(whole(run), l).born) !== JSON.stringify(outlook(whole(twin), l).born) || outlook(whole(run), l).closed !== outlook(whole(twin), l).closed));
+    }
+    expect(n / 80).toBeGreaterThan(0.2);
   });
   it('an old gene counts for more than a new one', () => {
     const at = (spells: Spell[]) => strands(spells, 6).find((s) => s.family === 'hunt')!.strength;
@@ -230,7 +245,7 @@ describe('living relatives', () => {
   it('can every one of them be reached', () => {
     // A line of nothing but the two families a species asks for ends as that species, or as one that asks for the same.
     for (const { ending, kin } of ALL_KIN) {
-      const spells: Spell[] = ALL.slice(0, 1).concat('archaeon', 'protist', 'animal').map((l) => ({ lineage: l, genome: TREES[l].nodes.filter((n) => !n.heir && (familyOf(l, n.id) === kin.by[0] || (l !== 'luca' && l !== 'animal' && familyOf(l, n.id) === kin.by[1]))).map((n) => n.id) }));
+      const spells: Spell[] = ALL.slice(0, 1).concat('archaeon', 'protist', 'animal').map((l) => ({ lineage: l, genome: TREES[l].nodes.filter((n) => familyOf(l, n.id) === kin.by[0] || (l !== 'luca' && l !== 'animal' && familyOf(l, n.id) === kin.by[1])).map((n) => n.id) }));
       expect(kinOf(ending, spells).name, ending).toBe(kin.name);
     }
   });

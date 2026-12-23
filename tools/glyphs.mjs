@@ -2,10 +2,12 @@
 // Needs the free icon set once: npm install --no-save @iconify-json/game-icons
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { OWN } from './own-glyphs.mjs';
 
-const { icons } = createRequire(import.meta.url)(process.argv[2] ?? '@iconify-json/game-icons/icons.json');
+const { icons: set } = createRequire(import.meta.url)(process.argv[2] ?? '@iconify-json/game-icons/icons.json');
+const icons = { ...set, ...Object.fromEntries(Object.entries(OWN).map(([k, body]) => [k, { body }])) };
 const text = readFileSync(new URL('../src/ui/glyphs.ts', import.meta.url), 'utf8');
-const list = text.slice(text.indexOf('= {'), text.lastIndexOf('\n};'));
+const list = text.slice(text.indexOf('= {'), text.indexOf('const draw'));
 const names = [...new Set([...list.matchAll(/: '([a-z0-9-]+)(?:@\d+)?'/g)].map((m) => m[1]))].sort();
 const missing = names.filter((n) => !icons[n]);
 if (missing.length) throw new Error(`Not in the set: ${missing.join(', ')}`);

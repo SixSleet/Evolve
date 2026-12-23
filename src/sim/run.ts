@@ -1,6 +1,6 @@
 /** A line of descent: what persists between generations. */
 import { Rng } from '../core/rng';
-import { isClosed, offer, pathTo, reachable, type Mutation } from './genome';
+import { isClosed, pathTo, reachable, type Mutation } from './genome';
 import { CLASSES, classOf } from './classes';
 import { included, inherited, treeOf, worth, type Line } from './heritage';
 import { MAPS } from './layout';
@@ -9,9 +9,10 @@ import { PLACES, placeOf } from './sites';
 import { STAGE_LIST, STAGES } from './stages';
 import type { Fx } from './traits';
 import { TREES, type LineageId } from './trees';
+import { canTake, isLetter, joined, nextSteps, route, smallOf, spotOf, supply, WEB } from './web/rules';
 
-/** Mutations a stage is paced for. The world keeps getting harder up to this point. */
-export const PACE = 7;
+/** Steps in the web a body plan is paced for. The world keeps getting harder up to this point. */
+export const PACE = 28;
 
 export interface Chapter {
   lineage: LineageId;
@@ -19,6 +20,7 @@ export interface Chapter {
   deaths: number;
   /** How many of these it was born with. */
   born?: number;
+  letters?: string[];
 }
 
 export interface Run {
@@ -28,14 +30,20 @@ export interface Run {
   genome: string[];
   /** How many of these it was born with: the first ones. */
   born: number;
-  /** 0..100. Decides how many mutants there are to choose from. */
+  /** Single letters changed on the way through the web. */
+  letters: string[];
+  /** Mutations that turned up and were not used yet. Each buys one step in the web. */
+  points: number;
+  /** The offspring are there: it is time to choose. */
+  ripe: boolean;
+  /** Where in the web the player wants to get to. */
+  aim: string | null;
+  /** 0..100. Decides how many mutations worth keeping turn up. */
   population: number;
   /** Generations played in this stage. */
   generation: number;
   deaths: number;
   extinctions: number;
-  /** Mutations that occurred this generation, while the player is choosing. */
-  offered: string[] | null;
   path: Chapter[];
   /** Gene pools of the other species in this stage. */
   genes: Record<string, { speed: number; wary: number }>;
@@ -46,15 +54,13 @@ export interface Run {
   places: string[];
   /** What the line has seen of the present stage, packed. */
   chart: string;
-  /** Mutations that the next offspring can take on top of the usual one. */
-  extra: number;
 }
 
-/** More than this many do not come together in one generation. */
-export const MOST_EXTRA = 3;
+/** What a line gains by being the first of its kind at a landmark. */
+export const FIND = 2;
 
 export function newRun(seed: number): Run {
-  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, population: 60, generation: 0, deaths: 0, extinctions: 0, offered: null, path: [], genes: {}, ending: null, met: [], seconds: 0, places: [], chart: '', extra: 0 };
+  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, letters: [], points: 0, ripe: false, aim: null, population: 60, generation: 0, deaths: 0, extinctions: 0, path: [], genes: {}, ending: null, met: [], seconds: 0, places: [], chart: '' };
 }
 
 export const nodesOf = (id: LineageId): Mutation[] => TREES[id].nodes;
@@ -64,8 +70,10 @@ export const mutation = (id: LineageId, m: string): Mutation => nodesOf(id).find
 export function legacyOf(run: Run): Fx[] {
   return [...run.path.flatMap((c) => c.genome.map((g) => mutation(c.lineage, g).legacy).filter((x): x is Fx => !!x)), ...worth(run)];
 }
+/** What the letters of this body plan add up to. */
+export const lettersOf = (run: Line): Fx[] => smallOf(run);
 
-export const ageOf = (run: Run): number => Math.min(1, Math.max(0, run.genome.length - run.born) / PACE);
+export const ageOf = (run: Pick<Run, 'genome' | 'born' | 'letters'>): number => Math.min(1, Math.max(0, run.genome.length - run.born + run.letters.length) / PACE);
 
 /** Million years ago. */
 export function yearOf(run: Run): number {
@@ -100,66 +108,58 @@ export interface Aim {
   /** What it takes, in the order it can be had. */
   needs: { id: string; done: boolean }[];
   ready: boolean;
+  /** How many steps in the web that is. */
+  left: number;
 }
 /** What the line is working towards. */
 export function aimOf(run: Line): Aim {
   const open = openRoads(run), mine = classOf(run.lineage, run.genome)?.road;
   const road = open.find((t) => t.id === mine) ?? (open.length === 1 ? open[0]! : null);
   const needs = road ? pathTo(TREES[run.lineage], road.needs).map((id) => ({ id, done: run.genome.includes(id) })) : [];
-  return { road, needs, ready: !!road && needs.every((n) => n.done) };
+  return { road, needs, ready: !!road && needs.every((n) => n.done), left: road ? (route(run, road.needs)?.length ?? 0) : 0 };
 }
 /** Nothing is left to take here. */
-export const spent = (run: Line): boolean => !reachable(treeOf(run), run.genome).length;
+export const spent = (run: Line): boolean => !nextSteps(run).length;
 
-/** Decides which mutations turned up among the offspring. Calling it twice gives the same answer. */
-export function conceive(run: Run, mutability: number): string[] {
-  if (run.offered) return run.offered;
-  const rng = new Rng(run.seed * 7919 + run.path.length * 104729 + run.generation * 1299709 + run.extinctions * 15485863);
-  const tree = treeOf(run), got = offer(tree, run.genome, keyMutations(run), run.population, mutability, rng);
-  // Until a class is chosen, every class within reach is there to choose.
-  const signs = classOf(run.lineage, run.genome) ? [] : CLASSES[run.lineage]!.map((c) => c.sign);
-  run.offered = reachable(tree, run.genome).map((m) => m.id).filter((id) => got.includes(id) || signs.includes(id));
-  return run.offered;
+/** The offspring are there, and with them the mutations of this generation. Asking twice changes nothing. */
+export function conceive(run: Run, variety: number): number {
+  if (!run.ripe) run.points += supply(run.population, variety);
+  run.ripe = true;
+  return run.points;
 }
 
-/** Adds a mutation to the genome. Returns the step that came with it because it runs in the family. */
-export function take(run: Run, pick: string): string | null {
-  if (!reachable(treeOf(run), run.genome).some((m) => m.id === pick)) throw new Error(`${pick} is not one step away`);
-  const more = included(run, pick);
-  run.genome.push(pick, ...(more ? [more] : []));
-  run.offered = null;
+/** Puts a letter or a gene in its place. Returns the gene that came with it because it runs in the family. */
+function put(run: Run, id: string): string | null {
+  if (isLetter(id)) {
+    run.letters.push(id);
+    return null;
+  }
+  const more = included(run, id);
+  run.genome.push(id, ...(more ? [more] : []));
   return more;
 }
-/** Takes one of several mutations. Returns false once it was the last: then it is time to reproduce. */
-export function takeOneOf(run: Run, pick: string, mutability: number): boolean {
-  if (run.extra < 1) return false;
-  const before = run.genome.slice(), offered = run.offered;
-  take(run, pick);
-  if (spent(run)) {
-    // Nothing would be left to choose from.
-    run.genome = before;
-    run.offered = offered;
-    return false;
-  }
-  run.extra--;
-  conceive(run, mutability);
-  return true;
+/** One step in the web, for one mutation. Returns the gene that came with it because it runs in the family. */
+export function take(run: Run, id: string): string | null {
+  if (run.points < 1) throw new Error('no mutation left');
+  if (!canTake(run, id)) throw new Error(`${id} is not one step away`);
+  run.points--;
+  return put(run, id);
 }
 /** Genes from outside go into the genome before the offspring are counted. Returns the ones that fitted. */
 export function absorb(run: Run, genes: readonly string[]): string[] {
   const got = genes.filter((id) => {
     if (!reachable(treeOf(run), run.genome).some((m) => m.id === id)) return false;
-    take(run, id);
+    put(run, id);
     return true;
   });
   return got;
 }
-/** The first of a line at a landmark: there is room for more of its kind. */
+/** The first of a line at a landmark: there is room for more of its kind, and more offspring means more mutations. */
 export function settle(run: Run, place: string): void {
   if (run.places.includes(place)) return;
   run.places.push(place);
   run.population = Math.min(100, run.population + 8);
-  run.extra = Math.min(MOST_EXTRA, run.extra + 1);
+  run.points += FIND;
 }
 
 /**
@@ -181,44 +181,50 @@ export function strays(run: Run, most = 2): string[] {
 /** Which way of laying out the landmarks this line lives with. */
 export const mapOf = (run: Run): number => Math.abs(Math.floor(run.seed)) % MAPS;
 
-/** Hands the genome on, with at most one change. Returns the step that came with it because it runs in the family. */
-export function reproduce(run: Run, pick: string | null): string | null {
-  const more = pick ? take(run, pick) : null;
-  run.offered = null;
+/** Hands the genome on, with these changes in this order. Returns the genes that came with them for free. */
+export function reproduce(run: Run, steps: readonly string[] = []): string[] {
+  const free = steps.flatMap((id) => (run.genome.includes(id) ? [] : (take(run, id) ?? [])));
+  run.ripe = false;
   run.generation++;
   run.population = Math.min(100, run.population + 12 + (100 - run.population) * 0.2);
-  return more;
+  return free;
 }
 
 export interface Loss {
   extinct: boolean;
-  /** Mutations lost because a cousin that branched off earlier takes over. */
+  /** Genes lost because a cousin that branched off earlier takes over, and how many letters. */
   lost: string[];
+  letters: number;
 }
 
 export function die(run: Run): Loss {
   run.deaths++;
   run.generation++;
   run.population -= 22;
-  if (run.population > 0) return { extinct: false, lost: [] };
+  if (run.population > 0) return { extinct: false, lost: [], letters: 0 };
   run.extinctions++;
   const keep = Math.max(run.born, Math.floor(run.genome.length / 2));
-  const lost = run.genome.splice(keep);
+  const lost = run.genome.splice(keep), had = run.letters.length;
+  run.letters.splice(Math.floor(had / 2));
+  run.letters = joined(run);
   run.population = 48;
-  run.offered = null;
-  return { extinct: true, lost };
+  run.ripe = false;
+  return { extinct: true, lost, letters: had - run.letters.length };
 }
 
 /** What a line starts a stage with. */
 function beBorn(run: Run): void {
   run.genome = inherited(run).born.map((b) => b.id);
   run.born = run.genome.length;
+  run.letters = [];
 }
 
+const closed = (run: Run): Chapter => ({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths, born: run.born, letters: run.letters.slice() });
+
 export function cross(run: Run, t: Transition): void {
-  run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths, born: run.born });
+  run.path.push(closed(run));
   run.deaths = 0;
-  run.offered = null;
+  run.ripe = false;
   run.genes = {};
   run.chart = '';
   if (t.ending) {
@@ -236,7 +242,7 @@ export function rewind(run: Run, chapter: number): void {
   const c = run.path[chapter];
   if (!c) throw new Error(`no chapter ${chapter}`);
   run.path = run.path.slice(0, chapter);
-  Object.assign(run, { lineage: c.lineage, population: 72, generation: 0, deaths: 0, offered: null, genes: {}, ending: null, chart: '', extra: 0 });
+  Object.assign(run, { lineage: c.lineage, population: 72, generation: 0, deaths: 0, points: 0, ripe: false, genes: {}, ending: null, chart: '' });
   // What was found from here on is there to be found again.
   const from = STAGES[LINEAGES[c.lineage].stage].index, later = STAGE_LIST.filter((s) => s.index >= from).flatMap((s) => PLACES[s.id].map((p) => p.id));
   run.places = run.places.filter((id) => !later.includes(id));
@@ -245,8 +251,8 @@ export function rewind(run: Run, chapter: number): void {
 
 /** The line stops changing, and is still here today. */
 export function stay(run: Run): void {
-  run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths, born: run.born });
-  run.offered = null;
+  run.path.push(closed(run));
+  run.ripe = false;
   run.ending = 'stayed';
 }
 
@@ -301,7 +307,7 @@ export function load(store: Store): Run | null {
 }
 export function parse(raw: string): Run | null {
   try {
-    const r = JSON.parse(raw) as Run;
+    const r = JSON.parse(raw) as Run & { offered?: unknown; extra?: unknown };
     if (r?.v !== 1 || !(r.lineage in TREES) || !Array.isArray(r.genome) || !Array.isArray(r.path)) return null;
     const ok = (l: LineageId, g: string[]) => l in TREES && Array.isArray(g) && g.every((id) => nodesOf(l).some((n) => n.id === id));
     if (!ok(r.lineage, r.genome) || !r.path.every((c) => ok(c.lineage, c.genome))) return null;
@@ -314,12 +320,17 @@ export function parse(raw: string): Run | null {
       go = next !== undefined;
       if (next) kept.push(next);
     }
-    if (kept.length !== r.genome.length) r.offered = null;
     r.genome = kept;
-    const base = newRun(Number(r.seed) || 1);
+    const base = newRun(Number(r.seed) || 1), { offered, extra, ...rest } = r, count = (v: unknown) => Math.min(99, Math.max(0, Math.floor(Number(v) || 0)));
+    // Letters whose place in the web is gone are given back as mutations.
+    const known = (l: LineageId, list: unknown) => (Array.isArray(list) ? [...new Set(list.filter((id): id is string => !!spotOf(l, String(id))?.letter))] : []);
+    const letters = joined({ lineage: r.lineage, genome: kept, letters: known(r.lineage, r.letters) }), had = Array.isArray(r.letters) ? r.letters.length : 0;
+    // Before there was a web, a line could take one gene each time, and one more for every place it had found.
+    const old = r.points === undefined, points = old ? count(extra) * 3 + (Array.isArray(offered) ? supply(60, 1) : 0) : count(r.points);
     return {
-      ...base, ...r, born, population: Math.min(100, Math.max(1, Number(r.population) || 60)), met: Array.isArray(r.met) ? r.met : [], genes: r.genes ?? {},
-      places: Array.isArray(r.places) ? r.places.filter((id) => !!placeOf(id)) : [], chart: typeof r.chart === 'string' ? r.chart : '', extra: Math.min(MOST_EXTRA, Math.max(0, Math.floor(Number(r.extra) || 0))),
+      ...base, ...rest, born, letters, points: points + had - letters.length, ripe: old ? Array.isArray(offered) : !!r.ripe, aim: typeof r.aim === 'string' && WEB.spots.has(r.aim) ? r.aim : null,
+      path: r.path.map((c) => ({ ...c, letters: known(c.lineage, c.letters) })), population: Math.min(100, Math.max(1, Number(r.population) || 60)), met: Array.isArray(r.met) ? r.met : [], genes: r.genes ?? {},
+      places: Array.isArray(r.places) ? r.places.filter((id) => !!placeOf(id)) : [], chart: typeof r.chart === 'string' ? r.chart : '',
     };
   } catch {
     return null;

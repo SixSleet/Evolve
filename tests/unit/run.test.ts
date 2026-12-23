@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CLASSES, classOf } from '../../src/sim/classes';
 import { ENDINGS, LINEAGES, LINEAGE_LIST } from '../../src/sim/lineages';
-import { aimOf, conceive, cross, die, keyMutations, legacyOf, load, newRun, openRoads, parse, readyRoads, reproduce, roadsClosedBy, save, spent, stay, stayedAs, yearOf, type Run, type Store } from '../../src/sim/run';
+import { aimOf, conceive, cross, die, legacyOf, load, newRun, openRoads, parse, readyRoads, reproduce, roadsClosedBy, save, spent, stay, stayedAs, yearOf, type Run, type Store } from '../../src/sim/run';
 import { TREES } from '../../src/sim/trees';
+import { Rng } from '../../src/core/rng';
+import { nextSteps } from '../../src/sim/web/rules';
+import { grow, wander } from './grow';
 
 class Memory implements Store {
   data = new Map<string, string>();
@@ -15,33 +18,34 @@ describe('a line of descent', () => {
   let run = newRun(7);
   beforeEach(() => (run = newRun(7)));
 
-  it('offers the same mutants when asked twice', () => {
-    const a = conceive(run, 1);
-    expect(a.length).toBeGreaterThanOrEqual(2);
-    expect(conceive(run, 1)).toEqual(a);
-    expect(new Set(a).size).toBe(a.length);
+  it('brings mutations once for each generation', () => {
+    const n = conceive(run, 1);
+    expect(n).toBeGreaterThanOrEqual(2);
+    expect(conceive(run, 1)).toBe(n);
+    reproduce(run);
+    expect(run).toMatchObject({ points: n, ripe: false, generation: 1 });
+    expect(conceive(run, 1)).toBeGreaterThan(n);
   });
 
-  it('offers more mutants to larger populations', () => {
-    const many = (p: number) => conceive({ ...newRun(3), population: p }, 1).length;
+  it('brings more of them to larger populations, and to those that copy badly', () => {
+    const many = (population: number, variety = 1) => conceive({ ...newRun(3), population }, variety);
     expect(many(100)).toBeGreaterThan(many(12));
+    expect(many(60, 1.7)).toBeGreaterThan(many(60));
   });
 
-  it('always offers a step towards an open road', () => {
-    for (let s = 1; s < 60; s++) {
-      const r = { ...newRun(s), population: 5 };
-      expect(conceive(r, 1).some((m) => keyMutations(r).includes(m)), `seed ${s}`).toBe(true);
-    }
-  });
-
-  it('refuses mutations that are not one step away', () => {
-    expect(() => reproduce(run, 'mutator_x')).toThrow();
+  it('refuses steps that lead nowhere, that are too far, or that are not paid for', () => {
+    run.points = 9;
+    expect(() => reproduce(run, ['mutator_x'])).toThrow();
     const deep = TREES.luca.nodes.find((n) => n.needs?.length)!;
-    expect(() => reproduce(run, deep.id)).toThrow();
+    expect(() => reproduce(run, [deep.id])).toThrow();
+    expect(() => reproduce(run, ['granules'])).toThrow();
+    run.points = 0;
+    expect(() => reproduce(run, [nextSteps(run)[0]!])).toThrow();
   });
 
   it('dies out when too many die in a row, and falls back to an earlier genome', () => {
-    for (const m of ['granules', 'esterLipids', 'photosystem']) reproduce(run, m);
+    for (const m of ['granules', 'esterLipids', 'photosystem']) grow(run, m);
+    const small = run.letters.length;
     run.population = 60;
     expect(die(run).extinct).toBe(false);
     expect(die(run).extinct).toBe(false);
@@ -49,6 +53,8 @@ describe('a line of descent', () => {
     expect(last.extinct).toBe(true);
     expect(last.lost.length).toBeGreaterThan(0);
     expect(run.genome.length).toBeLessThan(3);
+    expect(run.letters.length).toBeLessThan(small);
+    expect(last.letters).toBe(small - run.letters.length);
     expect(run.population).toBeGreaterThan(0);
   });
 
@@ -56,7 +62,7 @@ describe('a line of descent', () => {
     expect(openRoads(run).map((t) => t.id).sort()).toEqual(['toArchaeon', 'toCyano', 'toVents']);
     expect(roadsClosedBy(run, 'etherLipids').map((t) => t.id)).toEqual(['toCyano', 'toVents']);
     expect(roadsClosedBy(run, 'granules')).toEqual([]);
-    reproduce(run, 'etherLipids');
+    grow(run, 'etherLipids');
     expect(openRoads(run).map((t) => t.id)).toEqual(['toArchaeon']);
   });
 
@@ -84,8 +90,9 @@ describe('a line of descent', () => {
 
   it('survives saving, and rejects damaged saves', () => {
     const store = new Memory();
-    run.genome = ['granules'];
+    grow(run, 'granules');
     conceive(run, 1);
+    run.aim = 'fish/';
     save(run, store);
     expect(load(store)).toEqual(run);
     for (const bad of ['', '{', 'null', '{}', '{"v":2}', JSON.stringify({ ...run, lineage: 'dragon' }), JSON.stringify({ ...run, genome: ['wings'] }), JSON.stringify({ ...run, path: 3 })]) expect(parse(bad), bad).toBeNull();
@@ -124,41 +131,36 @@ describe('classes', () => {
     }
   });
 
-  it('are all there to choose until one is taken', () => {
-    const run = newRun(5);
-    expect(conceive(run, 0.1)).toEqual(expect.arrayContaining(['etherLipids', 'esterLipids', 'gyrase']));
-  });
-
   it('keeps what still fits together from a save made before there were classes', () => {
     const old = { ...newRun(9), lineage: 'protist', genome: ['whip', 'shell', 'cilia', 'mouth', 'stolen'], offered: ['glue'] };
     const now = parse(JSON.stringify(old))!;
     expect(now.genome).toEqual(['whip', 'cilia', 'mouth']);
-    expect(now.offered).toBeNull();
   });
 });
 
 describe('the next step', () => {
   it('is the choice of a class at first', () => {
-    expect(aimOf(newRun(1))).toEqual({ road: null, needs: [], ready: false });
+    expect(aimOf(newRun(1))).toEqual({ road: null, needs: [], ready: false, left: 0 });
   });
   it('lists what the class still needs, in the order it can be had', () => {
     const run = newRun(1);
-    reproduce(run, 'etherLipids');
+    grow(run, 'etherLipids');
     const aim = aimOf(run)!;
     expect(aim.road!.id).toBe('toArchaeon');
     expect(aim.needs.filter((n) => n.done).map((n) => n.id)).toEqual(['etherLipids']);
     expect(aim.needs.filter((n) => !n.done).map((n) => n.id).sort()).toEqual(['granules', 'skeleton']);
     expect(aim.ready).toBe(false);
+    expect(aim.left).toBeGreaterThan(2);
   });
   it('is the way on as soon as the genome allows it', () => {
     const run = { ...newRun(1), genome: ['etherLipids', 'skeleton', 'granules'] };
-    expect(aimOf(run)).toMatchObject({ ready: true, road: { id: 'toArchaeon' } });
+    expect(aimOf(run)).toMatchObject({ ready: true, left: 0, road: { id: 'toArchaeon' } });
   });
   it('is always known: whoever has nothing left to take has a way on', () => {
     for (const { id } of LINEAGE_LIST)
-      for (let seed = 1; seed <= 25; seed++) {
+      for (let seed = 1; seed <= 12; seed++) {
         const run: Run = { ...newRun(seed), lineage: id };
-        for (let n = 0; n < 40 && !spent(run) && openRoads(run).length; n++) reproduce(run, conceive(run, 1)[(seed * 7 + n * 3) % run.offered!.length]!);
+        wander(run, new Rng(seed * 31), 400);
         if (!openRoads(run).length) continue;
         expect(spent(run)).toBe(true);
         expect(aimOf(run).ready, `${id} ${seed}: ${run.genome.join(' ')}`).toBe(true);

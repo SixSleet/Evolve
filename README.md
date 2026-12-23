@@ -2,7 +2,7 @@
 
 **Play it in your browser: https://sixsleet.github.io/Evolve/**
 
-A browser game about the evolution of life. You start as a single cell at a hydrothermal vent, 4.2 billion years ago. Every time you reproduce, your DNA is copied with a few mistakes, and you choose which one to keep. Each mutation costs something, some close other paths for good, and every one of them, from the very first, changes what your line can become billions of years later.
+A browser game about the evolution of life. You start as a single cell at a hydrothermal vent, 4.2 billion years ago. Every time you reproduce, your DNA is copied with a few mistakes, and you choose which ones to keep. They all lie in one web of DNA, from the first cell to birds, trees and spiders. Most are small. A few decide what you become, and close other ways for good. Every one of them, from the very first, changes what your line can turn into billions of years later.
 
 Runs entirely in the browser with WebGL 2. No server, no account, no tracking. Progress is saved on your own machine.
 
@@ -13,7 +13,7 @@ npm install
 npm run dev      # opens a development server
 npm run build    # writes the finished site to dist/
 npm run pages    # rebuilds the version the link above serves
-npm test         # simulation, behaviour and mutation tree tests
+npm test         # tests of the simulation, the behaviour and the web of DNA
 npm run test:e2e # plays the built game with a real mouse (needs Playwright)
 ```
 
@@ -56,7 +56,7 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | F, H, R, X, B | Feed, hide, rest, get away, get air |
 | Q, W, T, A, S, D | What your mutations let you do: fire poison darts, roll up, sting, dig in, light up a scent trail. The buttons appear once you carry the gene |
 | E | Divide or reproduce, when fully grown |
-| G | Look at your genome, and at your whole line from the first cell until today |
+| G | Open the web of DNA: look around, and set yourself a goal |
 | I | Instinct on or off. With instinct on, it runs from hunters, leaves harmful water and eats what comes close, without being told |
 | O | Settings |
 | P or Esc | Menu |
@@ -65,13 +65,13 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 
 Every stage has five landmarks that really exist or are known from fossils, 35 in all: a forest of aragonite needles at the vent, garnets in the sand, a reef of cup sponges, a sunken trunk hung with sea lilies, a hot spring that turns plants into stone. They lie somewhere else for every new line, and the map stays blank until you have been there.
 
-- **Places**: the first of your line to reach one finds room for more of its kind. More offspring means more mutations, so you take one more at the next division, up to three saved up
+- **Places**: the first of your line to reach one finds room for more of its kind. More offspring means more mutations: two more for the next division
 - **Loose DNA** (as a cell): the chromosome of a burst neighbour. Stay with it and you take up a gene, as bacteria do
 - **Strangers of your kind** (as an animal): mate with one, and your young get a gene your own line never had
 
 ## Things that happen
 
-Every half a minute or so something happens nearby. A card at the top says what it is and how much time is left, a sign shows where, and C (or the button on the card) does something about it.
+Every minute or two something happens nearby. A card at the top says what it is and how much time is left, a sign shows where, and C (or the button on the card) does something about it.
 
 - **A place with plenty to eat**, for about a minute: a vent surges with the tide, a dying cell draws bacteria, trilobites moult together and are soft enough to bite, a carcass sinks to the bottom, fish are trapped as the river falls. You grow up to twice as fast there
 - **A hunter** picks up your trail. Hidden behind a rock, or in water too shallow for it, you often go unnoticed
@@ -80,22 +80,45 @@ Every half a minute or so something happens nearby. A card at the top says what 
 
 Nothing is made for it: what gathers there lived out of sight before, and goes its own way again afterwards.
 
-## One line of DNA
+## The web of DNA
 
-There is one line of DNA from the first cell to the end, and you see all of it from the start: every stage behind you, the one you are in, those that lie ahead, and the living species your line is on its way to.
+All of evolution lies in one web: 1,024 spots, held together by strands of DNA. You begin in the middle, as the first cell, and grow outwards from what you have.
 
-Each of the 292 mutations belongs to one of nine gene families: senses, movement, cover, energy, defence, togetherness, weapons, thrift, genome. What stands out in your line compared with others that came the same way decides, in every later stage:
+| | Spots | What they do |
+| --- | --- | --- |
+| **Letters** | 695 | One changed letter of DNA: a few percent of speed, sight, growth or strength. Six letters form a ring, and count twice once you have all of them |
+| **Genes** | 256 | A new part or ability, each at a price |
+| **Genes with a ring of DNA around them** | 36 | The major ones. They decide your class, and with it what you evolve into. The other two classes close for good |
+| **Body plans** | 12 | What you can be, from the first cell to the first four-legged animal |
+| **Living groups** | 25 | Where a line can end, from hot spring microbes to reptiles, birds and mammals |
+
+Every time you reproduce, two to seven mutations turn up that are worth something, more when there are many of your kind. Each one takes you to one spot next to those you have. What you do not use is kept. Nothing is final until you press "Live on", and your body in the corner shows at once what you would look like.
+
+| | |
+| --- | --- |
+| Drag, wheel | Look around, come closer |
+| Point at a spot | What it does, what it costs, how far away it is, and the way there |
+| Click a glowing spot | Take it. Click it again to give it back |
+| Click a spot further away | Take the whole way to it, if you have enough mutations |
+| Make it my goal | Any spot, however far away. The way there stays lit, and the number of mutations to go stays on screen while you play |
+| Search, or a family in the list | Shows where to find something |
+| Arrow keys, Enter, Backspace | Go from spot to spot, take one, give the last one back |
+| Home, End, + and − | Where you are, the whole web, closer and further away |
+
+### What a gene changes later
+
+Each spot belongs to one of nine gene families: senses, movement, cover, energy, defence, togetherness, weapons, thrift, genome. What stands out in your line compared with others that came the same way decides, in every later body plan:
 
 - **what you are born with**: two genes, handed down by your two strongest families. 41 of them cannot be had any other way
 - **which class comes easily**: choose it, and its next step is free
 - **which class is out of reach** (never the only way on)
 - **which species you turn into**: 147 real ones, from a heat-loving microbe to the barn owl. The ones you have found are kept in a list on the title page
 
-Old genes count for more than new ones. Select a mutation and the line shows at once what it changes: exchanging a single gene of the first cell alters a class in more than 80% of all lines and the final species in more than half. Click on any stage of the line to look into it.
+Old genes count for more than new ones. Select a mutation and the panel says at once what it changes later on: exchanging a single gene of the first cell alters a class in more than 80% of all lines and the final species in more than half.
 
 ## Classes
 
-In every stage your line can become one of three things. One mutation decides which, and it closes the other two for good. The rest of that class's mutations only make sense after it. There are 12 lines and 25 endings: each is a group that is alive today, or was.
+From every body plan three ways lead on. One major gene decides which, and it closes the other two for good. The rest of that way lies behind it. The 25 living groups at the ends are alive today, or were for a long time.
 
 | You are | Class 1 | Class 2 | Class 3 |
 | --- | --- | --- | --- |
@@ -112,7 +135,7 @@ In every stage your line can become one of three things. One mutation decides wh
 | Lobe-finned fish | **Dry walker**: reptiles, birds and mammals | **Amphibian**: frogs, newts and salamanders | **River lurker**: lungfish |
 | Shore arachnid | **Weaver**: spiders | **Tail fighter**: scorpions | **Long-legged walker**: harvestmen |
 
-A class without "goes on as" ends your story with what became of that line. From there you can go back to any earlier fork and take another road.
+A class without "goes on as" ends your story with what became of that line. From there you can go back to any earlier fork and take another way.
 
 ## Settings
 
