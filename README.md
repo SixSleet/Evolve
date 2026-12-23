@@ -13,7 +13,8 @@ npm install
 npm run dev      # opens a development server
 npm run build    # writes the finished site to dist/
 npm run pages    # rebuilds the version the link above serves
-npm test         # simulation and mutation tree tests
+npm test         # simulation, behaviour and mutation tree tests
+npm run test:e2e # plays the built game with a real mouse (needs Playwright)
 ```
 
 ## What is playable
@@ -31,18 +32,24 @@ The last stage, the first steps on land in a river delta, is simulated and teste
 
 ## Controls
 
-Made for a PC with a keyboard and a mouse. A gamepad works too.
+Made for a PC with a mouse. You point at things and choose what to do; your body does the rest.
 
 | | |
 | --- | --- |
-| Mouse, wheel | Look around, zoom |
-| W A S D | Move. W goes where you look |
-| Space, C | Up, down |
-| Shift or right mouse button | Sprint |
-| Click or F | Bite |
-| E | Reproduce, when growth is full |
+| Click in the water or on the ground | Go there. Double-click to hurry |
+| Click on something | A menu opens around it: eat it, follow it, keep away from it, hide behind it, ask what it is |
+| Right-click | More choices, for any place |
+| Shift and click | Do it after everything else |
+| Strip on the right edge | Rise or dive |
+| Hold the right button and move | Turn the camera |
+| Wheel | Closer or further away |
+| V, middle button or arrow keys | Free camera. V again follows your body |
+| Space, 1, 2, 3 | Stop time, or let it run faster. You can give orders while time stands still |
+| F, H, R, X, B | Feed, hide, rest, get away, get air |
+| E | Divide or reproduce, when fully grown |
 | G | Look at your genome |
-| P or Esc | Pause |
+| I | Instinct on or off. With instinct on, a body without orders feeds itself and runs from hunters |
+| P or Esc | Menu |
 
 ## Hosting
 

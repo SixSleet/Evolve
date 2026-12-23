@@ -30,7 +30,20 @@ export interface LitHooks {
   occlusion?: string;
   /** Edit `outgoingLight`. */
   final?: string;
+  /** Opens like a cutaway drawing where it would hide the player's body from the lens. */
+  cut?: boolean;
 }
+
+/** A hole of constant size on screen, only through what is nearer than the body. Shadows stay whole. */
+const CUTAWAY = /* glsl */ `
+  if (uCut.w > 0.0) {
+    vec3 cr = vWPos - cameraPosition, ca = uCut.xyz - cameraPosition;
+    float cl = length(ca);
+    ca /= cl;
+    float cs = dot(cr, ca), cd = length(cr - ca * cs) * cl / max(cs, 0.05);
+    float ck = smoothstep(uCut.w * 1.14, uCut.w * 0.9, cd) * smoothstep(cl - uCut.w * 0.3, cl - uCut.w * 0.9, cs);
+    if (ck > 0.02 + 0.96 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+  }`;
 
 const WRAP = /* glsl */ `
   // Draw the copy of this instance that is nearest to the viewer.
@@ -97,8 +110,10 @@ uniform float uTime;
 uniform vec3 uEye;
 uniform float uTile;
 varying vec3 vWPos;
+${h.cut ? 'uniform vec4 uCut;' : ''}
 ${h.fragmentPars ?? ''}`,
   );
+  if (h.cut) s = s.replace('#include <clipping_planes_fragment>', CUTAWAY);
   if (h.albedo) s = s.replace('#include <alphamap_fragment>', `${h.albedo}\n#include <alphamap_fragment>`);
   if (h.surface) s = s.replace('#include <normal_fragment_begin>', `${h.surface}\n#include <normal_fragment_begin>`);
   if (h.normal) s = s.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h.normal}`);
@@ -139,7 +154,7 @@ function codeKey(kind: string, hooks: LitHooks): string {
       b = Math.imul(b + c, 0x5bd1e995) ^ (b >>> 13);
     }
   }
-  return `${kind}-${n}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+  return `${kind}${hooks.cut ? 'c' : ''}-${n}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
 }
 
 export function lit(material: THREE.MeshStandardMaterial, hooks: LitHooks = {}): THREE.MeshStandardMaterial {
@@ -189,6 +204,7 @@ export function mergeHooks(...list: LitHooks[]): LitHooks {
     Object.assign(out.uniforms!, h.uniforms);
     for (const k of keys) if (h[k]) out[k] = out[k] ? `${out[k]}\n${h[k]}` : h[k]!;
     if (h.occlusion) occ.push(`(${h.occlusion})`);
+    if (h.cut) out.cut = true;
   }
   if (occ.length) out.occlusion = occ.join(' * ');
   return out;

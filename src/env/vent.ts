@@ -77,6 +77,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
 
   const crystalHooks = (thin: string, tint: string): LitHooks =>
     wrapped({
+      cut: true,
       vertexPars: 'attribute float aH; varying float vH;',
       vertexLocal: 'vH = aH;',
       fragmentPars: `varying float vH;

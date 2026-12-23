@@ -1,26 +1,35 @@
 import * as THREE from 'three';
 import { Sound } from '../audio/sound';
-import { Rng } from '../core/rng';
 import { Pipeline, QUALITY } from '../gfx/pipeline';
+import { Behaviour } from '../sim/behaviour';
 import { Bot } from '../sim/bot';
+import { choices, labelOf, type Choice, type Label, type Thing } from '../sim/choices';
 import { reachable } from '../sim/genome';
-import { LINEAGES, type Transition } from '../sim/lineages';
+import type { Transition } from '../sim/lineages';
+import { NOTES } from '../sim/notes';
 import { ageOf, conceive, cross, die, forget, legacyOf, load, newRun, openRoads, reproduce, rewind, save, stay, yearOf, type Run, type Store } from '../sim/run';
 import { TREES } from '../sim/trees';
 import { idle, STEP, World, type Cause, type GameEvent } from '../sim/world';
 import { EvolveScreen } from '../ui/evolve';
 import { Hud } from '../ui/hud';
+import { CENTRE } from '../ui/pie';
 import * as screens from '../ui/screens';
-import { CAUSE, explain } from '../ui/text';
+import { CAUSE, explain, metres } from '../ui/text';
 import { ChaseCamera } from '../view/camera';
 import { createView, NotBuilt } from '../view';
+import { pick, type Hit } from '../view/pick';
 import { frameOf, type Mood, type StageView } from '../view/stage-view';
 import { wrap } from '../sim/layout';
-import { Controls } from './input';
+import { Controls, type Key } from './input';
 
 type Mode = 'title' | 'play' | 'evolve' | 'birth' | 'dead' | 'screen';
 const SETTINGS = 'evolve.settings.v1';
+const TAUGHT = 'evolve.taught.v1';
 const NEVER = new THREE.Color(1, 1, 1);
+/** Where the camera starts: well above and behind, far enough back to see what is coming. */
+const HOME = { pitch: -0.42, micro: 2.6, macro: 1.75 };
+/** Time nearly stops while a menu is open. */
+const MENU_PACE = 0.12;
 /** Automatic graphics start at the top and climb down until the frame rate holds. */
 const AUTO = ['high', 'medium', 'low'] as const;
 
@@ -40,7 +49,7 @@ export class Game {
   readonly camera = new THREE.PerspectiveCamera(42, 1, 0.05, 600);
   readonly cam = new ChaseCamera(this.camera);
   readonly controls: Controls;
-  readonly hud = new Hud();
+  readonly hud: Hud;
   readonly sound = new Sound();
   readonly settings: screens.Settings;
   mode: Mode = 'title';
@@ -50,6 +59,16 @@ export class Game {
   private readonly evolve: EvolveScreen;
   private readonly overlay = document.createElement('div');
   private readonly bot = new Bot(() => Math.random());
+  /** Carries out the player's orders. */
+  mind = new Behaviour(() => Math.random());
+  /** Speed of time while playing: 0 stands still. */
+  rate = 1;
+  private lastRate = 1;
+  /** The view the player last set up, kept while the camera is needed elsewhere. */
+  private own: { yaw: number; pitch: number; zoom: number; micro: boolean } | null = null;
+  /** What the open menu is about. */
+  private subject: Hit | null = null;
+  private resume: (() => void) | null = null;
   private last = 0;
   private acc = 0;
   private time = 0;
@@ -67,13 +86,37 @@ export class Game {
   private busy = false;
   private returnTo: (() => void) | null = null;
 
-  constructor(private readonly root: HTMLElement, canvas: HTMLCanvasElement) {
+  constructor(private readonly root: HTMLElement, private readonly canvas: HTMLCanvasElement) {
     this.settings = { ...screens.DEFAULTS, ...this.readSettings() };
     this.pipeline = new Pipeline(canvas, QUALITY[this.preset()]);
-    this.controls = new Controls(canvas, this.cam);
-    this.controls.onConfirm = () => this.confirm();
-    this.controls.onPause = () => this.pause();
-    this.controls.onGenome = () => this.pause(true);
+    this.hud = new Hud({
+      rate: (r) => this.setRate(r), drop: (i) => this.mind.drop(i), instinct: () => this.key('instinct'), camera: () => this.key('camera'), menu: () => this.pause(),
+      choose: (c, later) => this.act(c, later), depth: (y) => {
+        this.mind.give({ kind: 'level', y });
+        this.sound.tick();
+        this.hud.did('depth');
+      },
+    });
+    this.hud.onTaught = () => store.setItem(TAUGHT, '1');
+    this.controls = new Controls(canvas, {
+      click: (x, y, o) => this.click(x, y, o), ask: (x, y) => this.ask(x, y), key: (k) => this.key(k),
+      turn: (dx, dy) => {
+        this.cam.turn(dx * 0.0042 * this.settings.sensitivity, dy * 0.0036 * this.settings.sensitivity);
+        this.hud.did('turn');
+      },
+      drag: (dx, dy) => this.slide(-dx * this.cam.perPixel, dy * this.cam.perPixel * 1.7),
+      zoom: (k) => {
+        this.cam.scale(k);
+        this.hud.did('zoom');
+      },
+    });
+    // The menu closes the way it opened.
+    addEventListener('keydown', (e) => {
+      if ((e.key === 'Escape' || e.key === 'p') && this.resume && !this.controls.active && !e.repeat) {
+        e.stopImmediatePropagation();
+        this.resume();
+      }
+    }, true);
     this.evolve = new EvolveScreen({ preview: (g) => this.preview(g), choose: (id) => this.choose(id), tick: () => this.sound.tick() });
     this.overlay.className = 'overlay';
     root.append(this.hud.column.el, this.hud.el, this.overlay);
@@ -112,7 +155,6 @@ export class Game {
     return AUTO[this.rung]!;
   }
   private applySettings = (): void => {
-    this.controls.sensitivity = this.settings.sensitivity;
     this.sound.setVolume(this.settings.volume);
     const q = QUALITY[this.preset()];
     if (q !== this.pipeline.quality) {
@@ -164,13 +206,25 @@ export class Game {
 
   /** Moves the subject off centre, in half screens. */
   private frameSubject(right: number, up: number): void {
-    if (!right && !up) this.cam.zoom = 1;
     this.cam.aside = right;
     this.cam.above = up;
+  }
+  /** Gives the camera back to the player, the way they left it. */
+  private ownView(): void {
+    const { micro } = this.world.stage, y = this.world.you;
+    if (!this.own) {
+      // The first look: towards what matters most here.
+      const q = this.world.layout.plumes[0];
+      const yaw = q ? Math.atan2(wrap(q.z - y.z, this.world.tile), wrap(q.x - y.x, this.world.tile)) + 0.5 : Math.atan2(y.hz, y.hx);
+      this.own = { yaw, pitch: HOME.pitch, zoom: micro ? HOME.micro : HOME.macro, micro };
+    } else if (this.own.micro !== micro) Object.assign(this.own, { zoom: micro ? HOME.micro : HOME.macro, pitch: HOME.pitch, micro });
+    Object.assign(this.cam, { yaw: this.own.yaw, pitch: this.own.pitch, zoom: this.own.zoom });
+    this.frameSubject(0, 0);
   }
   /** Puts the body in the part of the window the mutation tree leaves free. */
   private besidePanel(): [number, number] {
     const r = this.evolve.stage();
+    this.cam.setFree(false);
     this.cam.zoom = Math.min(2.4, Math.max(0.9, (innerHeight / Math.min(r.h, r.w * 0.95)) * 0.46));
     return [((r.x + r.w / 2) / innerWidth) * 2 - 1, 1 - ((r.y + r.h / 2) / innerHeight) * 2];
   }
@@ -197,12 +251,20 @@ export class Game {
     }
     this.view!.adopt(w, genome);
     this.cam.cut();
-    this.cam.yaw = Math.atan2(w.you.hz, w.you.hx);
-    this.cam.pitch = -0.12;
+    if (this.run) this.ownView();
+    else Object.assign(this.cam, { yaw: Math.atan2(w.you.hz, w.you.hx), pitch: -0.12, zoom: 1 });
     this.pain = 0;
     this.divide = 0;
     this.acc = 0;
     this.sound.ambience(w.stage.id);
+  }
+
+  /** The world no longer listens to the mouse. */
+  private rest(): void {
+    this.controls.active = false;
+    this.controls.release();
+    this.closeMenu();
+    this.resume = null;
   }
 
   async start(): Promise<void> {
@@ -219,10 +281,11 @@ export class Game {
 
   async showTitle(): Promise<void> {
     this.mode = 'title';
-    this.controls.active = false;
-    this.controls.letGo();
+    this.rest();
     this.run = null;
     const saved = load(store);
+    this.cam.setFree(false);
+    this.own = null;
     this.frameSubject(0.36, 0);
     this.hud.column.set(4200);
     this.show(screens.title({
@@ -241,7 +304,7 @@ export class Game {
     this.busy = true;
     this.sound.wake();
     this.run = run;
-    this.frameSubject(0, 0);
+    this.own = null;
     if (run.ending) {
       this.busy = false;
       return this.finish();
@@ -267,34 +330,32 @@ export class Game {
     this.mode = 'play';
     this.show(null);
     this.fadeTo = 0;
-    this.frameSubject(0, 0);
-    this.controls.active = true;
-    this.controls.capture();
+    this.mind = new Behaviour(() => Math.random());
+    this.mind.instinct = this.settings.instinct;
+    this.rate = 1;
+    this.takeOver();
+    this.hud.forget();
     this.hud.begin(w, w.lineage.name, yearOf(run), run.generation);
-    this.refreshPrompt();
-    if (run.generation === 0) {
-      if (run.path.length === 0) this.hud.note('W swims where you look. Move the mouse to look around. Shift sprints.', 'plain', 11);
-    }
+    if (run.path.length === 0 && run.generation === 0 && !store.getItem(TAUGHT)) this.hud.teach();
     if (w.deeds.length) this.hud.note(`Your genome is ready for something new: ${w.deeds[0]!.t.name.toLowerCase()}.`, 'good', 9);
   }
 
-  private refreshPrompt(): void {
-    const w = this.world, y = w.you;
-    if (this.mode !== 'play') return this.hud.ask(null);
-    if (w.deeds.some((d) => d.t.deed.kind === 'cells') && !w.colony) this.hud.ask('Stay together');
-    else if (y.biomass >= 1 && !w.colony) this.hud.ask(w.stage.micro ? 'Divide' : 'Reproduce');
-    else this.hud.ask(null);
+  /** The mouse is back in the world. */
+  private takeOver(): void {
+    this.resume = null;
+    this.ownView();
+    this.cam.setFree(this.settings.free);
+    this.controls.active = true;
   }
 
-  /** E or Enter. */
+  /** Divides, or keeps the daughters. */
   private confirm(): void {
     if (this.mode !== 'play' || !this.world.you.alive) return;
     const w = this.world;
     if (w.deeds.some((d) => d.t.deed.kind === 'cells') && !w.colony) {
       w.stayTogether();
       this.hud.note('Your daughters no longer leave. Feed, and the body grows.', 'good', 7);
-      this.sound.mutate();
-      return this.refreshPrompt();
+      return this.sound.mutate();
     }
     if (w.you.biomass < 1 || w.colony) return;
     this.keepGenes();
@@ -315,9 +376,7 @@ export class Game {
 
   private openEvolve(): void {
     this.mode = 'evolve';
-    this.controls.active = false;
-    this.controls.letGo();
-    this.hud.ask(null);
+    this.rest();
     this.world.you.biomass = 1;
     this.fadeTo = 0;
     this.sound.ready();
@@ -350,6 +409,7 @@ export class Game {
     this.mode = 'birth';
     this.show(null);
     this.frameSubject(0, 0);
+    this.cam.zoom = 1.3;
     // The parent splits, the picture closes, and one of the daughters opens its eyes somewhere else.
     this.birth = {
       t: 0,
@@ -370,8 +430,7 @@ export class Game {
   private showDeath(): void {
     const { cause, by } = this.lastDeath!, run = this.run!, w = this.world;
     this.mode = 'dead';
-    this.controls.active = false;
-    this.controls.letGo();
+    this.rest();
     const c = CAUSE[cause];
     const why = explain(w, cause, by);
     // Reachable changes that move the trait that failed.
@@ -398,8 +457,7 @@ export class Game {
   private async crossOver(t: Transition): Promise<void> {
     const run = this.run!;
     this.mode = 'screen';
-    this.controls.active = false;
-    this.controls.letGo();
+    this.rest();
     this.sound.cross();
     const from = yearOf(run);
     cross(run, t);
@@ -419,8 +477,7 @@ export class Game {
 
   private finish(): void {
     this.mode = 'screen';
-    this.controls.active = false;
-    this.controls.letGo();
+    this.rest();
     this.fadeTo = 0;
     this.show(screens.ending(this.run!, { rewind: (c) => this.back(c), fresh: () => { forget(store); void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1)); } }));
   }
@@ -434,25 +491,27 @@ export class Game {
   pause(genome = false): void {
     if (this.mode !== 'play') return;
     this.mode = 'screen';
-    this.controls.active = false;
-    this.controls.letGo();
+    this.rest();
     const run = this.run!;
     save(run, store);
     const resume = () => {
+      this.returnTo = null;
+      if (this.previewing) this.view?.adopt(this.world, run.genome);
+      this.previewing = null;
       this.mode = 'play';
       this.show(null);
-      this.frameSubject(0, 0);
-      this.controls.active = true;
-      this.controls.capture();
+      this.takeOver();
     };
     const look = (back: () => void) => {
       this.returnTo = back;
+      this.resume = back;
       this.evolve.open(run, (g) => this.world.phenotype(g), false);
       this.show(this.evolve.el, false);
     };
     const menu = () => {
       this.mode = 'screen';
-      this.frameSubject(0, 0);
+      this.resume = resume;
+      this.ownView();
       this.show(screens.paused({
         run, settings: this.settings, changed: this.applySettings, resume, quit: () => void this.showTitle(),
         genome: () => look(menu),
@@ -484,12 +543,15 @@ export class Game {
         return this.sound.death();
       case 'ready':
         this.sound.ready();
-        this.hud.note(w.stage.micro ? 'Two copies of your DNA, enough of everything else. You can divide.' : 'You can reproduce.', 'good', 6);
-        return this.refreshPrompt();
+        return this.hud.note(w.stage.micro ? 'Two copies of your DNA, enough of everything else. You can divide.' : 'You can reproduce.', 'good', 8, { label: w.stage.micro ? 'Divide' : 'Reproduce', run: () => this.confirm() });
       case 'bite': return this.sound.bite();
-      case 'noticed':
+      case 'noticed': {
         this.sound.warn();
-        return this.hud.note(`${name(e.by)} has noticed you`, 'warn', 3.5);
+        // No time to think at three times the speed of life.
+        if (this.rate > 1) this.setRate(1);
+        const c = w.creatures.find((q) => q.state === 'hunt' && q.target === -1 && q.sp.id === e.by);
+        return this.hud.note(`${name(e.by)} has noticed you`, 'warn', 4, c ? { label: 'Get away', run: () => this.mind.give({ kind: 'avoid', id: c.id }) } : undefined);
+      }
       case 'infected': return this.hud.note('A virus has injected its DNA. Your defences are at work.', 'warn', 5);
       case 'cured': return this.hud.note('Infection cleared.', 'good', 4);
       case 'gulp': return this.hud.note('Air.', 'good', 1.5);
@@ -507,6 +569,130 @@ export class Game {
     }
   }
 
+  // --- pointing and choosing ---------------------------------------------------------------
+
+  private setRate(r: number): void {
+    if (r === 0 && this.rate === 0) r = this.lastRate;
+    else if (r === 0) this.lastRate = this.rate;
+    this.rate = r;
+    this.sound.tick();
+    if (r === 0) this.hud.did('pause');
+  }
+
+  private key(k: Key): void {
+    if (this.mode !== 'play') return;
+    const bar = (id: string) => (this.root.querySelector(`.bar [data-id="${id}"]`) as HTMLElement | null)?.click();
+    switch (k) {
+      case 'pause': return this.setRate(0);
+      case 'speed1': return this.setRate(1);
+      case 'speed2': return this.setRate(2);
+      case 'speed3': return this.setRate(3);
+      case 'menu': return this.pause();
+      case 'escape':
+        if (this.hud.pie.open) return this.closeMenu();
+        if (this.hud.forget()) return;
+        if (this.mind.order) return this.mind.clear();
+        return this.pause();
+      case 'instinct':
+        this.mind.instinct = this.settings.instinct = !this.mind.instinct;
+        this.applySettings();
+        return this.hud.note(this.mind.instinct ? 'Instinct on: without orders, the body feeds itself and runs from hunters.' : 'Instinct off: the body only does what you tell it.', 'plain', 4);
+      case 'camera':
+        this.settings.free = !this.cam.free;
+        this.cam.setFree(this.settings.free);
+        this.applySettings();
+        return this.hud.note(this.settings.free ? 'Free camera: drag with the middle button or use the arrow keys. V follows your body again.' : 'The camera follows your body.', 'plain', 4.5);
+      default: return bar(k);
+    }
+  }
+  /** Moves the view over the ground, which lets go of the body. */
+  private slide(right: number, ahead: number): void {
+    if (!this.cam.free) {
+      this.settings.free = true;
+      this.hud.note('Free camera. Press V to follow your body again.', 'plain', 4);
+    }
+    this.cam.move(right, ahead);
+  }
+
+  private at(x: number, y: number): Hit | null {
+    return this.view ? pick(this.world, this.camera, this.view.pos, x, y) : null;
+  }
+
+  private click(x: number, y: number, o: { again: boolean; later: boolean }): void {
+    if (this.mode !== 'play' || !this.world.you.alive) return;
+    const { pie } = this.hud, open = pie.open;
+    if (open) {
+      const first = o.again || Math.hypot(x - pie.x, y - pie.y) < CENTRE ? pie.first : null;
+      if (first) return this.act(first, o.later);
+      this.closeMenu();
+    }
+    const hit = this.at(x, y);
+    if (!hit) return;
+    const t = hit.thing;
+    if (t.kind !== 'place') return this.openMenu(hit, x, y);
+    if (open) return;
+    const now = this.mind.order;
+    if (o.again && now?.kind === 'go') now.hurry = true;
+    else this.mind.give({ kind: 'go', x: t.x, y: t.y, z: t.z }, o.later);
+    this.sound.tick();
+    this.hud.did('go');
+  }
+
+  /** The menu for anything, the open water included. */
+  private ask(x: number, y: number): void {
+    if (this.mode !== 'play' || !this.world.you.alive) return;
+    this.closeMenu();
+    const hit = this.at(x, y);
+    if (!hit) return;
+    const t = hit.thing;
+    if (t.kind === 'place') {
+      const plume = this.world.layout.plumes.find((q) => Math.hypot(wrap(t.x - q.x, this.world.tile), wrap(t.z - q.z, this.world.tile)) < q.width * 1.6);
+      if (plume) hit.thing = { kind: 'plume', plume, x: t.x, y: t.y, z: t.z };
+    }
+    this.openMenu(hit, x, y);
+  }
+
+  private openMenu(hit: Hit, x: number, y: number): void {
+    const label = this.name(hit.thing), list = choices(this.world, hit.thing);
+    if (!list.length) return;
+    this.subject = hit;
+    this.sound.tick();
+    this.hud.pie.show(x, y, hit.thing.kind === 'place' ? { ...label, name: 'Here' } : label, list, (c, later) => this.act(c, later));
+  }
+  private closeMenu(): void {
+    this.hud.pie.hide();
+    this.subject = null;
+  }
+  private name(t: Thing): Label {
+    return labelOf(this.world, t);
+  }
+
+  /** Carries out a choice from the menu or the bar. */
+  private act(c: Choice, later: boolean): void {
+    const about = this.subject;
+    const fromMenu = this.hud.pie.open;
+    this.closeMenu();
+    if (c.why) return;
+    this.sound.tick();
+    if (fromMenu) this.hud.did('thing');
+    switch (c.act) {
+      case 'divide': case 'together': return this.confirm();
+      case 'genome': return this.pause(true);
+      case 'about': return about ? this.explain(about.thing) : undefined;
+    }
+    if (!c.order) return;
+    // A button that is already on switches off.
+    if (!fromMenu && !later && this.mind.order?.kind === c.order.kind) return this.mind.drop(0);
+    this.mind.give(c.order, later);
+  }
+
+  private explain(t: Thing): void {
+    const L = this.world.lineage, label = this.name(t);
+    const id = t.kind === 'creature' ? t.c.sp.id : t.kind === 'rock' ? t.rock.kind : t.kind;
+    const size = t.kind === 'creature' ? t.c.size * (this.world.stage.micro ? 2 : 1) : t.kind === 'rock' ? (t.rock.kind === 'grain' ? t.rock.r * 2 : t.rock.size) : 0;
+    this.hud.explain(label.name, label.latin, size ? `This one: ${metres(size * L.unit)} ${t.kind === 'creature' && !this.world.stage.micro ? 'long' : 'across'}` : '', NOTES[id]?.text ?? '');
+  }
+
   // --- the frame -----------------------------------------------------------------------
 
   private loop = (now: number): void => {
@@ -519,25 +705,24 @@ export class Game {
   };
 
   frame(dt: number): void {
-    this.time += dt;
     this.fade += Math.sign(this.fadeTo - this.fade) * Math.min(Math.abs(this.fadeTo - this.fade), dt * 2.2);
-    const { view, mode } = this;
+    const { view, mode, hud, controls } = this;
     if (!view) return;
     const w = this.world;
     const live = mode === 'play' || mode === 'title';
+    const pace = mode === 'play' ? this.rate * (hud.pie.open ? MENU_PACE : 1) : 1;
+    const wdt = dt * pace;
+    this.time += wdt;
     if (live) {
-      this.acc = Math.min(this.acc + dt, 0.12);
-      const input = mode === 'title' ? idle() : this.controls.read(dt);
+      this.acc = Math.min(this.acc + wdt, 0.12 * Math.max(1, pace));
       while (this.acc >= STEP) {
-        w.step(mode === 'title' ? this.bot.act(w) : w.you.alive ? input : idle());
-        input.act = false;
+        w.step(mode === 'title' ? this.bot.act(w) : w.you.alive ? this.mind.act(w) : idle());
         this.acc -= STEP;
       }
       const list = w.events.splice(0);
       if (mode === 'play') {
         for (const e of list) if (this.mode === 'play') this.on(e);
-        if (this.run) this.run.seconds += dt;
-        this.refreshPrompt();
+        if (this.run) this.run.seconds += wdt;
       }
     }
     if (mode === 'title' && innerWidth > 0) this.cam.yaw += dt * 0.05;
@@ -559,17 +744,38 @@ export class Game {
       this.deathDelay -= dt;
       if (this.deathDelay <= 0) this.showDeath();
     }
-    this.pain = Math.max(0, this.pain - dt * 1.3);
-    const mood: Mood = { lag: live ? this.acc : 0, time: this.time, dt, divide: this.divide, pain: this.pain, painTint: this.painTint };
+    this.pain = Math.max(0, this.pain - wdt * 1.3);
+    if (mode === 'play') {
+      const [right, ahead] = controls.pan, step = this.cam.perPixel * innerHeight * 0.75 * dt;
+      if (right || ahead) this.slide(right * step, ahead * step);
+      if (this.own) Object.assign(this.own, { yaw: this.cam.yaw, pitch: this.cam.pitch, zoom: this.cam.zoom });
+    }
+    const mood: Mood = { lag: live ? this.acc : 0, time: this.time, dt: wdt, divide: this.divide, pain: this.pain, painTint: this.painTint };
     view.update(w, this.camera, mood);
     this.cam.update(w, view.pos, view.framing, dt, this.time);
     view.env.update(this.camera, view.pos, this.time, this.cam.focus);
-    if (mode === 'play') {
-      const y = w.you;
-      this.hud.update(w, this.camera, view.pos, (o, out) => out.set(view.pos.x + wrap(o.x - y.x, w.tile), o.y, view.pos.z + wrap(o.z - y.z, w.tile)));
-      this.hud.hit(this.pain > 0 ? this.painTint : NEVER, this.pain * 0.8 + (y.health < w.body.maxHealth * 0.3 && y.alive ? 0.18 + 0.1 * Math.sin(this.time * 5) : 0));
-    }
-    this.pipeline.render(frameOf(view, this.camera, this.time, this.cam.focus, this.fade));
+    if (mode === 'play') this.interface(dt);
+    this.pipeline.render(frameOf(view, this.camera, this.time, this.cam.focus, this.fade, this.cam.depthOfField));
+  }
+
+  /** Everything on screen that is not the world. */
+  private interface(dt: number): void {
+    const w = this.world, y = w.you, view = this.view!, { hud, controls } = this;
+    const unwrap = (o: { x: number; y: number; z: number }, out: THREE.Vector3) => out.set(view.pos.x + wrap(o.x - y.x, w.tile), o.y, view.pos.z + wrap(o.z - y.z, w.tile));
+    let hit: Hit | null = null;
+    if (hud.pie.open && this.subject) {
+      // The menu stays on what it is about.
+      hit = this.subject;
+      const t = hit.thing, p = t.kind === 'creature' ? (t.c.id === t.id ? t.c : null) : t.kind === 'grain' ? (w.particles.includes(t.grain) ? t.grain : null) : t.kind === 'self' ? y : hit.at;
+      if (!p || !y.alive) this.closeMenu();
+      else if (t.kind === 'creature' || t.kind === 'grain' || t.kind === 'self') {
+        const v = unwrap(p, hit.at).clone().project(this.camera);
+        if (Math.abs(v.x) < 0.95 && Math.abs(v.y) < 0.95 && v.z < 1) hud.pie.move((v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight);
+      }
+    } else if (controls.over && !controls.dragging && y.alive) hit = this.at(controls.x, controls.y);
+    if (!controls.dragging) this.canvas.style.cursor = hit && hit.thing.kind !== 'place' ? 'pointer' : '';
+    hud.update(w, this.mind, this.camera, view.pos, unwrap, { rate: this.rate, free: this.cam.free, hit, label: hit && !hud.pie.open ? this.name(hit.thing) : null, x: controls.x, y: controls.y, dt });
+    hud.hit(this.pain > 0 ? this.painTint : NEVER, this.pain * 0.8 + (y.health < w.body.maxHealth * 0.3 && y.alive ? 0.18 + 0.1 * Math.sin(performance.now() / 200) : 0));
   }
 
   /** For tests. */
@@ -577,8 +783,6 @@ export class Game {
     const run = newRun(5);
     run.lineage = lineage;
     run.genome = genome;
-    void Rng;
-    void LINEAGES;
     return this.begin(run);
   }
 }

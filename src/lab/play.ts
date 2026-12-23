@@ -63,11 +63,11 @@ export async function create({ pipeline, camera, params }: LabContext): Promise<
         cam.focus = Math.max(0.3, camera.position.distanceTo(at) - seen.size * 0.15);
         view.update(w, camera, mood);
         view.env.update(camera, at, t, cam.focus);
-        return frameOf(view, camera, t, cam.focus);
+        return frameOf(view, camera, t, cam.focus, 0, cam.depthOfField);
       }
       view.update(w, camera, mood);
       view.env.update(camera, view.pos, t, cam.focus);
-      return frameOf(view, camera, t, cam.focus);
+      return frameOf(view, camera, t, cam.focus, 0, cam.depthOfField);
     },
   };
 }

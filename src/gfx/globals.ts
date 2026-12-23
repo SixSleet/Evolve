@@ -7,4 +7,6 @@ export const globals = {
   uEye: { value: new THREE.Vector3() },
   /** World tile size: everything repeats with this period, so the world has no edges. */
   uTile: { value: 240 },
+  /** What must stay in sight: position, and the radius of the hole cut into scenery in front of it. 0 cuts nothing. */
+  uCut: { value: new THREE.Vector4() },
 };

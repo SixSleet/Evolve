@@ -204,7 +204,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   const growths: Growth[] = [];
   const grow = (make: () => CreatureModel, places: { x: number; y: number; z: number; size: number; spin: number }[], texture = 512, lean = 0.4) => {
     if (!places.length) return;
-    const flock = new Flock(pipeline, scene, softAt(make), places.length, uw, texture);
+    const flock = new Flock(pipeline, scene, softAt(make), places.length, { ...uw, cut: true }, texture);
     const poses = places.map((q) => {
       const pose = restPose();
       pose.amp = 0;
@@ -269,7 +269,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   const look = defaultLook();
   look.aperture = p.aperture;
   look.maxBlur = 0.012;
-  look.aberration = 0.0006;
+  look.aberration = 0.0003;
   look.power.setScalar(1.36);
   look.saturation = 1.3;
 

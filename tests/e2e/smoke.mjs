@@ -1,0 +1,234 @@
+/**
+ * Plays the built game with a real mouse and keyboard.
+ *   npm run pages && npm run test:e2e          the build at the top of the repository
+ *   BASE=http://localhost:5199/ npm run test:e2e   a running server
+ *   SHOTS=folder npm run test:e2e              also keeps pictures
+ */
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { extname, join, normalize, resolve } from 'node:path';
+
+let chromium;
+try {
+  ({ chromium } = createRequire(import.meta.url)('playwright'));
+} catch {
+  console.error('This test needs Playwright: npm install --no-save playwright && npx playwright install chromium');
+  process.exit(2);
+}
+
+// --- a server for the files as GitHub Pages would serve them -------------------------------------
+const root = resolve(import.meta.dirname, '../..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.json': 'application/json' };
+const server = createServer((req, res) => {
+  const path = join(root, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/\/$/, '/index.html'));
+  if (!path.startsWith(root) || !existsSync(path) || !statSync(path).isFile()) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' });
+  createReadStream(path).pipe(res);
+});
+let base = process.env.BASE;
+if (!base) {
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  base = `http://127.0.0.1:${server.address().port}/`;
+}
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const W = 1280, H = 760;
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+let failed = 0;
+const say = (ok, name, more = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${more ? ` (${more})` : ''}`);
+};
+
+async function open(name) {
+  const page = await browser.newPage({ viewport: { width: W, height: H } });
+  const errors = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('evolve.settings.v1', JSON.stringify({ quality: 'low', volume: 0 })));
+  await page.goto(base);
+  await page.waitForFunction(() => window.__game?.world && window.__game.view, null, { timeout: 60000 });
+  // A software renderer draws a handful of frames per second: draw fewer pixels.
+  await page.evaluate((keep) => {
+    const g = window.__game;
+    g.keepPace = () => {};
+    g.pace.scale = keep ? 0.35 : 0.2;
+    g.resize();
+  }, !!shots);
+  const p = {
+    page, errors, name,
+    get: (f, arg) => page.evaluate(f, arg),
+    until: (f, arg, ms = 20000) => page.waitForFunction(f, arg, { timeout: ms, polling: 60 }).then(() => true, () => false),
+    click: async (x, y, o = {}) => {
+      await page.mouse.move(x, y);
+      for (let i = 0; i < (o.times ?? 1); i++) {
+        await page.mouse.down({ button: o.button ?? 'left' });
+        await page.mouse.up({ button: o.button ?? 'left' });
+      }
+    },
+    drag: async (button, dx, dy) => {
+      await page.mouse.move(W / 2, H / 3);
+      await page.mouse.down({ button });
+      await page.mouse.move(W / 2 + dx / 2, H / 3 + dy / 2, { steps: 3 });
+      await page.mouse.move(W / 2 + dx, H / 3 + dy, { steps: 3 });
+      await page.mouse.up({ button });
+    },
+    /** Screen position of the nearest thing of a kind that is not hidden. */
+    find: (kind) => page.evaluate((kind) => {
+      const g = window.__game, w = g.world, V = g.view.pos.constructor, wrap = (d) => d - w.tile * Math.round(d / w.tile);
+      const list = (kind === 'grain' ? w.particles.filter((q, i) => w.particleKind(i)) : kind === 'creature' ? w.creatures : w.layout.rocks.map((r) => ({ ...r, y: r.y + r.r * 0.5 }))).map((o) => ({ o, d: w.dist(o, w.you) })).sort((a, b) => a.d - b.d);
+      for (const { o } of list) {
+        const v = new V(g.view.pos.x + wrap(o.x - w.you.x), o.y, g.view.pos.z + wrap(o.z - w.you.z)).project(g.camera);
+        const x = (v.x * 0.5 + 0.5) * innerWidth, y = (-v.y * 0.5 + 0.5) * innerHeight;
+        if (v.z > 1 || x < 330 || x > innerWidth - 330 || y < 120 || y > innerHeight - 170) continue;
+        const t = g.at(x, y)?.thing;
+        if (t?.kind === kind) return { x, y };
+      }
+      return null;
+    }, kind),
+    shot: async (id) => shots && page.screenshot({ path: join(shots, `${name}-${id}.jpg`), type: 'jpeg', quality: 85 }),
+    end: async () => {
+      const bad = errors.filter((e) => !/GPU stall/.test(e));
+      say(!bad.length, `${name}: no errors on the console`, bad.slice(0, 3).join(' | '));
+      await page.close();
+    },
+  };
+  return p;
+}
+
+/** The controls, in the first stage. */
+async function controls() {
+  const p = await open('controls');
+  const { get, until, page } = p;
+  await get(() => [...document.querySelectorAll('button')].find((b) => /Begin/.test(b.textContent)).click());
+  say(await until(() => window.__game.mode === 'play'), 'a new life begins');
+  await page.waitForTimeout(600);
+
+  const cam = () => get(() => { const { yaw, pitch, zoom, free } = window.__game.cam; return { yaw, pitch, zoom, free }; });
+  const a = await cam();
+  await page.mouse.move(200, 200);
+  await page.mouse.move(1000, 500, { steps: 6 });
+  await page.keyboard.press('w');
+  const b = await cam();
+  say(a.yaw === b.yaw && a.pitch === b.pitch, 'moving the mouse does not move the camera');
+  say(await get(() => window.__game.mind.queue.length === 0), 'W, A, S and D do nothing');
+
+  await p.drag('right', 240, 60);
+  const c = await cam();
+  say(Math.abs(c.yaw - b.yaw) > 0.3 && c.zoom === b.zoom, 'holding the right button turns the camera');
+  await page.mouse.wheel(0, 500);
+  await page.waitForTimeout(150);
+  say((await cam()).zoom > c.zoom, 'the wheel zooms');
+
+  // Time stands still, orders are still taken.
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(300);
+  const still = () => get(() => { const { x, y, z } = window.__game.world.you; return [x, y, z, window.__game.world.clock.day].join(); });
+  const s1 = await still();
+  await page.waitForTimeout(700);
+  say(s1 === (await still()), 'Space stops time');
+  await p.click(760, 250);
+  await page.waitForTimeout(200);
+  const order = await get(() => window.__game.mind.order);
+  say(order?.kind === 'go', 'a click in the water gives an order', JSON.stringify(order));
+  await page.keyboard.down('Shift');
+  await p.click(500, 420);
+  await page.keyboard.up('Shift');
+  say(await get(() => window.__game.mind.queue.length) === 2, 'Shift adds a second order');
+  await p.shot('orders');
+  const far = () => get((o) => window.__game.world.dist(o, window.__game.world.you), order);
+  const d0 = await far();
+  await page.keyboard.press(' ');
+  say(await until(([o, d]) => window.__game.world.dist(o, window.__game.world.you) < d * 0.6, [order, d0]), 'and the body goes there', `${d0.toFixed(1)} away at first`);
+
+  // The menu, in a frozen moment so that nothing swims off.
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(250);
+  const g = await p.find('grain');
+  say(!!g, 'there is food in view');
+  if (g) {
+    await p.click(g.x, g.y);
+    await page.waitForTimeout(300);
+    const menu = await get(() => ({ open: window.__game.hud.pie.open, text: document.querySelector('.pie').innerText.replace(/\n+/g, ', ') }));
+    say(menu.open, 'a click on something opens its menu', menu.text);
+    await p.shot('menu');
+    const first = await get(() => { const q = document.querySelector('.pie [data-id]:not(.no)').getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 }; });
+    await p.click(first.x, first.y);
+    await page.waitForTimeout(150);
+    say(await get(() => window.__game.mind.order?.kind === 'take' && !window.__game.hud.pie.open), 'choosing from it gives the order');
+    const pool = await get(() => window.__game.world.you.pool + window.__game.world.you.biomass);
+    await page.keyboard.press(' ');
+    say(await until((q) => window.__game.world.you.pool + window.__game.world.you.biomass > q + 0.02, pool), 'and the food gets eaten');
+  }
+
+  // The bar, the free camera and the strip on the right.
+  await p.get(() => document.querySelector('.bar [data-id="rest"]').click());
+  say(await get(() => window.__game.mind.order?.kind === 'rest'), 'the bar gives orders');
+  await page.keyboard.press('v');
+  await page.waitForTimeout(200);
+  say((await cam()).free, 'V frees the camera');
+  await page.keyboard.press('v');
+  await p.click(W - 6, 200);
+  await page.waitForTimeout(150);
+  say(await get(() => window.__game.mind.order?.kind === 'level'), 'the strip on the right sets the depth');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  say(await get(() => window.__game.mode === 'screen' && !!document.querySelector('.overlay').innerText), 'Escape cancels the order, then opens the menu');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  say(await get(() => window.__game.mode === 'play'), 'and closes it again');
+
+  // One generation.
+  await get(() => { const y = window.__game.world.you; y.biomass = 1; y.health = window.__game.world.body.maxHealth; });
+  await page.keyboard.press('e');
+  say(await until(() => window.__game.mode === 'evolve'), 'a grown cell can divide');
+  await get(() => document.querySelector('.node.offer').click());
+  await page.waitForTimeout(300);
+  await p.shot('tree');
+  // A real click, which fails when something covers the button.
+  await page.locator('button.go:visible').first().click({ timeout: 8000, force: false }).catch((e) => say(false, 'the button can be clicked', e.message.split('\n')[0]));
+  say(await until(() => window.__game.mode === 'play' && window.__game.run.generation === 1, null, 40000), 'the daughter lives on with a new gene', await get(() => window.__game.run.genome.join()));
+  await p.end();
+}
+
+/** Every stage opens, moves and takes orders. */
+async function stages(list) {
+  const p = await open(list.join('+'));
+  const { get, until, page } = p;
+  for (const l of list) {
+    await get((l) => void window.__game.skipTo(l, []), l);
+    const on = await until((l) => window.__game.mode === 'play' && window.__game.world.lineage.id === l, l, 60000);
+    say(on, `${l} can be played`);
+    if (!on) continue;
+    await page.waitForTimeout(500);
+    await p.click(W * 0.62, H * 0.42);
+    const o = await get(() => window.__game.mind.order);
+    if (o?.kind !== 'go') {
+      // Something was in the way: its menu is open instead.
+      say(await get(() => window.__game.hud.pie.open), `${l} opens a menu`);
+      await page.keyboard.press('Escape');
+    } else {
+      const d = await get((o) => window.__game.world.dist(o, window.__game.world.you), o);
+      say(await until(([o, d]) => window.__game.world.dist(o, window.__game.world.you) < Math.max(d * 0.75, d - 6) || window.__game.mind.order?.kind !== 'go', [o, d]), `${l} goes where it is sent`);
+    }
+    const seen = (await p.find('creature')) ?? (await p.find('rock'));
+    if (seen) {
+      await p.click(seen.x, seen.y, { button: 'right' });
+      await page.waitForTimeout(200);
+      say(await get(() => window.__game.hud.pie.open), `${l} can ask about a neighbour`, await get(() => document.querySelector('.pie').innerText.replace(/\n+/g, ', ')));
+    }
+    await p.shot(l);
+  }
+  await p.end();
+}
+
+const only = process.argv[2];
+const jobs = [['controls', controls], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])]].filter(([n]) => !only || n === only);
+await Promise.all(jobs.map(([n, f]) => f().catch((e) => say(false, n, e.message.split('\n')[0]))));
+await browser.close();
+server.close();
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

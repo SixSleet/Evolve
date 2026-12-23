@@ -7,16 +7,22 @@ import { ago, eraAt } from './time';
 export interface Settings {
   quality: 'auto' | 'low' | 'medium' | 'high' | 'ultra';
   volume: number;
+  /** How fast the camera turns with the mouse. */
   sensitivity: number;
   gentle: boolean;
+  /** Without orders, the body looks after itself. */
+  instinct: boolean;
+  /** The camera stays where it is put instead of following. */
+  free: boolean;
 }
-export const DEFAULTS: Settings = { quality: 'auto', volume: 0.7, sensitivity: 1, gentle: false };
+export const DEFAULTS: Settings = { quality: 'auto', volume: 0.7, sensitivity: 1, gentle: false, instinct: true, free: false };
 
 const button = (text: string, onclick: () => void, cls = '') => h('button', { type: 'button', class: cls, onclick }, text);
 
 const CONTROLS: [string, string][] = [
-  ['Mouse', 'look around, wheel to zoom'], ['W A S D', 'move, W goes where you look'], ['Space and C', 'up and down'], ['Shift or right mouse button', 'sprint'],
-  ['Click or F', 'bite'], ['E', 'reproduce'], ['G', 'look at your genome'], ['P or Esc', 'pause'],
+  ['Click in the water', 'go there, double-click to hurry'], ['Click on something', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
+  ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V, middle button, arrows', 'free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
+  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
 ];
 const controlList = () => h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 
@@ -34,7 +40,7 @@ function settingsForm(s: Settings, changed: () => void): HTMLElement {
   return h('form', { class: 'settings', onsubmit: (e: Event) => e.preventDefault() },
     h('label', {}, h('span', {}, 'Graphics'), pick),
     h('label', {}, h('span', {}, 'Sound'), range(s.volume, 1, (v) => (s.volume = v))),
-    h('label', {}, h('span', {}, 'Mouse speed'), range(s.sensitivity, 2.5, (v) => (s.sensitivity = Math.max(0.1, v)))),
+    h('label', {}, h('span', {}, 'Camera speed'), range(s.sensitivity, 2.5, (v) => (s.sensitivity = Math.max(0.1, v)))),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.gentle, onchange: (e: Event) => { s.gentle = (e.target as HTMLInputElement).checked; changed(); } }), h('span', {}, 'Gentler world: half the damage')));
 }
 

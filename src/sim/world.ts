@@ -110,6 +110,13 @@ export interface Player {
   alive: boolean;
 }
 
+/** A bit of food or a mineral adrift. */
+export interface Grain {
+  x: number; y: number; z: number;
+  r: number;
+  seed: number;
+}
+
 export interface Scent {
   kind: 'fuel' | 'food' | 'danger' | 'deed' | 'light';
   x: number; y: number; z: number;
@@ -159,7 +166,7 @@ export class World {
   readonly here: Conditions = blank();
   readonly you: Player;
   readonly creatures: Creature[] = [];
-  readonly particles: { x: number; y: number; z: number; r: number; seed: number }[] = [];
+  readonly particles: Grain[] = [];
   readonly events: GameEvent[] = [];
   scents: Scent[] = [];
   /** Mat left to graze, 0..1 per cell. */
@@ -383,7 +390,7 @@ export class World {
       }
   }
 
-  private scatter(p: Particle, away: number): { x: number; y: number; z: number; r: number; seed: number } {
+  private scatter(p: Particle, away: number): Grain {
     const { rng, layout } = this;
     const ox = this.you?.x ?? 0, oz = this.you?.z ?? 0;
     let x = 0, z = 0;
@@ -402,7 +409,7 @@ export class World {
     return { x, y: Math.min(y, this.stage.ceiling - 1), z, r: rng.range(...p.radius), seed: rng.next() };
   }
 
-  private particleKind(i: number): Particle {
+  particleKind(i: number): Particle {
     for (const p of this.lineage.particles) {
       if (i < p.count) return p;
       i -= p.count;
@@ -471,7 +478,8 @@ export class World {
     } else p.bend *= 1 - Math.min(1, dt * 5);
 
     const sprint = input.burst && want > 0.1 && p.stamina > 0.02 && p.energy > 0;
-    p.stamina = cl(p.stamina + (sprint ? -dt / 4.2 : dt / 9));
+    // Muscles and membranes recover faster at rest.
+    p.stamina = cl(p.stamina + (sprint ? -dt / 4.2 : (dt / 9) * (1.6 - 0.6 * cl(p.effort * 1.5))));
     let top = t.speed * (sprint ? t.burst : 1);
     if (p.energy <= 0) top *= 0.5;
     if (p.handling > 0 && micro) top *= 0.75;
@@ -606,8 +614,12 @@ export class World {
   radius(c: Creature): number {
     return this.stage.micro ? c.size : c.size * 0.17;
   }
-  private edible(c: Creature): boolean {
+  edible(c: Creature): boolean {
     return c.sp.energy > 0 && c.state !== 'held' && c.state !== 'dead';
+  }
+  /** Small enough to go down whole. */
+  fits(c: Creature): boolean {
+    return c.size <= this.traits.size * this.traits.gape * (this.stage.micro ? 1.25 : 1.05);
   }
 
   private catch_(input: Input, dt: number): void {
@@ -646,8 +658,7 @@ export class World {
       return;
     }
     const lunge = strike ? t.size * 0.22 : 0;
-    const fits = best.size <= t.size * t.gape * (micro ? 1.25 : 1.05);
-    if (gap < lunge && fits && p.handling <= 0) {
+    if (gap < lunge && this.fits(best) && p.handling <= 0) {
       this.swallow(best);
       return;
     }
@@ -796,7 +807,8 @@ export class World {
     return this.together;
   }
 
-  private partnerDeed(): string | null {
+  /** The species this genome can take in as a partner, while that is still to be done. */
+  partnerDeed(): string | null {
     for (const d of this.deeds) if (d.t.deed.kind === 'engulf' && d.progress < 1) return d.t.deed.species;
     return null;
   }

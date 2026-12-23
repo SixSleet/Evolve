@@ -43,7 +43,7 @@ export class Stones {
   static async create(scene: THREE.Object3D, name: string, light: LitHooks, capacity: number, o: StoneOptions = {}): Promise<Stones> {
     const [parts, tex] = await Promise.all([scanMesh(name), scan(name)]);
     const s = new Stones(o.nearLod ?? 1);
-    const hooks = wrapped(mergeHooks(light, scannedHooks(tex.color, tex.detail, { ...(o.tint ? { tint: o.tint } : {}), desaturate: o.desaturate ?? 0, relief: o.relief ?? 1, cutout: o.cutout ?? false }), o.extra ?? {}));
+    const hooks = wrapped(mergeHooks(light, scannedHooks(tex.color, tex.detail, { ...(o.tint ? { tint: o.tint } : {}), desaturate: o.desaturate ?? 0, relief: o.relief ?? 1, cutout: o.cutout ?? false }), o.extra ?? {}, { cut: true }));
     const mat = lit(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: o.cutout ? THREE.DoubleSide : THREE.FrontSide }), hooks);
     const depth = litDepth(hooks);
     s.mats.push(mat, depth);

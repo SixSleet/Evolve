@@ -1,7 +1,12 @@
 import * as THREE from 'three';
+import type { Behaviour } from '../sim/behaviour';
+import { actions, conditions, doingText, orderText, type Choice, type Label } from '../sim/choices';
 import type { LineageId } from '../sim/trees';
 import type { World } from '../sim/world';
-import { fill, h } from './dom';
+import type { Hit } from '../view/pick';
+import { fill, h, svg } from './dom';
+import { icon } from './icons';
+import { Pie } from './pie';
 import { metres } from './text';
 import { ago, Column, tintEra } from './time';
 
@@ -13,47 +18,166 @@ function gauge(name: string): Gauge {
   return { bar, limit, label, value, row: h('div', { class: 'gauge' }, label, value, h('div', { class: 'track' }, bar, limit)) };
 }
 
+/** What the player can do through the interface. */
+export interface HudHands {
+  rate(r: number): void;
+  drop(i: number): void;
+  instinct(): void;
+  camera(): void;
+  menu(): void;
+  choose(c: Choice, later: boolean): void;
+  depth(y: number): void;
+}
+
 const HAZARD: Partial<Record<LineageId, 'heat' | 'oxygen' | 'uv'>> = { luca: 'heat', archaeon: 'oxygen', cyano: 'uv', alga: 'uv' };
-const v = new THREE.Vector3();
+const KEY: Record<string, string> = { feed: 'F', hide: 'H', rest: 'R', avoid: 'X', breathe: 'B', divide: 'E', genome: 'G' };
+const v = new THREE.Vector3(), q = new THREE.Vector3();
+type Unwrap = (o: { x: number; y: number; z: number }, out: THREE.Vector3) => THREE.Vector3;
+
+/** Things to try once, for whoever plays for the first time. */
+const STEPS: [id: string, text: string][] = [
+  ['go', 'Click into the water to send your cell there'],
+  ['depth', 'Click the strip on the right edge to rise or dive'],
+  ['thing', 'Click on something and choose what to do with it'],
+  ['turn', 'Hold the right mouse button to look around'],
+  ['zoom', 'Turn the wheel to move closer or further away'],
+  ['pause', 'Press Space to stop time while you think'],
+];
+
+/** The water from the bottom to the top, on the right edge: where it is hot, light or poisonous, and where you are. */
+class Depth {
+  readonly el = h('div', { class: 'depth', title: '' });
+  private readonly band = h('div', { class: 'band' });
+  private readonly mark = h('i');
+  private readonly goal = h('u');
+  private readonly say = h('span', { hidden: true });
+  private timer = 0;
+  private low = 0;
+  private top = 1;
+  private w: World | null = null;
+
+  constructor(go: (y: number) => void) {
+    this.el.append(this.band, this.goal, this.mark, this.say);
+    const height = (e: MouseEvent) => {
+      const r = this.el.getBoundingClientRect();
+      return this.top - ((e.clientY - r.top) / r.height) * (this.top - this.low);
+    };
+    this.el.addEventListener('click', (e) => go(height(e)));
+    this.el.addEventListener('mousemove', (e) => {
+      const w = this.w;
+      if (!w) return;
+      const y = height(e), c = conditions(w, w.at(w.you.x, y, w.you.z), w.you.x, w.you.z);
+      this.say.hidden = false;
+      this.say.style.top = `${e.clientY - this.el.getBoundingClientRect().top}px`;
+      this.say.classList.toggle('danger', !!c?.bad);
+      fill(this.say, h('b', {}, `Go to ${metres(Math.max(0, y - this.low) * w.lineage.unit)} above the bottom`), c?.text ?? '');
+    });
+    this.el.addEventListener('mouseleave', () => (this.say.hidden = true));
+  }
+
+  update(w: World, goal: number | null, dt: number): void {
+    this.w = w;
+    const p = w.you, on = w.traits.swim >= 0.3 && !p.onLand;
+    this.el.hidden = !on;
+    if (!on) return;
+    const floor = w.layout.field.height(p.x, p.z), top = w.stage.id === 'delta' ? 0 : w.stage.ceiling;
+    this.low += (floor - this.low) * Math.min(1, dt * 3 || 1);
+    this.top = top;
+    const at = (y: number) => `${(Math.min(1, Math.max(0, (y - this.low) / (top - this.low))) * 100).toFixed(1)}%`;
+    this.mark.style.bottom = at(p.y);
+    this.goal.hidden = goal === null;
+    if (goal !== null) this.goal.style.bottom = at(goal);
+    this.timer -= dt;
+    if (this.timer > 0) return;
+    this.timer = 0.4;
+    const n = 22, stops: string[] = [];
+    for (let i = 0; i <= n; i++) stops.push(this.colour(w, this.low + 0.5 + (i / n) * (top - this.low - 1)));
+    this.band.style.background = `linear-gradient(to top, ${stops.join(',')})`;
+  }
+  private colour(w: World, y: number): string {
+    const p = w.you, c = w.at(p.x, y, p.z), t = w.traits;
+    const mix = (a: number[], b: number[], k: number) => a.map((x, i) => x + (b[i]! - x) * Math.min(1, Math.max(0, k)));
+    let rgb = [22, 58, 66];
+    if (w.stage.id === 'vent') {
+      rgb = mix(rgb, [255, 205, 120], c.fuel ** 0.7);
+      if (c.temperature > t.heat) rgb = mix([226, 92, 48], [255, 60, 30], (c.temperature - t.heat) / 30);
+    } else if (w.lineage.oxygen === 'poison') {
+      rgb = mix(rgb, [196, 226, 240], c.oxygen);
+      if (c.oxygen > t.oxygen) rgb = mix(rgb, [255, 96, 64], 0.65);
+    } else {
+      rgb = mix([10, 32, 38], w.stage.micro ? [255, 243, 196] : [126, 196, 206], c.light ** 1.3);
+      if (w.stage.micro && Math.max(0, c.uv * 15 - 1.4) * (1 - t.shade) > 0.4) rgb = mix(rgb, [190, 96, 255], 0.55);
+      if (w.lineage.oxygen === 'need' && c.oxygen < 0.55) rgb = mix(rgb, [92, 84, 48], (0.55 - c.oxygen) * 3);
+    }
+    return `rgb(${rgb.map((x) => Math.round(x)).join(' ')})`;
+  }
+}
 
 export class Hud {
   readonly el: HTMLElement;
   readonly column = new Column();
+  readonly pie = new Pie();
   private readonly who = h('h2');
   private readonly when = h('p');
   private readonly goal = h('p', { class: 'goal' });
   private readonly road = h('div', { class: 'road' });
   private readonly health = gauge('Health');
   private readonly energy = gauge('Energy');
-  private readonly growth = gauge('Growth');
   private readonly hazard = gauge('');
   private readonly food = gauge('');
-  private readonly breath = gauge('Oxygen in the body');
+  private readonly breath = gauge('Oxygen');
   private readonly moist = gauge('Moisture');
+  private readonly stamina = gauge('Stamina');
   private readonly virus = gauge('Virus copies');
+  private readonly growBar = h('i');
+  private readonly grown = h('span');
   private readonly notes = h('div', { class: 'notes', role: 'status', 'aria-live': 'polite' });
-  private readonly prompt = h('p', { class: 'prompt' });
   private readonly scale = h('div', { class: 'scale' }, h('span'));
-  private readonly ring = h('div', { class: 'ring', 'aria-hidden': 'true' });
-  private readonly marks: HTMLElement[] = [];
   private readonly flash = h('div', { class: 'flash' });
+  private readonly doing = h('p', { class: 'doing' });
+  private readonly queue = h('ol', { class: 'queue' });
+  private readonly bar = h('div', { class: 'bar' });
+  private readonly rates: HTMLButtonElement[];
+  private readonly instinct: HTMLButtonElement;
+  private readonly cam: HTMLButtonElement;
+  private readonly depth: Depth;
+  private readonly tip = h('div', { class: 'tip', hidden: true });
+  private readonly about = h('aside', { class: 'about', hidden: true });
+  private readonly steps = h('ol', { class: 'steps', hidden: true });
+  private readonly over = svg('svg', { class: 'over', 'aria-hidden': 'true' });
+  private readonly route = svg('path', { class: 'route' });
+  private readonly target = svg('path', { class: 'target' });
+  private readonly hover = svg('path', { class: 'hover' });
+  private readonly you = svg('path', { class: 'you', d: 'M0 0-6.5-9.5 0-14 6.5-9.5z' });
+  private readonly scents: SVGPathElement[] = [];
   private shown = new Map<HTMLElement, boolean>();
+  private barKey = '';
+  private queueKey = '';
+  private tipKey = '';
+  /** Called when all first steps are done or dismissed. */
+  onTaught: () => void = () => {};
 
-  constructor() {
-    this.prompt.hidden = true;
-    for (let i = 0; i < 9; i++) {
-      const m = h('i');
-      this.marks.push(m);
-      this.ring.append(m);
-    }
-    this.growth.row.classList.add('growth');
+  constructor(private readonly hands: HudHands) {
+    this.depth = new Depth((y) => hands.depth(y));
+    const rate = (r: number, id: 'pause' | 'play' | 'fast' | 'faster', name: string) =>
+      h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': 'false', onclick: () => hands.rate(r) }, icon(id));
+    this.rates = [rate(0, 'pause', 'Stop time (Space)'), rate(1, 'play', 'Normal speed (1)'), rate(2, 'fast', 'Twice as fast (2)'), rate(3, 'faster', 'Three times as fast (3)')];
+    this.instinct = h('button', { type: 'button', class: 'switch', title: 'When you give no orders, the body feeds itself and runs from hunters (I)', onclick: () => hands.instinct() }, icon('instinct'), h('span', {}, 'Instinct'));
+    this.cam = h('button', { type: 'button', class: 'switch', title: 'Follow your body, or move the camera freely (V)', onclick: () => hands.camera() });
+    for (let i = 0; i < 9; i++) this.scents.push(svg('path', { d: 'M0 0' }));
+    this.over.append(...this.scents, this.route, this.target, this.hover, this.you);
     this.el = h('div', { class: 'hud' },
-      this.flash, this.ring,
-      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when), h('div', { class: 'aim' }, this.goal, this.road)),
-      this.notes, this.prompt,
-      h('div', { class: 'vitals' }, this.health.row, this.energy.row, this.growth.row),
-      h('div', { class: 'around' }, this.virus.row, this.breath.row, this.moist.row, this.hazard.row, this.food.row),
-      this.scale);
+      this.flash, this.over, this.depth.el,
+      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), h('div', { class: 'aim' }, this.goal, this.road)),
+      this.notes, this.scale, this.tip, this.pie.el,
+      h('div', { class: 'tray' },
+        h('div', { class: 'growth' }, this.growBar, this.grown),
+        h('div', { class: 'now' },
+          h('div', { class: 'clock' }, h('div', { class: 'rates', role: 'group', 'aria-label': 'Speed of time' }, this.rates), this.instinct, this.cam,
+            h('button', { type: 'button', class: 'switch', title: 'Menu (P)', 'aria-label': 'Menu', onclick: () => hands.menu() }, icon('menu'))),
+          h('div', { class: 'orders' }, this.doing, this.queue)),
+        this.bar,
+        h('div', { class: 'needs' }, this.health.row, this.energy.row, this.stamina.row, this.breath.row, this.moist.row, this.hazard.row, this.food.row, this.virus.row)));
   }
 
   begin(w: World, name: string, year: number, generation: number): void {
@@ -64,9 +188,47 @@ export class Hud {
     const deed = w.deeds[0]?.t;
     fill(this.goal, deed ? deed.how : w.lineage.goal);
     this.road.hidden = !deed;
-    if (deed) fill(this.road, h('span', {}, deed.name), h('div', { class: 'track' }, h('i')));
+    if (deed) {
+      fill(this.road, h('span', {}, deed.name), h('div', { class: 'track' }, h('i')),
+        deed.deed.kind === 'cells' ? null : h('button', { type: 'button', class: 'quiet', onclick: () => this.hands.choose({ id: 'deed', label: 'Do it', icon: 'deed', order: { kind: 'deed', id: deed.id } }, false) }, 'Do it by instinct'));
+    }
     this.notes.replaceChildren();
+    this.barKey = this.queueKey = '';
+    this.pie.hide();
   }
+
+  // --- first steps and field notes --------------------------------------------------------
+
+  teach(): void {
+    fill(this.steps, STEPS.map(([id, text]) => h('li', { 'data-id': id }, text)), h('button', { type: 'button', class: 'plainlink', onclick: () => this.taught() }, 'Hide this list'));
+    this.steps.hidden = false;
+  }
+  private taught(): void {
+    this.steps.hidden = true;
+    this.onTaught();
+  }
+  /** Crosses off one of the first steps. */
+  did(id: string): void {
+    if (this.steps.hidden) return;
+    const li = this.steps.querySelector(`[data-id="${id}"]`);
+    if (!li || li.classList.contains('done')) return;
+    li.classList.add('done');
+    if (!this.steps.querySelector('li:not(.done)')) setTimeout(() => this.taught(), 1600);
+  }
+
+  explain(name: string, latin: boolean, size: string, text: string): void {
+    fill(this.about, h('h3', { class: latin ? 'latin' : '' }, name), size ? h('p', { class: 'dim' }, size) : null, h('p', {}, text),
+      h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: () => this.forget() }, icon('close')));
+    this.about.hidden = false;
+  }
+  /** Closes the field note. Returns false when none was open. */
+  forget(): boolean {
+    if (this.about.hidden) return false;
+    this.about.hidden = true;
+    return true;
+  }
+
+  // --- gauges -------------------------------------------------------------------------------
 
   private show(g: Gauge, on: boolean): void {
     if (this.shown.get(g.row) === on) return;
@@ -80,13 +242,14 @@ export class Hud {
     if (limit !== undefined) g.limit.style.left = `${Math.min(100, limit * 100).toFixed(1)}%`;
     g.row.classList.toggle('bad', bad);
   }
-
-  update(w: World, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: (o: { x: number; y: number; z: number }, out: THREE.Vector3) => THREE.Vector3): void {
+  private gauges(w: World): void {
     const y = w.you, t = w.traits, c = w.here, L = w.lineage;
     this.set(this.health, y.health / w.body.maxHealth, `${Math.ceil(y.health)}`, undefined, y.health < w.body.maxHealth * 0.35);
     this.set(this.energy, y.energy / w.body.storage, `${Math.ceil(y.energy)}`, undefined, y.energy < w.body.storage * 0.18);
-    const waiting = y.biomass < 1 && y.pool < 1 ? 'needs food' : `${Math.floor(y.biomass * 100)}%`;
-    this.set(this.growth, y.biomass, waiting);
+    this.growBar.style.transform = `scaleX(${y.biomass.toFixed(3)})`;
+    const grown = y.biomass >= 1 ? (w.stage.micro ? 'Fully grown, ready to divide' : 'Fully grown, ready to reproduce') : `Grown ${Math.floor(y.biomass * 100)}%${y.pool < 1 ? ', needs food to go on' : ''}`;
+    if (this.grown.textContent !== grown) this.grown.textContent = grown;
+    this.growBar.parentElement!.classList.toggle('full', y.biomass >= 1);
 
     const danger = HAZARD[L.id];
     this.show(this.hazard, !!danger);
@@ -94,7 +257,7 @@ export class Hud {
       this.hazard.label.textContent = 'Temperature';
       this.set(this.hazard, (c.temperature - 20) / 110, `${Math.round(c.temperature)} °C`, (t.heat - 20) / 110, c.temperature > t.heat);
     } else if (danger === 'oxygen') {
-      this.hazard.label.textContent = 'Oxygen in the water';
+      this.hazard.label.textContent = 'Oxygen here';
       this.set(this.hazard, c.oxygen / 1.4, `${Math.round(c.oxygen * 100)}%`, t.oxygen / 1.4, c.oxygen > t.oxygen);
     } else if (danger === 'uv') {
       this.hazard.label.textContent = 'Ultraviolet';
@@ -108,59 +271,183 @@ export class Hud {
       this.food.label.textContent = w.clock.sun < 0 ? 'Light (night)' : 'Light';
       this.set(this.food, c.light, `${Math.round(c.light * 100)}%`);
     }
+    this.show(this.stamina, !w.stage.micro);
+    this.set(this.stamina, y.stamina, `${Math.round(y.stamina * 100)}%`, undefined, y.stamina < 0.15);
     this.show(this.breath, L.oxygen === 'need');
     if (L.oxygen === 'need') this.set(this.breath, y.oxygen, `${Math.round(y.oxygen * 100)}%`, undefined, y.oxygen < 0.25);
     this.show(this.moist, w.stage.id === 'delta');
     this.set(this.moist, y.moisture, `${Math.round(y.moisture * 100)}%`, undefined, y.moisture < 0.25);
     this.show(this.virus, y.virus > 0);
     if (y.virus > 0) this.set(this.virus, y.virus / 4, `${Math.ceil(2 ** Math.min(8, y.virus * 2))}`, undefined, true);
-
     const d = w.deeds[0];
     if (d) (this.road.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, d.progress)})`;
+  }
 
-    // Smell, felt as a direction: marks on a ring around the body.
-    const dist = Math.max(0.01, camera.position.distanceTo(at));
-    const px = innerHeight / (2 * Math.tan((camera.fov * Math.PI) / 360) * dist);
-    const centre = v.copy(at).project(camera);
-    const cx = (centre.x * 0.5 + 0.5) * innerWidth, cy = (-centre.y * 0.5 + 0.5) * innerHeight;
-    const r = Math.min(innerWidth, innerHeight) * 0.27;
-    this.ring.style.transform = `translate(${cx.toFixed(1)}px, ${cy.toFixed(1)}px)`;
-    this.marks.forEach((m, i) => {
+  // --- what it does, and what it can do ----------------------------------------------------------
+
+  private orders(w: World, b: Behaviour, rate: number, free: boolean): void {
+    // While time stands still, what counts is what happens next.
+    const text = rate > 0 ? doingText(w, b.doing) : b.order ? `Next: ${orderText(w, b.order).text.replace(/^./, (c) => c.toLowerCase())}` : 'Time stands still';
+    if (this.doing.textContent !== text) this.doing.textContent = text;
+    this.doing.classList.toggle('alarm', b.doing.what === 'flee' || b.doing.what === 'leave');
+    const key = b.queue.map((o) => orderText(w, o).text).join('|');
+    if (key !== this.queueKey) {
+      this.queueKey = key;
+      fill(this.queue, b.queue.map((o, i) => {
+        const t = orderText(w, o);
+        // The first one is already spelled out beside it.
+        return h('li', {}, h('button', { type: 'button', title: 'Cancel', 'aria-label': `Cancel: ${t.text}`, onclick: () => this.hands.drop(i) }, i ? [icon(t.icon), h('span', {}, t.text)] : null, icon('close')));
+      }));
+    }
+    this.rates.forEach((el, i) => el.setAttribute('aria-pressed', String(i === rate)));
+    this.instinct.setAttribute('aria-pressed', String(b.instinct));
+    const cam = free ? 'Free camera' : 'Following';
+    if (this.cam.textContent !== cam) fill(this.cam, icon(free ? 'free-cam' : 'follow-cam'), h('span', {}, cam));
+    this.cam.setAttribute('aria-pressed', String(free));
+
+    const list = actions(w, b), doing = b.order?.kind;
+    const barKey = list.map((a) => `${a.id}${a.label}${a.why ? '-' : ''}${a.order?.kind === doing ? '*' : ''}`).join();
+    if (barKey === this.barKey) {
+      const why = list.find((a) => a.id === 'divide')?.why;
+      if (why) (this.bar.querySelector('[data-id="divide"]') as HTMLElement).title = why;
+      return;
+    }
+    this.barKey = barKey;
+    fill(this.bar, list.map((a) => h('button', {
+      type: 'button', 'data-id': a.id, class: `${a.id === 'divide' ? 'main' : ''}${a.id === 'avoid' && !a.why ? ' alarm' : ''}`, 'aria-disabled': a.why ? 'true' : undefined, title: a.why ?? '', 'aria-pressed': a.order && a.order.kind === doing ? 'true' : undefined,
+      onclick: (e: MouseEvent) => {
+        // The menu may be a moment old: ask again what this stands for now.
+        const c = actions(w, b).find((x) => x.id === a.id);
+        if (c && !c.why) this.hands.choose(c, e.shiftKey);
+        else if (c?.why) this.note(`${c.why}.`, 'plain', 3);
+      },
+    }, icon(a.icon), h('span', {}, a.label), h('kbd', {}, KEY[a.id] ?? ''))));
+  }
+
+  // --- marks in the world ---------------------------------------------------------------------------
+
+  /** Screen position of a point in view space. z < 0 lies behind the lens. */
+  private project(p: THREE.Vector3, camera: THREE.PerspectiveCamera): THREE.Vector3 {
+    q.copy(p).applyMatrix4(camera.matrixWorldInverse);
+    const depth = -q.z;
+    q.applyMatrix4(camera.projectionMatrix);
+    return q.set((q.x * 0.5 + 0.5) * innerWidth, (-q.y * 0.5 + 0.5) * innerHeight, depth);
+  }
+  /** A ring lying flat in the water, with a line down to the ground below it. */
+  private flat(at: THREE.Vector3, r: number, ground: number, camera: THREE.PerspectiveCamera): string {
+    let d = '';
+    for (let i = 0; i <= 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      const s = this.project(v.set(at.x + Math.cos(a) * r, at.y, at.z + Math.sin(a) * r), camera);
+      if (s.z < 0.1) return '';
+      d += `${i ? 'L' : 'M'}${s.x.toFixed(1)} ${s.y.toFixed(1)}`;
+    }
+    if (at.y - ground > r * 0.8) {
+      const a = this.project(at, camera).clone(), b = this.project(v.set(at.x, ground, at.z), camera);
+      if (b.z > 0.1) d += `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}m-5 0h10`;
+    }
+    return d;
+  }
+  private circle(at: THREE.Vector3, r: number, camera: THREE.PerspectiveCamera, least = 9): string {
+    const s = this.project(at, camera);
+    if (s.z < 0.1) return '';
+    const px = Math.max(least, (r * innerHeight) / (2 * Math.tan((camera.fov * Math.PI) / 360) * s.z));
+    return `M${(s.x - px).toFixed(1)} ${s.y.toFixed(1)}a${px.toFixed(1)} ${px.toFixed(1)} 0 1 0 ${(px * 2).toFixed(1)} 0a${px.toFixed(1)} ${px.toFixed(1)} 0 1 0 ${(-px * 2).toFixed(1)} 0`;
+  }
+
+  private marks(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, hit: Hit | null, label: Label | null): void {
+    // Smell and sight: a small ring on what is in view, an arrow at the edge for what is not.
+    const right = innerWidth - 40, bottom = innerHeight - 128, { micro } = w.stage;
+    this.scents.forEach((el, i) => {
       const s = w.scents[i];
-      if (!s) {
-        m.style.opacity = '0';
-        return;
+      if (!s) return el.setAttribute('d', '');
+      const p = this.project(unwrap(s, v), camera);
+      el.setAttribute('class', s.kind);
+      el.style.opacity = Math.min(1, 0.3 + s.strength * 0.7).toFixed(2);
+      if (p.z > 0.1 && p.x > 24 && p.x < right && p.y > 12 && p.y < bottom) {
+        el.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+        return el.setAttribute('d', s.kind === 'fuel' || s.kind === 'light' ? 'M-7 0h4M3 0h4M0-7v4M0 3v4' : 'M-6.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0');
       }
-      unwrap(s, v).sub(at).transformDirection(camera.matrixWorldInverse);
-      const a = Math.atan2(-v.y, v.x);
-      const side = Math.hypot(v.x, v.y);
-      m.className = s.kind;
-      // Straight ahead needs no arrow.
-      m.style.opacity = (Math.min(1, 0.25 + s.strength) * (v.z < 0 ? Math.min(1, Math.max(0, side * 2.2 - 0.35)) : 1)).toFixed(2);
-      m.style.transform = `rotate(${a.toFixed(3)}rad) translateX(${r.toFixed(0)}px)`;
+      const cx = innerWidth / 2, cy = innerHeight / 2 - 40;
+      let dx = p.x - cx, dy = p.y - cy;
+      if (p.z < 0.1) [dx, dy] = [-dx, -dy];
+      const k = Math.min((dx > 0 ? right - 14 - cx : cx - 42) / Math.max(1, Math.abs(dx)), (dy > 0 ? bottom - 14 - cy : cy - 26) / Math.max(1, Math.abs(dy)));
+      el.setAttribute('transform', `translate(${(cx + dx * k).toFixed(1)} ${(cy + dy * k).toFixed(1)}) rotate(${((Math.atan2(dy, dx) * 180) / Math.PI).toFixed(1)})`);
+      el.setAttribute('d', 'M-9-7 8 0-9 7-5 0z');
     });
 
+    // Your own body, wherever the camera is.
+    const r = micro ? w.traits.size * 1.1 : w.traits.size * 0.2, top = this.project(v.set(at.x, at.y + r, at.z), camera);
+    this.you.style.display = top.z > 0.1 ? '' : 'none';
+    this.you.setAttribute('transform', `translate(${top.x.toFixed(1)} ${(top.y - 9).toFixed(1)})`);
+
+    // Where it has been told to go.
+    let route = '', target = '';
+    const ring = micro ? w.traits.size * 1.2 : w.traits.size * 0.45;
+    const here = this.project(at, camera).clone();
+    let last = here.z > 0.1 ? here : null;
+    for (const o of b.queue) {
+      let p: { x: number; y: number; z: number } | null = null, r = 0;
+      if (o.kind === 'go') p = o;
+      else if (o.kind === 'take') p = o.grain;
+      else if ('id' in o && typeof o.id === 'number' && o.kind !== 'avoid') {
+        const c = w.creatures.find((x) => x.id === o.id);
+        if (c) [p, r] = [c, micro ? c.size * 1.3 : c.size * 0.56];
+      }
+      if (!p) continue;
+      const g = unwrap(p, new THREE.Vector3());
+      target += o.kind === 'go' ? this.flat(g, ring, w.layout.field.height(g.x, g.z), camera) : this.circle(g, Math.max(r, 0.2), camera, 8);
+      const s = this.project(g, camera).clone();
+      if (last && s.z > 0.1) route += `M${last.x.toFixed(1)} ${last.y.toFixed(1)}L${s.x.toFixed(1)} ${s.y.toFixed(1)}`;
+      last = s.z > 0.1 ? s : null;
+    }
+    this.route.setAttribute('d', route);
+    this.target.setAttribute('d', target);
+
+    if (hit && !this.pie.open) {
+      const place = hit.thing.kind === 'place';
+      this.hover.setAttribute('d', place ? this.flat(hit.at, hit.radius * 0.8, w.layout.field.height(hit.at.x, hit.at.z), camera) : this.circle(hit.at, hit.radius, camera));
+      this.hover.setAttribute('class', `hover ${label?.tone ?? 'plain'}${place ? ' place' : ''}`);
+    } else this.hover.setAttribute('d', '');
+  }
+
+  private label(label: Label | null, x: number, y: number): void {
+    const on = !!label && (!!label.name || !!label.text);
+    this.tip.hidden = !on;
+    if (!on) return;
+    const key = `${label.name}|${label.text}|${label.tone}`;
+    if (key !== this.tipKey) {
+      this.tipKey = key;
+      fill(this.tip, label.name ? h('b', { class: label.latin ? 'latin' : '' }, label.name) : null, label.text ? h('span', { class: label.tone }, label.text) : null);
+    }
+    const flip = x > innerWidth - 270;
+    this.tip.style.transform = `translate(${(x + (flip ? -16 : 18)).toFixed(0)}px, ${(y + 16).toFixed(0)}px)${flip ? ' translateX(-100%)' : ''}`;
+  }
+
+  update(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, o: { rate: number; free: boolean; hit: Hit | null; label: Label | null; x: number; y: number; dt: number }): void {
+    this.el.classList.toggle('asking', this.pie.open);
+    this.gauges(w);
+    this.orders(w, b, o.rate, o.free);
+    this.depth.update(w, b.depth ?? (b.order?.kind === 'go' ? b.order.y : null), o.dt);
+    this.marks(w, b, camera, at, unwrap, o.hit, o.label);
+    this.label(o.label, o.x, o.y);
+
     // A scale bar, as on every micrograph.
-    const mpp = L.unit / px;
-    const want = mpp * 110;
-    const p10 = 10 ** Math.floor(Math.log10(want));
+    const dist = Math.max(0.01, camera.position.distanceTo(at));
+    const mpp = (w.lineage.unit * 2 * Math.tan((camera.fov * Math.PI) / 360) * dist) / innerHeight;
+    const want = mpp * 120, p10 = 10 ** Math.floor(Math.log10(want));
     const nice = [5, 2, 1].find((k) => k * p10 <= want)! * p10;
     this.scale.style.width = `${(nice / mpp).toFixed(1)}px`;
     this.scale.firstElementChild!.textContent = metres(nice);
   }
 
-  note(text: string, kind: 'plain' | 'warn' | 'good' = 'plain', seconds = 5): void {
-    for (const n of Array.from(this.notes.children)) if (n.textContent === text) return;
-    const n = h('p', { class: kind }, text);
+  note(text: string, kind: 'plain' | 'warn' | 'good' = 'plain', seconds = 5, act?: { label: string; run: () => void }): void {
+    for (const n of Array.from(this.notes.children)) if (n.firstChild?.textContent === text) return;
+    const n = h('p', { class: kind }, h('span', {}, text), act ? h('button', { type: 'button', onclick: () => { act.run(); n.remove(); } }, act.label) : null);
     this.notes.append(n);
     while (this.notes.children.length > 4) this.notes.firstElementChild!.remove();
     setTimeout(() => n.classList.add('gone'), seconds * 1000);
     setTimeout(() => n.remove(), seconds * 1000 + 500);
-  }
-
-  ask(text: string | null, key = 'E'): void {
-    this.prompt.hidden = !text;
-    if (text) fill(this.prompt, h('kbd', {}, key), text);
   }
 
   hit(tint: THREE.Color, k: number): void {

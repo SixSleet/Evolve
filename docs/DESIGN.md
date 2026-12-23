@@ -41,7 +41,8 @@ What that means here:
 | --- | --- | --- |
 | Rendering | Three.js on WebGL2 with a custom HDR pipeline | WebGPU is not everywhere yet; a full engine export (Unity/Godot WASM) costs 20-40 MB and looks generic |
 | Language / build | TypeScript, Vite | Static output, relative paths, works from any folder |
-| Hosting | GitHub Pages via Actions | Free for public repos; the `dist/` folder also works on any static host |
+| Hosting | GitHub Pages, straight from the branch | Free for public repos. `npm run pages` commits the built game next to its source, so no workflow has to run; `dist/` also works on any static host |
+| Platform | PC with a mouse | Pointing at things needs precision, and the picture needs a real graphics card. A phone gets a message instead of a poor version |
 | Backend | None | Saves live in `localStorage`; nothing to maintain or pay for |
 | Environment assets | CC0 scans from Poly Haven, self-hosted | Real photogrammetry is the cheapest route to real-looking rock, mud and sky |
 | Organisms | Procedural, generated from the genome | No scans exist of extinct animals, and bodies must morph with every mutation |
@@ -144,8 +145,29 @@ vertebrates (lancelet-like to four-limbed), one for arthropods (worm-like to sea
 A lineage changes shape gradually instead of swapping models. The spine swims with
 tail-beat frequency set by speed (Strouhal number about 0.3).
 
-**Performance budget:** 60 fps at 1080p on a recent integrated GPU at medium quality.
-Resolution and effects scale automatically from measured frame time.
+**Performance budget:** 60 fps at 1080p on a mid-range graphics card at high quality, and on a
+recent integrated one at medium. Effects, then resolution, scale automatically from measured
+frame time.
+
+## Controls
+
+You watch a living thing and tell it what to do, the way you direct people in The Sims. You
+never steer it.
+
+- **Point and choose.** A click on the water or the ground sends the body there. A click on
+  anything else opens a menu around it with what this body can really do with that thing. What
+  it cannot do is shown too, with the reason, because that is what evolution might change.
+- **Orders queue** and take time. The body finds its way around rocks, heat, poison and
+  stingers, leans into the current, and tires.
+- **Instinct** is what it does without orders: it feeds, rests, gets air and runs from hunters,
+  enough to stay alive but not to do well. Hunters interrupt careless orders. It can be
+  switched off.
+- **Time** stops, runs, or runs up to three times as fast. Orders and the camera work while it
+  stands still, and being noticed by a hunter brings it back to normal speed.
+- **The camera never moves by itself.** It follows the body from where you put it: right button
+  to turn, wheel to come closer. It can also be set free and moved over the ground. What stands
+  between the lens and the body is cut away.
+- **Deeds**, such as swallowing a bacterium without digesting it, are orders like any other.
 
 ## Interface
 
@@ -155,12 +177,21 @@ official colours of the International Chronostratigraphic Chart. During play it 
 column on the left edge that your marker climbs. When you reproduce it opens into the
 mutation tree: time runs upward, your line is the bright one, and closed branches carry the
 names of what they became. A scale bar, as on any micrograph, always shows the true size of
-what you are looking at. Species names are set in italics, as taxonomy requires.
+what you are looking at.
+
+On the right edge, opposite the column of time, is the column of water: coloured by what
+matters at each height here (heat, oxygen, light, ultraviolet), with a mark where you are. A
+click on it changes your depth. The menu around a thing branches off it like a small family
+tree. The tray at the bottom holds time, orders, actions and needs, and its top edge is your
+growth. "What is it?" opens a short field note on any species or rock, with its real size.
 
 ## Testing
 
 - Unit tests for metabolism, genetics, ecology, world wrapping, and save/load.
 - A headless bot plays every lineage to its ending, so "winnable" is proven, not assumed.
+- Every order is carried out in the real simulation, and every body is left to its instinct
+  for two minutes in several worlds: it has to stay alive and grow without help.
 - Every node in every mutation tree is checked: reachable, has a cost, and closes only what
   it says it closes.
-- A browser smoke test loads every stage, checks for errors, and takes screenshots.
+- A browser test plays the built game with a real mouse and keyboard: every control, one whole
+  generation, and orders and menus in every stage.

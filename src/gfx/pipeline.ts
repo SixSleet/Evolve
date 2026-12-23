@@ -57,7 +57,7 @@ export const defaultLook = (): Look => ({
   saturation: 1.3,
   vignette: 0.35,
   grain: 0.035,
-  aberration: 0.0012,
+  aberration: 0.0006,
 });
 
 export interface FrameInput {

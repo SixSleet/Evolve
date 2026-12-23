@@ -16,6 +16,8 @@ export class Bot {
   private readonly input = idle();
   /** Set when the bot should work on this transition. */
   goal: string | null = null;
+  /** Keeps to this height when set, instead of wherever feeding is best. */
+  depth: number | null = null;
 
   constructor(private readonly rnd: () => number) {}
 
@@ -26,8 +28,10 @@ export class Bot {
     i.burst = false;
     this.timer -= 1 / 60;
     if (this.timer <= 0) {
-      this.timer = 2 + this.rnd() * 4;
-      this.heading += (this.rnd() - 0.5) * 1.8;
+      // With nothing to follow, long straight stretches find more than turning about.
+      const lost = !w.scents.some((s) => s.kind === 'food' || s.kind === 'fuel');
+      this.timer = (2 + this.rnd() * 4) * (lost ? 2.5 : 1);
+      this.heading += (this.rnd() - 0.5) * (lost ? 1.1 : 1.8);
       this.rise = (this.rnd() - 0.5) * 0.5;
     }
     let x = Math.cos(this.heading) * 0.8, y = this.rise, z = Math.sin(this.heading) * 0.8;
@@ -65,7 +69,9 @@ export class Bot {
 
     // Keep to livable water.
     if (c.temperature > t.heat - 6) y += 0, (x = -x * 0.2), this.flee(w, i);
-    if (L.light) {
+    const free = this.depth === null;
+    if (!free) y += Math.max(-2.5, Math.min(2.5, (this.depth! - p.y) * 0.25));
+    else if (L.light) {
       const best = this.lightHeight(w);
       y += Math.max(-1.6, Math.min(1.6, (best - p.y) * 0.12));
     }
@@ -79,9 +85,9 @@ export class Bot {
         z -= (gz / l) * 2.6;
         y -= 1.6;
       }
-    } else if (micro && !L.light && h > 16) y -= 0.7;
-    if (L.graze && deed?.kind !== 'float') y = -0.8;
-    else if (!micro && !deed) {
+    } else if (micro && !L.light && free && h > 16) y -= 0.7;
+    if (L.graze && free && deed?.kind !== 'float') y = -0.8;
+    else if (!micro && !deed && free) {
       if (h > t.size * 5) y -= 0.5;
       if (h < t.size * 0.6 && t.swim > 0.5) y += 0.4;
     }

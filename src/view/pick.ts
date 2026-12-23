@@ -1,0 +1,149 @@
+import * as THREE from 'three';
+import type { Thing } from '../sim/choices';
+import { wrap } from '../sim/layout';
+import type { World } from '../sim/world';
+
+/** What lies under the pointer. */
+export interface Hit {
+  thing: Thing;
+  /** View coordinates. */
+  at: THREE.Vector3;
+  /** Size of the mark drawn around it, world units. */
+  radius: number;
+}
+
+/** How far around a small thing a click still counts, pixels. */
+const SLACK = 13;
+const TALL = new Set(['frond', 'auroralumina']), FLAT = new Set(['dickinsonia', 'tribrachidium']);
+const O = new THREE.Vector3(), D = new THREE.Vector3(), P = new THREE.Vector3(), F = new THREE.Vector3();
+
+/** Closest approach of the ray O + tD to the segment P ± h·k. Returns [distance along the ray, gap]. */
+function approach(px: number, py: number, pz: number, hx: number, hy: number, hz: number, k: number): [number, number] {
+  const wx = O.x - px, wy = O.y - py, wz = O.z - pz;
+  const b = D.x * hx + D.y * hy + D.z * hz, d = D.x * wx + D.y * wy + D.z * wz, e = hx * wx + hy * wy + hz * wz;
+  const n = 1 - b * b;
+  let s = n > 1e-5 ? (e - b * d) / n : 0;
+  s = Math.max(-k, Math.min(k, s));
+  const t = Math.max(0, s * b - d);
+  return [t, Math.hypot(wx + D.x * t - hx * s, wy + D.y * t - hy * s, wz + D.z * t - hz * s)];
+}
+
+/** Where the ray meets the ground, or Infinity. */
+function ground(w: World, far: number): number {
+  const f = w.layout.field;
+  let t = 0.2, last = t;
+  for (let i = 0; i < 260 && t < far; i++) {
+    const h = O.y + D.y * t - f.height(O.x + D.x * t, O.z + D.z * t);
+    if (h <= 0) {
+      let a = last, b = t;
+      for (let k = 0; k < 12; k++) {
+        const m = (a + b) / 2;
+        if (O.y + D.y * m - f.height(O.x + D.x * m, O.z + D.z * m) <= 0) b = m;
+        else a = m;
+      }
+      return b;
+    }
+    last = t;
+    t += Math.max(0.12, Math.min(5, h * 0.45));
+  }
+  return Infinity;
+}
+
+/**
+ * Finds what is under a point of the screen. `body` is the player's position in view coordinates.
+ * With `only` set to 'place' it looks past everything alive.
+ */
+export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vector3, x: number, y: number, only?: 'place'): Hit | null {
+  const you = w.you, micro = w.stage.micro, size = w.traits.size;
+  O.copy(camera.position);
+  D.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(camera).sub(O).normalize();
+  const focal = innerHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
+  const sight = micro ? 64 : 120;
+  const floor = ground(w, sight * 1.4);
+  const vx = (o: { x: number }) => body.x + wrap(o.x - you.x, w.tile), vz = (o: { z: number }) => body.z + wrap(o.z - you.z, w.tile);
+
+  let best: Hit | null = null, least = 1e9;
+  const offer = (thing: Thing, px: number, py: number, pz: number, t: number, gap: number, r: number, radius: number, slack: number, handicap = 0) => {
+    if (t < 0.3 || t > sight || t > floor + r + 0.4) return;
+    const miss = Math.max(0, gap - r) * (focal / t);
+    if (miss > slack) return;
+    const score = miss * 10 + t * 0.05 + handicap;
+    if (score >= least) return;
+    least = score;
+    best = { thing, at: new THREE.Vector3(px, py, pz), radius };
+  };
+
+  if (only !== 'place') {
+    for (const c of w.creatures) {
+      if (c.state === 'dead' || c.state === 'held') continue;
+      const px = vx(c), pz = vz(c);
+      let py = c.y, k = 0, r = c.size, hx = c.hx, hy = c.hy, hz = c.hz, ring = c.size * 1.25;
+      if (!micro) {
+        r = c.size * 0.15;
+        k = c.size * 0.36;
+        ring = c.size * 0.56;
+        if (TALL.has(c.sp.id)) {
+          [hx, hy, hz] = [0, 1, 0];
+          k = c.size * 0.4;
+          py += k;
+          r = c.size * 0.2;
+        } else if (FLAT.has(c.sp.id)) {
+          k = 0;
+          r = c.size * 0.34;
+        }
+      }
+      const [t, gap] = approach(px, py, pz, hx, hy, hz, k);
+      offer({ kind: 'creature', c, id: c.id }, px, py, pz, t, gap, r, ring, SLACK);
+    }
+    w.particles.forEach((grain, i) => {
+      const px = vx(grain), pz = vz(grain);
+      const [t, gap] = approach(px, grain.y, pz, 1, 0, 0, 0);
+      offer({ kind: 'grain', grain, what: w.particleKind(i) }, px, grain.y, pz, t, gap, grain.r, grain.r * 2.2, SLACK - 3, 25);
+    });
+    {
+      const [t, gap] = approach(body.x, body.y, body.z, you.hx, you.hy, you.hz, micro ? 0 : size * 0.4);
+      offer({ kind: 'self' }, body.x, body.y, body.z, t, gap, micro ? size * 1.1 : size * 0.15, micro ? size * 1.5 : size * 0.6, 5, 12);
+    }
+    for (const rock of w.layout.rocks) {
+      const px = vx(rock), pz = vz(rock);
+      if (rock.kind === 'log') {
+        const [t, gap] = approach(px, rock.y, pz, Math.cos(rock.spin), 0, -Math.sin(rock.spin), rock.size * 0.45);
+        offer({ kind: 'rock', rock }, px, rock.y, pz, t, gap, rock.size * 0.05, rock.size * 0.3, 3, 60);
+      } else if (rock.r < rock.size * 0.3) {
+        // Tall and thin: sponges, corals on stalks, sea lilies.
+        const k = rock.size * 0.4;
+        const [t, gap] = approach(px, rock.y + k, pz, 0, 1, 0, k);
+        offer({ kind: 'rock', rock }, px, rock.y + k, pz, t, gap, Math.max(rock.r, rock.size * 0.09), rock.size * 0.4, 3, 60);
+      } else {
+        const cy = rock.y + rock.r * 0.5;
+        const [t, gap] = approach(px, cy, pz, 0, 1, 0, 0);
+        // The surface of a boulder is nearer than its middle.
+        offer({ kind: 'rock', rock }, px, cy, pz, Math.max(0.5, t - rock.r), gap, rock.r, rock.r * 1.05, 0, 60);
+      }
+    }
+    if (best) return best;
+  }
+
+  // Nothing there: a place to go to.
+  const crawls = w.traits.swim < 0.3 || you.onLand;
+  let t = floor;
+  if (!crawls) {
+    // At the height of the body, so that it ends up exactly under the pointer.
+    const level = Math.abs(D.y) > 0.03 ? (body.y - O.y) / D.y : -1;
+    if (level > 0.5 && level < Math.min(floor, sight)) t = level;
+    else if (floor === Infinity || floor > sight) {
+      // Looking up or into the distance: the plane through the body that faces the lens.
+      camera.getWorldDirection(F);
+      t = P.copy(body).sub(O).dot(F) / Math.max(0.2, D.dot(F));
+    }
+  }
+  if (!Number.isFinite(t)) return null;
+  P.copy(O).addScaledVector(D, t);
+  const away = Math.hypot(P.x - body.x, P.z - body.z);
+  if (away > sight) return null;
+  const low = w.layout.field.height(P.x, P.z) + w.clearance();
+  P.y = Math.max(low, Math.min((w.stage.id === 'delta' ? 0 : w.stage.ceiling) - size * 0.3, P.y));
+  if (crawls) P.y = low;
+  const onGround = P.y < low + size * 0.25;
+  return { thing: { kind: 'place', x: you.x + (P.x - body.x), y: P.y, z: you.z + (P.z - body.z), ground: onGround }, at: P.clone(), radius: micro ? size * 1.2 : size * 0.5 };
+}

@@ -71,19 +71,29 @@ const hair = (base: THREE.Vector3, dir: THREE.Vector3, o: Partial<Hair>): Hair =
 
 const org = (kind: number, pos: THREE.Vector3, radius: number, color: THREE.Color, axis = X.clone(), stretch = 1): Organelle => ({ kind, pos, radius, axis, stretch, color });
 
-/** Corkscrew flagella of bacteria and archaea, driven by a rotary motor in the envelope. */
-function corkscrews(b: MicroBody, count: number, o: Partial<Hair>): void {
+/** A tuft of rotating corkscrews at the rear pole, fanned out: how archaea carry theirs. */
+function tuft(b: MicroBody, count: number, o: Partial<Hair>): void {
   for (let i = 0; i < count; i++) {
-    const a = (i / count) * 6.283 + 0.4;
-    const base = V(-(b.form.halfAxis + 0.82), Math.cos(a) * 0.34, Math.sin(a) * 0.34);
-    b.hairs.push(hair(base, V(-1, Math.cos(a) * 0.1, Math.sin(a) * 0.1), { mode: 0, phase: i * 0.4, ...o }));
+    const a = i * 2.39996 + 0.4, open = 0.3 + 0.5 * Math.sqrt((i + 0.5) / count);
+    const base = V(-(b.form.halfAxis + 0.8), Math.cos(a) * 0.3, Math.sin(a) * 0.3);
+    b.hairs.push(hair(base, V(-1, Math.cos(a) * open, Math.sin(a) * open), { mode: 0, phase: i * 0.7, ...o }));
   }
 }
 
-function pili(b: MicroBody, rng: Rng, count: number, o: Partial<Hair>): void {
+/** Corkscrews all over the body, swept back by swimming: how most bacteria carry theirs. */
+function spread(b: MicroBody, count: number, o: Partial<Hair>): void {
   for (let i = 0; i < count; i++) {
-    const { p, n } = onSurface(b.form, rng.range(0.06, 0.94), rng.range(0, 6.283));
-    b.hairs.push(hair(p, n.clone().add(V(rng.gauss(), rng.gauss(), rng.gauss()).multiplyScalar(0.22)), { mode: 2, phase: rng.range(0, 6), idle: 1, rate: 0, length: rng.range(0.7, 1.5), radius: 0.018, amp: 0.16, ...o }));
+    const { p, n } = onSurface(b.form, 0.12 + 0.72 * ((i + 0.5) / count), i * 2.39996);
+    b.hairs.push(hair(p, n.clone().multiplyScalar(0.75).add(V(-1, 0, 0)), { mode: 0, phase: i * 0.9, ...o }));
+  }
+}
+
+function pili(b: MicroBody, rng: Rng, count: number, o: Partial<Hair>, from = 0.7, to = 1.5): void {
+  for (let i = 0; i < count; i++) {
+    // Even cover: a spiral from pole to pole, slightly out of order.
+    const u = 0.5 - 0.5 * Math.cos(Math.acos(1 - 2 * ((i + rng.next()) / count)));
+    const { p, n } = onSurface(b.form, u, i * 2.39996 + rng.range(-0.3, 0.3));
+    b.hairs.push(hair(p, n.clone().add(V(rng.gauss(), rng.gauss(), rng.gauss()).multiplyScalar(0.22)), { mode: 2, phase: rng.range(0, 6), idle: 1, rate: 0, length: rng.range(from, to), radius: 0.018, amp: 0.16, ...o }));
   }
 }
 
@@ -123,42 +133,67 @@ const blank = (form: CellForm): MicroBody => ({ form, organelles: [], hairs: [],
 function prokaryote(lineage: 'luca' | 'archaeon' | 'cyano', has: (id: string) => boolean, rng: Rng): MicroBody {
   const f = defaultForm();
   const b = blank(f);
-  f.halfAxis = lineage === 'luca' ? 0.42 : lineage === 'archaeon' ? 0.06 : 0.3;
+  f.halfAxis = lineage === 'luca' ? 0.2 : lineage === 'archaeon' ? 0.06 : 0.3;
   if (lineage === 'luca') {
-    if (has('etherLipids')) { f.rim = C(1.12, 0.92, 0.6); f.wobble = 0.05; f.gloss = 0.8; }
-    if (has('esterLipids')) { f.rim = C(0.75, 0.98, 1.2); f.wobble = 0.12; }
-    if (has('tetraether')) { f.rim = C(1.3, 0.8, 0.35); f.wobble = 0.03; f.gloss = 0.95; }
+    // A soft, uneven lump, crowded with ribosomes around one loose tangle of DNA. The brown comes from
+    // iron and sulphur in its enzymes.
+    f.wobble = 0.46;
+    f.wobbleFreq = 1.5;
+    f.taperFront = f.taperRear = 0.04;
+    f.tint = C(1.0, 0.66, 0.34);
+    f.absorb = C(0.2, 0.42, 0.7);
+    f.rim = C(1.05, 1.12, 1.05);
+    f.density = 1.7;
+    f.granules = 2;
+    f.nucleoid = 2.6;
+    f.nucleoidColor = C(0.55, 0.95, 1.25);
+    f.bump = 0.26;
+    f.gloss = 0.7;
+    if (has('etherLipids')) { f.rim = C(1.12, 0.92, 0.6); f.wobble = 0.3; f.gloss = 0.8; }
+    if (has('esterLipids')) { f.rim = C(0.75, 0.98, 1.2); f.wobble = 0.55; }
+    if (has('tetraether')) { f.rim = C(1.3, 0.8, 0.35); f.wobble = 0.16; f.gloss = 0.95; }
     if (has('hydFast')) f.tint = C(0.9, 0.78, 0.6);
     if (has('hydScarce')) f.tint = C(0.7, 0.8, 0.85);
     if (has('hyd2')) f.density += 0.12;
     if (has('carbon')) { f.density += 0.15; f.noiseScale = 1.25; }
-    if (has('ribosomes')) f.granules = 1.7;
-    if (has('sLayer')) { f.lattice = 1; f.wobble = 0.02; }
+    if (has('ribosomes')) f.granules = 3.4;
+    if (has('sLayer')) { f.lattice = 1; f.wobble = 0.07; }
     if (has('murein')) { f.halfAxis += 0.42; f.wobble = 0.02; f.taperFront = f.taperRear = 0.02; f.gloss = 0.75; }
     if (has('skeleton')) { f.halfAxis += 0.3; f.taperFront = 0.16; }
     if (has('photosystem')) { f.tint = C(0.5, 0.86, 0.45); f.absorb = C(0.42, 0.12, 0.4); b.organelles.push(org(ORGANELLE.thylakoid, V(0, 0, 0), 0.86, C(0.3, 0.75, 0.32), X.clone(), 1 + f.halfAxis)); }
-    if (has('pili')) pili(b, rng, 18, {});
-    if (has('archaellum')) corkscrews(b, 3, { length: 5.6, radius: 0.034, amp: 0.26, waves: 3.4, rate: 5, idle: 5, color: C(1, 0.86, 0.6) });
-    if (has('flagellum')) corkscrews(b, 5, { length: 7, radius: 0.04, amp: 0.38, waves: 3, rate: 7, idle: 6 });
-    if (!has('archaellum') && !has('flagellum')) corkscrews(b, 1, { length: 4.6, radius: 0.03, amp: 0.24, waves: 2.8, rate: 5, idle: 4 });
+    // A coat of fine hairs all round, with which it clings and crawls. Nothing about it is a tail.
+    pili(b, rng, 92, { radius: 0.013, amp: 0.1 }, 0.22, 0.62);
+    if (has('pili')) pili(b, rng, 22, { radius: 0.022, amp: 0.3 }, 1.1, 2);
+    if (has('archaellum')) tuft(b, 5, { length: 3.6, radius: 0.026, amp: 0.2, waves: 2.6, rate: 5, idle: 5, color: C(1, 0.86, 0.6) });
+    if (has('flagellum')) spread(b, 8, { length: 4.6, radius: 0.03, amp: 0.3, waves: 2.4, rate: 7, idle: 6 });
     if (has('chemo')) for (let i = 0; i < 4; i++) b.organelles.push(org(ORGANELLE.granule, V(f.halfAxis + 0.7, Math.cos(i * 1.57) * 0.24, Math.sin(i * 1.57) * 0.24), 0.09, C(0.6, 0.9, 1)));
   } else if (lineage === 'archaeon') {
     // An Asgard archaeon: a small coccus with knobs and long, branching arms.
-    f.rim = C(1.12, 0.92, 0.62);
-    f.tint = C(0.82, 0.76, 0.64);
-    f.wobble = 0.1;
+    f.rim = C(1.2, 1.0, 0.86);
+    f.tint = C(1.0, 0.62, 0.52);
+    f.absorb = C(0.16, 0.5, 0.56);
+    f.wobble = 0.5;
     f.wobbleFreq = 2.1;
-    f.density = 0.6;
-    if (has('actin')) { f.wobble = 0.17; b.pods = 0.25; }
+    f.density = 1.5;
+    f.granules = 1.6;
+    f.nucleoid = 2;
+    f.nucleoidColor = C(0.7, 0.86, 1.25);
+    if (has('actin')) { f.wobble = 0.75; b.pods = 0.25; }
     if (has('tubulin')) { f.halfAxis += 0.35; f.taperFront = 0.2; }
-    if (has('coat')) { f.lattice = 1; f.wobble = 0.02; f.halfAxis += 0.2; f.bump = 0.3; }
+    if (has('coat')) { f.lattice = 1; f.wobble = 0.08; f.halfAxis += 0.2; f.bump = 0.3; }
     if (has('sugars')) f.capsule = 0.7;
-    if (has('peptides')) f.density += 0.18;
+    if (has('peptides')) f.density += 0.4;
     if (has('slow')) f.granules = 0.5;
-    if (has('sod') || has('catalase')) { f.tint = C(0.95, 0.66, 0.5); f.absorb = C(0.05, 0.22, 0.3); }
-    if (has('breathe')) { f.tint = C(1, 0.55, 0.5); f.absorb = C(0.04, 0.36, 0.34); }
-    if (has('histones')) { f.nucleoid = 1.5; f.nucleoidColor = C(0.8, 0.66, 1); }
-    pili(b, rng, has('arms') ? 5 : 9, { length: 1.1, radius: 0.03 });
+    if (has('sod') || has('catalase')) { f.tint = C(1, 0.72, 0.36); f.absorb = C(0.12, 0.36, 0.7); }
+    if (has('breathe')) { f.tint = C(1, 0.4, 0.34); f.absorb = C(0.1, 0.8, 0.8); }
+    if (has('histones')) { f.nucleoid = 3; f.nucleoidColor = C(0.86, 0.66, 1.3); }
+    pili(b, rng, 34, { radius: 0.014, amp: 0.14 }, 0.25, 0.7);
+    // A few knobs and one or two thin arms: the start of what the arms gene makes of it.
+    for (let i = 0; i < 5; i++) {
+      const { n } = onSurface(f, rng.range(0.1, 0.9), i * 2.5 + 0.7);
+      b.others.push({ pos: n.clone().multiplyScalar(rng.range(0.98, 1.1)), axis: n, radius: rng.range(0.14, 0.24), half: 0, color: C(1, 0.7, 0.58), core: C(0.9, 0.7, 0.6), density: 0.9 });
+    }
+    if (!has('arms')) pili(b, rng, 3, { radius: 0.05, amp: 0.5, color: C(1, 0.8, 0.68) }, 1.2, 1.9);
     if (has('arms'))
       for (let i = 0; i < 9; i++) {
         const { p, n } = onSurface(f, rng.range(0.1, 0.9), i * 2.4);
@@ -221,15 +256,21 @@ function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rn
   f.noiseScale = 1.5;
   f.halfAxis = 0.25;
   if (lineage === 'protist') {
-    f.tint = C(0.84, 0.86, 0.76);
-    f.absorb = C(0.08, 0.07, 0.12);
+    f.tint = C(0.9, 0.86, 0.68);
+    f.absorb = C(0.14, 0.14, 0.24);
+    f.halfAxis = 0.5;
+    f.taperRear = 0.42;
+    f.wobble = 0.34;
+    f.density = 0.62;
+    b.pods = 0.42;
+    b.spin = 0.15;
     furnish(b, rng, {
       mito: has('mitochondria') ? 9 : 4, vesicles: has('lysosome') ? 4 : 1, chloro: has('stolen') ? 4 : 0, lipid: has('cyst') ? 5 : 1,
     });
     if (has('stolen')) f.absorb = C(0.3, 0.06, 0.26);
-    if (has('sterols')) { f.wobble = 0.16; f.rim = C(0.9, 1.05, 1.1); }
-    if (has('mouth')) { f.taperFront = 0.3; f.halfAxis = 0.42; }
-    if (has('shell')) { f.lattice = 1; f.bump = 0.4; f.wobble = 0; f.tint = C(1, 0.76, 0.42); f.rim = C(1.2, 0.95, 0.6); f.density = 0.6; }
+    if (has('sterols')) { f.wobble = 0.55; f.rim = C(0.9, 1.05, 1.1); }
+    if (has('mouth')) { f.taperFront = 0.3; f.halfAxis = 0.6; }
+    if (has('shell')) { b.pods = 0; f.lattice = 1; f.bump = 0.4; f.wobble = 0; f.tint = C(1, 0.76, 0.42); f.rim = C(1.2, 0.95, 0.6); f.density = 0.6; }
     if (has('matrix')) f.capsule = 0.8;
     if (has('cyst')) f.gloss = 0.9;
     if (has('harpoons'))
@@ -241,6 +282,8 @@ function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rn
     if (has('glue')) for (let i = 0; i < 8; i++) { const { p, n } = onSurface(f, rng.next(), i * 0.8); b.hairs.push(hair(p, n, { length: 0.24, radius: 0.06, amp: 0.05, phase: i, color: C(1, 0.85, 0.7) })); }
     if (has('cilia')) {
       b.spin = 0.5;
+      b.pods = 0;
+      f.wobble = 0.12;
       for (let r = 0; r < 13; r++)
         for (let k = 0; k < 14; k++) {
           const u = (r + 0.5) / 13;
@@ -254,13 +297,17 @@ function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rn
           const a = (i / 30) * 6.283;
           b.hairs.push(hair(V(f.halfAxis + 0.72, Math.cos(a) * 0.52, Math.sin(a) * 0.52), V(1, Math.cos(a) * 0.42, Math.sin(a) * 0.42), { length: 1.1, radius: 0.022, amp: 0.03, phase: i, color: C(0.95, 1, 1) }));
         }
-      if (!b.pods || has('whip')) {
-        // A choanoflagellate beats at the front of its collar; others trail the whip behind.
-        const front = has('collar');
-        const n = has('whip') && !front ? 2 : 1;
-        for (let i = 0; i < n; i++)
-          b.hairs.push(hair(V(front ? f.halfAxis + 0.85 : -(f.halfAxis + 0.85), 0, (i - (n - 1) / 2) * 0.3), V(front ? 1 : -1, 0, (i - (n - 1) / 2) * 0.35), { mode: 1, length: has('whip') ? 5.4 : 3.6, radius: 0.045, amp: 0.42, waves: 1.6, rate: 4, idle: 7, phase: i * 2 }));
-        if (front) b.hairs[b.hairs.length - 1]!.length = 3;
+      if (!has('pseudopods') || has('whip')) {
+        const long = has('whip') ? 1.45 : 1;
+        if (has('collar')) {
+          // A choanoflagellate beats in the middle of its collar.
+          b.hairs.push(hair(V(f.halfAxis + 0.85, 0, 0), X, { mode: 1, length: 3, radius: 0.045, amp: 0.42, waves: 1.6, rate: 4, idle: 7 }));
+        } else {
+          // Two whips from a groove near the front: one feels ahead, the other trails along the side.
+          const root = V(f.halfAxis + 0.45, 0.2, 0.74);
+          b.hairs.push(hair(root, V(0.95, 0.5, 0.3), { mode: 1, length: 2.5 * long, radius: 0.04, amp: 0.36, waves: 1.3, rate: 4, idle: 7 }));
+          b.hairs.push(hair(root, V(-0.62, 0.2, 0.85), { mode: 1, length: 3 * long, radius: 0.045, amp: 0.3, waves: 1.5, rate: 4, idle: 6, phase: 2 }));
+        }
       }
     }
   } else {
@@ -283,7 +330,9 @@ function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rn
     const whips = has('twin') ? 2 : 1;
     for (let i = 0; i < whips; i++) {
       const s = whips === 1 ? 0 : i ? 1 : -1;
-      b.hairs.push(hair(V(f.halfAxis + 0.9, 0, s * 0.14), V(0.75, 0, s * 0.8 + (whips === 1 ? 0.2 : 0)), { mode: 1, length: has('twin') ? 3.4 : 2.7, radius: 0.045, amp: 0.4, waves: 1.1, rate: 3, idle: 6, phase: i * Math.PI }));
+      // A single one sits at the side and curls back, as in Pedinomonas.
+      const [base, dir] = whips === 1 ? [V(f.halfAxis + 0.4, 0.1, 0.76), V(-0.3, 0.2, 1)] : [V(f.halfAxis + 0.9, 0, s * 0.14), V(0.75, 0, s * 0.8)];
+      b.hairs.push(hair(base, dir, { mode: 1, length: has('twin') ? 3.4 : 2.3, radius: 0.045, amp: 0.4, waves: 1.1, rate: 3, idle: 6, phase: i * Math.PI }));
     }
     const kin = (pos: THREE.Vector3, r: number, axis = X.clone(), half = 0.12): Satellite => ({ pos, axis, radius: r, half, color: C(0.6, 0.9, 0.4), core: leaf.clone(), density: 1.2 });
     if (has('rolling')) {

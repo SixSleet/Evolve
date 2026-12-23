@@ -31,9 +31,10 @@ export interface StageView {
   dispose(): void;
 }
 
-export function frameOf(v: StageView, camera: THREE.PerspectiveCamera, time: number, focus: number, fade = 0): FrameInput {
-  const e = v.env;
-  return { scene: v.scene, camera, time, focus, look: e.look, background: e.background, medium: e.medium, ...(e.shafts ? { shafts: e.shafts } : {}), fade };
+/** `blur` scales the depth of field: 1 for a macro lens close up, less as it backs off. */
+export function frameOf(v: StageView, camera: THREE.PerspectiveCamera, time: number, focus: number, fade = 0, blur = 1): FrameInput {
+  const e = v.env, look = blur < 1 ? { ...e.look, aperture: e.look.aperture * blur, aberration: e.look.aberration * (0.35 + 0.65 * blur) } : e.look;
+  return { scene: v.scene, camera, time, focus, look, background: e.background, medium: e.medium, ...(e.shafts ? { shafts: e.shafts } : {}), fade };
 }
 
 /** Maps the simulation's ring-shaped world to continuous view coordinates around the player. */

@@ -1,0 +1,225 @@
+/** What a thing is to you, and what you can do about it. The menus only show what comes from here. */
+import type { Behaviour, Doing, Order } from './behaviour';
+import type { Conditions } from './conditions';
+import { type Plume, type Rock } from './layout';
+import type { Particle } from './lineages';
+import { NOTES } from './notes';
+import type { Creature, Grain, World } from './world';
+
+export type Thing =
+  | { kind: 'creature'; c: Creature; id: number }
+  | { kind: 'grain'; grain: Grain; what: Particle }
+  | { kind: 'rock'; rock: Rock }
+  | { kind: 'plume'; plume: Plume; x: number; y: number; z: number }
+  | { kind: 'place'; x: number; y: number; z: number; ground: boolean }
+  | { kind: 'self' };
+
+export type Icon =
+  | 'go' | 'hurry' | 'eat' | 'bite' | 'join' | 'follow' | 'away' | 'hide' | 'rest' | 'feed' | 'air' | 'divide' | 'genome' | 'about' | 'down' | 'up' | 'stay' | 'wait' | 'deed' | 'instinct';
+
+export interface Choice {
+  id: string;
+  label: string;
+  icon: Icon;
+  order?: Order;
+  /** Something the game does rather than the body. */
+  act?: 'divide' | 'together' | 'genome' | 'about';
+  /** Why it cannot be done now. */
+  why?: string;
+}
+
+export type Tone = 'food' | 'danger' | 'deed' | 'plain';
+export interface Label { name: string; latin: boolean; text: string; tone: Tone }
+
+const low = (s: string) => s[0]!.toLowerCase() + s.slice(1);
+export const speciesName = (w: World, id: string): string => {
+  const sp = w.creatures.find((c) => c.sp.id === id)?.sp;
+  return sp ? (sp.latin ? sp.name : low(sp.name)) : 'animal';
+};
+const percent = (v: number) => `${Math.round(v * 100)}%`;
+
+/** Can it be swallowed or bitten to death, and how many bites would that take? */
+export function prey(w: World, c: Creature): { whole: boolean; bites: number } | null {
+  if (c.sp.energy <= 0) return null;
+  if (w.fits(c)) return { whole: true, bites: 0 };
+  const dmg = w.traits.bite * (1 - (c.sp.armour ?? 0));
+  return { whole: false, bites: dmg > 0 ? Math.ceil(c.health / dmg) : Infinity };
+}
+const isPartner = (w: World, c: Creature) => w.partnerDeed() === c.sp.id;
+const swallower = (w: World, c: Creature) => w.deeds.some((d) => d.progress < 1 && d.t.deed.kind === 'swallowed' && d.t.deed.species === c.sp.id);
+const hunts = (c: Creature) => !!c.sp.hunts?.includes('you');
+const wants = (w: World, c: Creature) => w.deeds.some((d) => d.progress < 1 && d.t.deed.kind === 'hunt' && c.size >= d.t.deed.ratio * w.traits.size);
+
+export function labelOf(w: World, thing: Thing): Label {
+  switch (thing.kind) {
+    case 'self': return { name: 'You', latin: false, text: w.lineage.name, tone: 'plain' };
+    case 'grain': return { name: thing.what.name, latin: false, text: thing.what.energy > 0 ? 'Food' : 'You need these to grow', tone: 'food' };
+    case 'rock': return { name: ROCK[thing.rock.kind] ?? 'Rock', latin: false, text: NOTES[thing.rock.kind]?.role ?? '', tone: 'plain' };
+    case 'plume': return { name: 'Warm plume', latin: false, text: NOTES['plume']!.role, tone: 'food' };
+    case 'place': {
+      const c = conditions(w, w.at(thing.x, thing.y, thing.z), thing.x, thing.z);
+      return { name: '', latin: false, text: c?.text ?? '', tone: c?.bad ? 'danger' : 'plain' };
+    }
+    case 'creature': {
+      const { c } = thing, name = c.sp.name, latin = !!c.sp.latin;
+      const say = (text: string, tone: Tone): Label => ({ name, latin, text, tone });
+      if (isPartner(w, c)) return say('Take it in, and it can live inside you', 'deed');
+      if (swallower(w, c)) return say('Let it swallow you', 'deed');
+      const p = prey(w, c);
+      if (hunts(c)) {
+        if (c.state === 'hunt' && c.target === -1) return say('It is after you', 'danger');
+        return say(c.full > 1 ? 'A hunter, busy with its last meal' : 'It hunts animals like you'.replace('animals', w.stage.micro ? 'cells' : 'animals'), 'danger');
+      }
+      if (c.sp.id === 'phage') return say(NOTES['phage']!.role, 'danger');
+      if (p) {
+        const spiny = c.sp.sting ? ', with spines' : '';
+        if (p.whole) return say(`Food, small enough to swallow whole${spiny}`, 'food');
+        if (p.bites < Infinity) return say(`${wants(w, c) ? 'Counts for your next step' : 'Prey'}, about ${p.bites} ${p.bites === 1 ? 'bite' : 'bites'}${spiny}`, wants(w, c) ? 'deed' : 'food');
+        return say('Too big for your mouth', 'plain');
+      }
+      if (c.sp.sting) return say(NOTES[c.sp.id]?.role ?? 'It stings', 'danger');
+      return say(NOTES[c.sp.id]?.role ?? '', 'plain');
+    }
+  }
+}
+const ROCK: Record<string, string> = {
+  grain: 'Grain of sand', rock: 'Rock', sponge: 'Sponge', tube: 'Worm tube', dome: 'Tabulate coral', stromatoporoid: 'Stromatoporoid', horn: 'Horn coral', crinoid: 'Sea lily', boulder: 'Boulder', log: 'Fallen trunk',
+};
+
+/** What matters about the water at a point, for this body. */
+export function conditions(w: World, c: Conditions, x: number, z: number): { text: string; bad: boolean } | null {
+  const t = w.traits, L = w.lineage;
+  if (w.stage.id === 'vent') {
+    const hot = c.temperature > t.heat;
+    return { text: `${Math.round(c.temperature)} °C${hot ? ', too hot for you' : c.fuel > 0.04 ? `, hydrogen ${percent(c.fuel)}` : ', hardly any hydrogen'}`, bad: hot };
+  }
+  if (L.oxygen === 'poison') return { text: `Oxygen ${percent(c.oxygen)}${c.oxygen > t.oxygen ? ', too much for you' : ''}`, bad: c.oxygen > t.oxygen };
+  if (L.light) {
+    const burns = Math.max(0, c.uv * 15 - 1.4) * (1 - t.shade) > 0.4;
+    return { text: `Light ${percent(c.light)}${burns ? ', ultraviolet that burns you' : ''}`, bad: burns };
+  }
+  if (L.graze) {
+    const m = w.mat[w.matCell(x, z)]!;
+    return { text: m > 0.6 ? 'Fresh mat' : m > 0.25 ? 'Thin mat' : 'Grazed bare', bad: false };
+  }
+  if (w.stage.id === 'reef' && c.oxygen < 0.55) return { text: `Stale water, oxygen ${percent(c.oxygen)}`, bad: c.oxygen < 0.4 };
+  if (w.stage.id === 'delta' && !c.water) return { text: 'Dry land', bad: false };
+  return null;
+}
+
+/** Everything that can be done with a thing, the obvious first. */
+export function choices(w: World, thing: Thing): Choice[] {
+  const t = w.traits, out: Choice[] = [];
+  const about: Choice = { id: 'about', label: 'What is it?', icon: 'about', act: 'about' };
+  switch (thing.kind) {
+    case 'self': return actions(w).filter((a) => !a.why);
+    case 'grain': return [{ id: 'take', label: 'Collect it', icon: 'eat', order: { kind: 'take', grain: thing.grain } }];
+    case 'plume': return [
+      { id: 'feed', label: 'Feed in it', icon: 'feed', order: { kind: 'feed' } },
+      { id: 'go', label: 'Go here', icon: 'go', order: { kind: 'go', x: thing.x, y: thing.y, z: thing.z } }, about];
+    case 'rock':
+      if (thing.rock.r >= t.size * 0.3) out.push({ id: 'hide', label: 'Hide behind it', icon: 'hide', order: { kind: 'hide', rock: thing.rock } });
+      out.push(about);
+      return out;
+    case 'place': {
+      const { x, y, z } = thing, floor = w.layout.field.height(x, z) + w.clearance();
+      const swims = t.swim >= 0.3 && !w.you.onLand;
+      out.push({ id: 'go', label: swims ? 'Swim here' : 'Go here', icon: 'go', order: { kind: 'go', x, y, z } });
+      out.push({ id: 'hurry', label: 'Hurry here', icon: 'hurry', order: { kind: 'go', x, y, z, hurry: true } });
+      if (swims && y > floor + t.size) out.push({ id: 'down', label: 'Down to the bottom', icon: 'down', order: { kind: 'go', x, y: floor, z } });
+      return out;
+    }
+    case 'creature': {
+      const { c, id } = thing, p = prey(w, c), shoal = !!c.sp.shoal;
+      const eat = (): void => {
+        if (!p) return;
+        if (p.whole) out.push({ id: 'eat', label: 'Eat it', icon: 'eat', order: { kind: 'eat', id } });
+        else if (p.bites < Infinity) out.push({ id: 'eat', label: 'Attack it', icon: 'bite', order: { kind: 'eat', id } });
+        else out.push({ id: 'eat', label: 'Eat it', icon: 'eat', why: t.gape < 0.15 ? 'You have no mouth' : 'Too big to swallow, and you cannot bite' });
+      };
+      if (isPartner(w, c)) out.push({ id: 'meet', label: 'Take it in', icon: 'join', order: { kind: 'meet', id } });
+      if (swallower(w, c)) out.push({ id: 'meet', label: 'Let it swallow you', icon: 'join', order: { kind: 'meet', id } });
+      if (hunts(c)) {
+        out.push({ id: 'avoid', label: 'Get away from it', icon: 'away', order: { kind: 'avoid', id } }, { id: 'hide', label: 'Hide', icon: 'hide', order: { kind: 'hide' } });
+        eat();
+      } else {
+        if (!isPartner(w, c)) eat();
+        if (c.sp.speed > 0.3 && c.sp.id !== 'phage') out.push({ id: 'follow', label: shoal ? 'Swim with them' : 'Follow it', icon: 'follow', order: { kind: 'follow', id } });
+        if (c.sp.sting || c.sp.id === 'phage') out.push({ id: 'avoid', label: 'Keep away from it', icon: 'away', order: { kind: 'avoid', id } });
+      }
+      out.push(about);
+      return out;
+    }
+  }
+}
+
+/** The bar of things that need no target. */
+export function actions(w: World, b?: Behaviour): Choice[] {
+  const p = w.you, t = w.traits, out: Choice[] = [];
+  const cells = w.deeds.some((d) => d.t.deed.kind === 'cells') && !w.colony;
+  const danger = b ? b.threat(w) : null;
+  const near = danger ?? nearest(w);
+  out.push({ id: 'feed', label: w.lineage.light ? 'Find light' : 'Feed', icon: 'feed', order: { kind: 'feed' } });
+  out.push({ id: 'hide', label: 'Hide', icon: 'hide', order: { kind: 'hide' } });
+  out.push({ id: 'rest', label: 'Rest', icon: 'rest', order: { kind: 'rest' } });
+  out.push(near ? { id: 'avoid', label: 'Get away', icon: 'away', order: { kind: 'avoid', id: near.id } } : { id: 'avoid', label: 'Get away', icon: 'away', why: 'Nothing dangerous near you' });
+  if (t.lungs > 0.15 && (w.stage.id === 'reef' || w.stage.id === 'delta')) out.push({ id: 'breathe', label: 'Get air', icon: 'air', order: { kind: 'breathe' }, ...(w.here.water ? {} : { why: 'You are breathing air' }) });
+  if (cells) out.push({ id: 'divide', label: 'Stay together', icon: 'stay', act: 'together' });
+  else {
+    const label = w.stage.micro ? 'Divide' : 'Reproduce';
+    out.push({ id: 'divide', label, icon: 'divide', act: 'divide', ...(p.biomass >= 1 && !w.colony ? {} : { why: w.colony ? 'The next divisions add cells to your body' : `You have grown ${Math.floor(p.biomass * 100)}% of what it takes` }) });
+  }
+  out.push({ id: 'genome', label: 'Genome', icon: 'genome', act: 'genome' });
+  return out;
+}
+/** The closest hunter or stinger you can perceive. */
+function nearest(w: World): Creature | null {
+  const far = Math.max(w.traits.sense, w.traits.vision);
+  let best: Creature | null = null, near = far;
+  for (const c of w.creatures) {
+    if (!hunts(c) && !c.sp.sting) continue;
+    const d = w.dist(c, w.you) - w.radius(c);
+    if (d < near) [near, best] = [d, c];
+  }
+  return best;
+}
+
+/** One line about what the body is doing. */
+export function doingText(w: World, d: Doing): string {
+  const of = d.of ? `the ${speciesName(w, d.of)}` : '';
+  switch (d.what) {
+    case 'go': return w.traits.swim < 0.3 || w.you.onLand ? 'Walking there' : 'Swimming there';
+    case 'level': return 'Changing depth';
+    case 'eat': return `Hunting ${of}`;
+    case 'take': return 'Collecting food';
+    case 'meet': return `Approaching ${of}`;
+    case 'follow': return `Following ${of}`;
+    case 'avoid': return `Keeping away from ${of}`;
+    case 'feed': return d.by === 'order' ? 'Feeding' : 'Feeding by instinct';
+    case 'hide': return 'Hiding';
+    case 'rest': return d.by === 'order' ? 'Resting' : 'Catching its breath';
+    case 'breathe': return 'Going up for air';
+    case 'deed': return 'Working on the next step';
+    case 'flee': return `Fleeing from ${of}`;
+    case 'leave': return 'Leaving harmful water';
+    case 'digest': return `Digesting ${of}`;
+    case 'wait': return d.by === 'instinct' ? 'Resting between meals' : 'Waiting for you';
+  }
+}
+export function orderText(w: World, o: Order): { text: string; icon: Icon } {
+  const who = 'id' in o && typeof o.id === 'number' ? speciesName(w, w.creatures.find((c) => c.id === o.id)?.sp.id ?? '') : '';
+  switch (o.kind) {
+    case 'go': return { text: 'Go there', icon: o.hurry ? 'hurry' : 'go' };
+    case 'level': return { text: 'Change depth', icon: o.y > w.you.y ? 'up' : 'down' };
+    case 'eat': return { text: `Eat ${who}`, icon: 'eat' };
+    case 'take': return { text: 'Collect', icon: 'eat' };
+    case 'meet': return { text: `Meet ${who}`, icon: 'join' };
+    case 'follow': return { text: `Follow ${who}`, icon: 'follow' };
+    case 'avoid': return { text: `Avoid ${who}`, icon: 'away' };
+    case 'feed': return { text: 'Feed', icon: 'feed' };
+    case 'hide': return { text: 'Hide', icon: 'hide' };
+    case 'rest': return { text: 'Rest', icon: 'rest' };
+    case 'breathe': return { text: 'Get air', icon: 'air' };
+    case 'deed': return { text: 'Next step', icon: 'deed' };
+  }
+}

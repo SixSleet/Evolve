@@ -314,11 +314,11 @@ export class MicroView implements StageView {
       if (d > 40) return;
       for (let i = 0; i < n; i++) {
         const side = ts.set(0, 1, 0).applyQuaternion(quat).clone();
-        const s = n === 1 ? 0 : i ? 1 : -1;
+        const s = n === 1 ? 0 : (2 * i) / (n - 1) - 1;
         const lateral = new THREE.Vector3(0, 0, s).applyQuaternion(quat);
         const front = mode === 1;
         fil.add({
-          base: pos.clone().addScaledVector(fwd, (front ? 1 : -1) * c.size * (half + 0.92)).addScaledVector(lateral, c.size * 0.15), dir: fwd.clone().multiplyScalar(front ? 0.6 : -1).addScaledVector(lateral, front ? 0.9 : 0).normalize(),
+          base: pos.clone().addScaledVector(fwd, (front ? 1 : -1) * c.size * (half + 0.92)).addScaledVector(lateral, c.size * 0.15), dir: fwd.clone().multiplyScalar(front ? 0.6 : -1).addScaledVector(lateral, front ? 0.9 : 0.42).addScaledVector(side, front ? 0 : (0.5 - Math.abs(s)) * 0.4).normalize(),
           side: front ? lateral : side, length: length * c.size, radius: radius * c.size, amp: amp * c.size, waves: front ? 1.1 : 2.6, rate: 0, phase: c.phase * 6 + mood.time * 6 + c.hue * 9 + i * 3.14, mode, color,
         });
       }
@@ -341,7 +341,7 @@ export class MicroView implements StageView {
         break;
       case 'aerobe':
         one(c.size, 1.25, C(1, 0.58, 0.34), C(1, 0.42, 0.24), 1.2);
-        tail(7, 0.06, 0.4, C(1, 0.85, 0.7), 0, 1.25);
+        tail(4.6, 0.05, 0.34, C(1, 0.85, 0.7), 0, 1.25, 3);
         break;
       case 'greenAlga':
         one(c.size, 0.18, C(0.42, 0.86, 0.3), C(0.16, 0.74, 0.12), 1.35);
@@ -352,7 +352,7 @@ export class MicroView implements StageView {
         const warm = c.hue;
         const half = 0.8 + 1.5 * warm;
         one(c.size, half, C(0.6 + 0.35 * warm, 0.84 - 0.1 * warm, 0.8 - 0.3 * warm), C(0.95, 0.75, 0.55), 0.8);
-        if (c.hue > 0.35) tail(6.5, 0.055, 0.42, C(0.92, 0.96, 0.95), 0, half);
+        if (c.hue > 0.35) tail(4.4, 0.045, 0.34, C(0.92, 0.96, 0.95), 0, half, 3);
       }
     }
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Rng } from '../core/rng';
 import { fbm2 } from '../core/tilenoise';
 import { scan } from '../gfx/assets';
@@ -12,7 +13,12 @@ import { Terrain } from './terrain';
 
 /** A worn grain: a ball cut by random planes, corners rounded by years of surf. */
 function grain(rng: Rng, detail: number): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, detail);
+  // Shared corners, so that the light runs smoothly over the surface.
+  const ball = new THREE.IcosahedronGeometry(1, detail);
+  ball.deleteAttribute('uv');
+  ball.deleteAttribute('normal');
+  const g = mergeVertices(ball, 1e-5);
+  ball.dispose();
   const cuts = Array.from({ length: 15 }, () => ({ n: new THREE.Vector3(rng.gauss(), rng.gauss(), rng.gauss()).normalize(), d: rng.range(0.7, 0.98) }));
   const pos = g.getAttribute('position'), v = new THREE.Vector3(), seed = rng.int(500);
   const stretch = new THREE.Vector3(rng.range(0.92, 1.1), rng.range(0.8, 0.98), rng.range(0.88, 1.06));
@@ -75,8 +81,13 @@ export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout:
   // Grains you can hide behind, and the bed they rest on. Most are quartz; a few are garnet, magnetite or feldspar.
   const rocks = layout.rocks.filter((r) => r.kind === 'grain');
   const kinds = 5, half = field.size / 2;
+  const quartz = new THREE.Color(0.95, 0.93, 0.88), rusty = new THREE.Color(0.92, 0.66, 0.4);
   const mineral = (m: number) =>
-    m < 11 ? new THREE.Color(1, 0.95, 0.86) : m < 15 ? new THREE.Color(1, 0.74, 0.42) : m < 17 ? new THREE.Color(0.8, 0.26, 0.22) : m < 18 ? new THREE.Color(0.06, 0.06, 0.07) : new THREE.Color(0.95, 0.72, 0.62);
+    m < 15 ? quartz.clone().lerp(rusty, m < 9 ? m * 0.03 : (m - 8) * 0.14)
+    : m < 16 ? new THREE.Color(0.52, 0.22, 0.2)
+    : m < 17 ? new THREE.Color(0.07, 0.07, 0.08)
+    : m < 18 ? new THREE.Color(0.34, 0.4, 0.3)
+    : new THREE.Color(0.86, 0.68, 0.6);
   const spin = () => new THREE.Quaternion().setFromEuler(new THREE.Euler(rng.range(0, 6.28), rng.range(0, 6.28), rng.range(0, 6.28)));
   const sets: { geo: THREE.BufferGeometry; items: Placement[]; glassy: boolean }[] = [];
   for (let k = 0; k < kinds; k++) {
@@ -96,6 +107,7 @@ export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout:
   }
   for (const { geo, items, glassy } of sets) {
     const hooks = wrapped({
+      cut: true,
       uniforms: { tDet: { value: base.detail }, tCol: { value: base.color }, tFilm: { value: film.color }, tBackdrop: pipeline.backdrop, uResolution: pipeline.resolution, tNoise3: kit.world.uniforms.tNoise },
       vertexPars: 'varying vec3 vO, vOn;',
       vertexLocal: 'vO = position * 2.0; vOn = normal;',
