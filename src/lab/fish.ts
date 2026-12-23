@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { Creature, restPose } from '../bio/creature';
+import { buildArthropod } from '../bio/arthropod';
 import { buildFish } from '../bio/fish';
+import { ARTHROPODS } from '../bio/species-arthropod';
+import { SOFT } from '../bio/soft';
 import { FISH } from '../bio/species-fish';
 import { Rng } from '../core/rng';
 import { reefField } from '../env/fields';
@@ -11,10 +14,10 @@ export async function create({ pipeline, camera, params }: LabContext): Promise<
   const num = (k: string, d: number) => Number(params.get(k) ?? d);
   const scene = new THREE.Scene();
   const field = reefField();
-  const env = await createSeabed(pipeline, scene, field, new Rng(4));
+  const env = await createSeabed(pipeline, scene, field, new Rng(4), !!num('rocks', 0));
   const name = params.get('sp') ?? 'dunkleosteus';
-  const model = buildFish(FISH[name]!());
-  const c = new Creature(pipeline.renderer, model, 8, env.light!, 2048);
+  const model = FISH[name] ? buildFish(FISH[name]!()) : ARTHROPODS[name] ? buildArthropod(ARTHROPODS[name]!()) : SOFT[name]!();
+  const c = new Creature(pipeline, model, 8, env.light!, num('tex', 1024));
   scene.add(c.mesh);
   const x = num('x', 10), z = num('z', 20);
   const pos = new THREE.Vector3(x, field.height(x, z) + num('h', 6), z);
@@ -36,6 +39,7 @@ export async function create({ pipeline, camera, params }: LabContext): Promise<
       p.yaw = num('turn', 0);
       p.legAmp = num('leg', 0);
       p.legPhase = t * 5;
+      p.grab = num('grab', 0);
       c.begin();
       c.add(p);
       c.end();

@@ -13,7 +13,7 @@ import { alignUp, instances, wrapped, type Placement } from './scatter';
 import { Terrain } from './terrain';
 
 /** Sunlit seabed shared by the macroscopic marine stages. */
-export async function createSeabed(pipeline: Pipeline, scene: THREE.Scene, field: Heightfield, rng: Rng): Promise<Environment> {
+export async function createSeabed(pipeline: Pipeline, scene: THREE.Scene, field: Heightfield, rng: Rng, rocks = true): Promise<Environment> {
   globals.uTile.value = field.size;
   const water = new WaterWorld(pipeline, {
     sun: [0.42, 0.82, -0.38],
@@ -65,7 +65,7 @@ export async function createSeabed(pipeline: Pipeline, scene: THREE.Scene, field
 
   const half = field.size / 2;
   const n = new THREE.Vector3();
-  for (const name of ['rock_moss_set_01', 'boulder_01']) {
+  for (const name of rocks ? ['rock_moss_set_01', 'boulder_01'] : []) {
     const [parts, tex] = await Promise.all([scanMesh(name), scan(name)]);
     for (const part of parts) {
       const items: Placement[] = [];

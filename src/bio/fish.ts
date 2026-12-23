@@ -81,12 +81,12 @@ export interface FishForm {
   motion: Motion;
 }
 
-const smooth = (a: number, b: number, x: number) => {
+export const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-class Trunk {
+export class Trunk {
   private readonly f: (s: number) => number[];
   readonly end: number;
   constructor(profile: readonly Knot[]) {
@@ -289,7 +289,7 @@ function blades(mb: MeshBuilder, trunk: Trunk, f: FishForm, jawRig: Rig): void {
     }
 }
 
-function medianFin(mb: MeshBuilder, trunk: Trunk, m: MedianFin, d: Detail): void {
+export function medianFin(mb: MeshBuilder, trunk: Trunk, m: MedianFin, d: Detail): void {
   const up = m.ventral ? -1 : 1;
   const base = m.to - m.from;
   const nu = Math.max(8, Math.round(d.segs * 1.1)), nv = Math.max(6, Math.round(d.segs * 0.7));
@@ -332,7 +332,7 @@ function medianFin(mb: MeshBuilder, trunk: Trunk, m: MedianFin, d: Detail): void
  * Fan of rays between a root curve and an outer edge. b runs along the edge, a outward.
  * With `thick`, it is a closed blade: fat near the root and leading edge, sharp at the rim.
  */
-function fan(mb: MeshBuilder, nu: number, nv: number, rig: Rig, root: (b: number) => Vec, edge: (b: number) => Vec, o: { t0?: number; follow?: boolean; normal?: Vec; thick?: number } = {}): void {
+export function fan(mb: MeshBuilder, nu: number, nv: number, rig: Rig, root: (b: number) => Vec, edge: (b: number) => Vec, o: { t0?: number; follow?: boolean; normal?: Vec; thick?: number } = {}): void {
   const th = o.thick ?? 0;
   const sheet = (face: number) =>
     mb.surface(
@@ -349,7 +349,7 @@ function fan(mb: MeshBuilder, nu: number, nv: number, rig: Rig, root: (b: number
   else sheet(1);
 }
 
-function pairedFin(mb: MeshBuilder, trunk: Trunk, f: PairedFin, side: number, index: number, d: Detail): void {
+export function pairedFin(mb: MeshBuilder, trunk: Trunk, f: PairedFin, side: number, index: number, d: Detail, lag = index * 1.1): void {
   const root = trunk.point(f.s, f.q, side);
   const down = f.droop * (Math.PI / 2);
   const out = vec(-0.12, -Math.sin(down), side * Math.cos(down)).normalize();
@@ -358,7 +358,7 @@ function pairedFin(mb: MeshBuilder, trunk: Trunk, f: PairedFin, side: number, in
 
 
   const normal = out.clone().cross(chord).normalize();
-  const rig: Rig = { s: f.s, kind: PART.flap, pivot: root.clone().addScaledVector(out, -0.01), axis: chord, phase: index * 1.1 };
+  const rig: Rig = { s: f.s, kind: PART.flap, pivot: root.clone().addScaledVector(out, -0.01), axis: chord, phase: lag };
   const back = (x: number, y: number) => root.clone().addScaledVector(chord, -x).addScaledVector(out, y);
   const nu = Math.max(8, Math.round(d.segs * 0.9)), nv = Math.max(10, Math.round(d.segs * 1.2));
   const tipX = f.sweep * f.span;
@@ -466,11 +466,21 @@ function limb(mb: MeshBuilder, trunk: Trunk, l: Limb, side: number, index: numbe
     }
   }
   if (l.rays > 0) {
-    const spread = l.hand * 1.25 * l.rays;
-    fan(mb, 12, 22, rig,
-      (b) => palm.clone().add(vec((0.5 - b) * R * 2.2, 0, side * 0.35 * R * Math.sin(b * Math.PI))),
-      (b) => { const th = (b - 0.5) * Math.PI * 0.92; return palm.clone().add(vec(-Math.sin(th) * spread * 0.85, -0.012 * Math.cos(th), side * Math.cos(th) * spread)); },
-      { t0: 0.92 });
+    // Fin rays fringe the lower limb and hand, longest at the tip.
+    const at = (b: number) => {
+      const e = Math.sin(b * Math.PI);
+      return { t: 0.6 + 0.38 * e ** 0.6, w: Math.cos(b * Math.PI) };
+    };
+    const inner = (b: number) => { const { t, w } = at(b); return curve.getPoint(t).add(vec(w * R * 0.75, 0, 0)); };
+    const outer = (b: number) => {
+      const { t, w } = at(b);
+      const along = curve.getTangent(Math.min(0.97, t));
+      const e = Math.sin(b * Math.PI);
+      const len = l.hand * l.rays * (0.45 + 1.0 * e) * (w < 0 ? 1.15 : 0.8);
+      const dir = vec(w * (1.1 - 0.5 * e), 0, 0).addScaledVector(along, 0.35 + 0.9 * e).add(vec(-0.25 * e, 0, 0)).normalize();
+      return curve.getPoint(t).add(vec(w * R * 0.75, 0, 0)).addScaledVector(dir, len);
+    };
+    fan(mb, 12, 26, rig, inner, outer, { t0: 0.9, normal: vec(0, 1, 0), thick: R * 0.25 });
   }
 }
 

@@ -59,6 +59,10 @@ export interface Skin {
   softColor: THREE.Color;
   /** 1 for hard cuticle: smoother, pitted, with darker plate margins. */
   chitin: number;
+  /** Quilted body (*Dickinsonia* and kin): number of ribs, how far they sweep back, relief. */
+  quilt: [number, number, number];
+  /** Holes (sponges, corals): size in body lengths and depth. */
+  pores: [number, number];
   seed: number;
 }
 
@@ -102,6 +106,8 @@ export const defaultSkin = (): Skin => ({
   mouth: rgb(0.5, 0.17, 0.14),
   softColor: rgb(0.5, 0.35, 0.28),
   chitin: 0,
+  quilt: [0, 0, 0],
+  pores: [0, 0],
   seed: 1,
 });
 
@@ -129,6 +135,8 @@ uniform vec4 uSurf;            // rough lo, rough hi, thin, silver
 uniform vec4 uFin;             // rays, thin, limb joints, limb thin
 uniform vec4 uEye;             // pupil, compound, chitin, lateral line
 uniform float uSeed;
+uniform vec3 uQuilt;
+uniform vec2 uPores;
 uniform vec4 uSutures[${MAX_SUTURES}];
 uniform int uSutureCount;
 uniform float uRings[${MAX_RINGS}];
@@ -309,6 +317,24 @@ Skin body(float s, float q) {
     k.h -= uEye.w * 0.002 * smoothstep(0.004, 0.001, d) * smoothstep(0.2, 0.26, s);
     k.col *= 1.0 - 0.35 * uEye.w * smoothstep(0.005, 0.001, d) * smoothstep(0.2, 0.26, s);
   }
+  if (uQuilt.x > 0.5) {
+    float y = min(q, 1.0 - q) * 2.0; // 0 on the midline, 1 at the rim
+    float x = (s + (s - 0.35) * uQuilt.y * y * y + uQuilt.y * 0.12 * y) * uQuilt.x;
+    float e = abs(fract(x) - 0.5) * 2.0;
+    float rib = sqrt(max(0.0, 1.0 - e * e));
+    k.h += uQuilt.z * 0.0045 * rib * smoothstep(0.0, 0.12, y);
+    k.h += uQuilt.z * 0.003 * smoothstep(0.09, 0.02, y);
+    k.col *= 0.72 + 0.4 * rib;
+    k.ao *= 0.55 + 0.45 * rib;
+    k.thin *= 0.7 + 0.5 * rib;
+  }
+  if (uPores.x > 0.0) {
+    vec3 c = cells(p / uPores.x);
+    float hole = smoothstep(0.02, 0.2, c.y - c.x);
+    k.h -= uPores.y * uPores.x * 0.35 * hole;
+    k.col *= mix(1.12, 0.35, hole * uPores.y);
+    k.ao *= mix(1.0, 0.35, hole * uPores.y);
+  }
   if (uEye.z > 0.5) {
     // Cuticle: pores, scratches, mottled pigment.
     vec3 c = cells(p * 130.0);
@@ -479,7 +505,7 @@ export function paintSkin(renderer: THREE.WebGLRenderer, k: Skin, girth: readonl
     uFinColor: { value: null }, uFinEdge: { value: null }, uLimbColor: { value: null }, uIris: { value: null }, uHard: { value: null },
     uMouth: { value: null }, uSoftColor: { value: null }, uBands: { value: new THREE.Vector4() }, uScale: { value: new THREE.Vector4() },
     uGills: { value: new THREE.Vector4() }, uOper: { value: new THREE.Vector4() }, uMix: { value: new THREE.Vector4() }, uSurf: { value: new THREE.Vector4() },
-    uFin: { value: new THREE.Vector4() }, uEye: { value: new THREE.Vector4() }, uSeed: { value: 0 },
+    uFin: { value: new THREE.Vector4() }, uEye: { value: new THREE.Vector4() }, uSeed: { value: 0 }, uQuilt: { value: new THREE.Vector3() }, uPores: { value: new THREE.Vector2() },
     uSutures: { value: [] }, uSutureCount: { value: 0 }, uRings: { value: [] }, uRingCount: { value: 0 },
   });
   const u = painter.uniforms;
@@ -497,6 +523,8 @@ export function paintSkin(renderer: THREE.WebGLRenderer, k: Skin, girth: readonl
   v4('uFin', k.finRays, k.finThin, k.limbJoints, k.limbThin);
   v4('uEye', k.pupil, k.compound, k.chitin, k.lateralLine);
   u.uSeed!.value = k.seed;
+  (u.uQuilt!.value as THREE.Vector3).set(...k.quilt);
+  (u.uPores!.value as THREE.Vector2).set(...k.pores);
   u.uSutures!.value = Array.from({ length: MAX_SUTURES }, (_, i) => k.sutures[i] ?? new THREE.Vector4());
   u.uSutureCount!.value = Math.min(MAX_SUTURES, k.sutures.length);
   u.uRings!.value = Array.from({ length: MAX_RINGS }, (_, i) => k.rings[i] ?? 9);

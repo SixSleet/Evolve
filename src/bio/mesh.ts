@@ -23,6 +23,8 @@ export const PART = {
   grasp: 5,
   /** Soft tentacle, frond or cirrus: sways. */
   soft: 6,
+  /** Jellyfish bell and whatever hangs from it: contracts towards the axis. */
+  bell: 7,
 } as const;
 
 export interface Rig {

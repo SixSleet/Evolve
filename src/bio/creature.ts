@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { lit, litDepth, mergeHooks, TANGENT_FRAME, translucency, WORLD_WRAP, type LitHooks } from '../gfx/lit';
-import { LAYER } from '../gfx/pipeline';
+import { LAYER, type Pipeline } from '../gfx/pipeline';
 import { paintSkin, type Skin, type SkinMaps } from './skin';
 
 /** How a body moves. Shared by every individual of a species. */
@@ -36,6 +36,8 @@ export interface CreatureModel {
   skin: Skin;
   girth: number[];
   motion: Motion;
+  /** How see-through the thin parts are, 0..1. */
+  clear?: number;
 }
 
 export interface Pose {
@@ -108,6 +110,20 @@ void animate(inout vec3 p, inout vec3 n) {
     float beyond = smoothstep(0.35, 0.65, t);
     joint(p, n, aKnee, ax, iAct.y * uGrab.y * beyond);
     joint(p, n, aPiv, ax, iAct.y * uGrab.x * smoothstep(0.0, 0.1, t));
+  } else if (kind > 6.5) {
+    // Bell: quick squeeze, slow recovery. The axis is y; t is 0 at the crown, 1 at the margin, above 1 below it.
+    float c = fract(iAnim.x / 6.2831853 - lag * 0.1);
+    float squeeze = (smoothstep(0.0, 0.28, c) - smoothstep(0.28, 1.0, c)) * iAnim.y;
+    float m = min(t, 1.0);
+    float r = length(p.xz);
+    p.xz *= 1.0 - 0.34 * squeeze * m * m;
+    p.y -= 0.12 * squeeze * m * r;
+    if (t > 1.0) {
+      float d = t - 1.0;
+      float w = uTime * 1.3 + lag * 6.0;
+      p.x += 0.1 * d * d * sin(w - d * 3.0) + 0.05 * d * sin(w * 0.6 + d * 7.0);
+      p.z += 0.1 * d * d * cos(w * 0.8 - d * 2.6) + 0.05 * d * cos(w * 0.7 + d * 6.0);
+    }
   } else if (kind > 5.5) {
     float w = uTime * 1.7 + lag;
     float a = uSway.x * t * (sin(w - t * uSway.y * 6.2832) + 0.5 * sin(w * 0.63 + 1.7 - t * uSway.y * 3.0));
@@ -145,7 +161,9 @@ export class Creature {
   private readonly m = new THREE.Matrix4();
   private readonly scale = new THREE.Vector3();
 
-  constructor(renderer: THREE.WebGLRenderer, readonly model: CreatureModel, private readonly capacity: number, light: LitHooks, textureSize = 1024) {
+  constructor(pipeline: Pipeline, readonly model: CreatureModel, private readonly capacity: number, light: LitHooks, textureSize = 1024) {
+    const renderer = pipeline.renderer;
+    const clear = model.clear ?? 0;
     const { motion: o, skin } = model;
     this.maps = paintSkin(renderer, skin, model.girth, textureSize);
     const g = (this.geometry = model.geometry);
@@ -177,8 +195,22 @@ export class Creature {
         normal = normalize(frame(normal, -vViewPosition, vSkin) * vec3(kxy, sqrt(max(0.04, 1.0 - dot(kxy, kxy)))));`,
       material: 'material.specularColor = mix(material.specularColor, vec3(0.06), smoothstep(0.2, 0.06, roughnessFactor)); material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);',
       occlusion: 'kDet.a',
-      final: translucency('kCol.a', 'diffuseColor.rgb * vec3(1.15, 1.0, 0.85)', 2.2),
+      final:
+        translucency('kCol.a', 'diffuseColor.rgb * vec3(1.15, 1.0, 0.85)', 2.2) +
+        (clear > 0
+          ? `
+        // Glassy tissue: look through it at the scene behind, bent by the surface.
+        vec2 suv = gl_FragCoord.xy / uResolution;
+        vec3 behind = textureLod(tBackdrop, clamp(suv - normal.xy * 0.03 * vec2(uResolution.y / uResolution.x, 1.0), 0.002, 0.998), 0.6).rgb;
+        float face = clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);
+        float see = uClear * mix(0.25, 1.0, face * face) * smoothstep(0.15, 0.8, kCol.a);
+        outgoingLight = mix(outgoingLight * 0.6, behind * mix(vec3(1.0), diffuseColor.rgb + 0.5, 0.45) + outgoingLight * 0.13, see);`
+          : ''),
     });
+    if (clear > 0) {
+      Object.assign(hooks.uniforms!, { tBackdrop: pipeline.backdrop, uResolution: pipeline.resolution, uClear: { value: clear } });
+      hooks.fragmentPars += '\nuniform sampler2D tBackdrop; uniform vec2 uResolution; uniform float uClear;';
+    }
     this.material = lit(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1, metalness: 0 }), hooks);
     // Shadows from the far side of the body: no self-shadow speckle on the lit side.
     this.material.shadowSide = THREE.BackSide;
@@ -190,7 +222,7 @@ export class Creature {
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;
-    this.mesh.layers.set(LAYER.opaque);
+    this.mesh.layers.set(clear > 0 ? LAYER.translucent : LAYER.opaque);
   }
 
   begin(): void {
