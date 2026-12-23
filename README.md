@@ -2,7 +2,7 @@
 
 **Play it in your browser: https://sixsleet.github.io/Evolve/**
 
-A browser game about the evolution of life. You start as a single cell at a hydrothermal vent, 4.2 billion years ago. Every time you reproduce, your DNA is copied with a few mistakes, and you choose which one to keep. Each mutation costs something, some close other paths for good, and what you have collected decides what you can become.
+A browser game about the evolution of life. You start as a single cell at a hydrothermal vent, 4.2 billion years ago. Every time you reproduce, your DNA is copied with a few mistakes, and you choose which one to keep. Each mutation costs something, some close other paths for good, and every one of them, from the very first, changes what your line can become billions of years later.
 
 Runs entirely in the browser with WebGL 2. No server, no account, no tracking. Progress is saved on your own machine.
 
@@ -51,14 +51,27 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | F, H, R, X, B | Feed, hide, rest, get away, get air |
 | Q, W, T, A, S, D | What your mutations let you do: fire poison darts, roll up, sting, dig in, light up a scent trail. The buttons appear once you carry the gene |
 | E | Divide or reproduce, when fully grown |
-| G | Look at your genome |
+| G | Look at your genome, and at your whole line from the first cell until today |
 | I | Instinct on or off. With instinct on, it runs from hunters, leaves harmful water and eats what comes close, without being told |
 | O | Settings |
 | P or Esc | Menu |
 
+## One line of DNA
+
+There is one line of DNA from the first cell to the end, and you see all of it from the start: every stage behind you, the one you are in, those that lie ahead, and the living species your line is on its way to.
+
+Each of the 292 mutations belongs to one of nine gene families: senses, movement, cover, energy, defence, togetherness, weapons, thrift, genome. What stands out in your line compared with others that came the same way decides, in every later stage:
+
+- **what you are born with**: two genes, handed down by your two strongest families. 41 of them cannot be had any other way
+- **which class comes easily**: choose it, and its next step is free
+- **which class is out of reach** (never the only way on)
+- **which species you turn into**: 147 real ones, from a heat-loving microbe to the barn owl. The ones you have found are kept in a list on the title page
+
+Old genes count for more than new ones. Select a mutation and the line shows at once what it changes: exchanging a single gene of the first cell alters a class in more than 80% of all lines and the final species in more than half. Click on any stage of the line to look into it.
+
 ## Classes
 
-In every stage your line can become one of three things. One mutation decides which, and it closes the other two for good. The rest of that class's mutations only make sense after it. There are 250 mutations in 12 lines, and 25 endings: each is a group that is alive today, or was.
+In every stage your line can become one of three things. One mutation decides which, and it closes the other two for good. The rest of that class's mutations only make sense after it. There are 12 lines and 25 endings: each is a group that is alive today, or was.
 
 | You are | Class 1 | Class 2 | Class 3 |
 | --- | --- | --- | --- |

@@ -35,6 +35,7 @@ describe.each(ids)('mutation tree: %s', (id) => {
 
   it('can reach every node from an empty genome', () => {
     for (const n of tree.nodes) {
+      if (n.heir) continue;
       const path = pathTo(tree, [n.id]);
       const genome: string[] = [];
       for (let guard = 0; guard < 20 && !genome.includes(n.id); guard++) {

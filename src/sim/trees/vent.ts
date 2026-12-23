@@ -91,6 +91,13 @@ export const LUCA: Tree = {
       fx: { 'armour+': 0.22, 'size*': 1.12, 'growth*': 0.94 },
     },
     {
+      id: 'sticky', branch: 'motion', kind: 'duplication', name: 'Sticky sugars', gene: 'exopolysaccharide genes',
+      gain: 'Threads of sugar glue sister cells to each other and to the warm rock.',
+      cost: 'You give away sugar, and drag some of it along.',
+      evidence: 'The white towers of the Lost City vents are covered with microbes that hold together in slime.',
+      fx: { 'armour+': 0.12, 'repair*': 1.18, 'speed*': 0.94 },
+    },
+    {
       id: 'pili', branch: 'motion', kind: 'duplication', name: 'Grappling threads', gene: 'type IV pilin (pilA)',
       gain: 'Threads that stick to things and reel in. You reach more food.',
       cost: 'Viruses use them as handles.',

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 
 const { icons } = createRequire(import.meta.url)(process.argv[2] ?? '@iconify-json/game-icons/icons.json');
 const text = readFileSync(new URL('../src/ui/glyphs.ts', import.meta.url), 'utf8');
-const list = text.slice(text.indexOf('= {'), text.indexOf('\n};'));
+const list = text.slice(text.indexOf('= {'), text.lastIndexOf('\n};'));
 const names = [...new Set([...list.matchAll(/: '([a-z0-9-]+)(?:@\d+)?'/g)].map((m) => m[1]))].sort();
 const missing = names.filter((n) => !icons[n]);
 if (missing.length) throw new Error(`Not in the set: ${missing.join(', ')}`);

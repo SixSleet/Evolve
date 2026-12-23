@@ -1,15 +1,19 @@
 import { ABILITIES } from '../sim/abilities';
 import { CLASSES, classOf, classTo } from '../sim/classes';
-import { blockedBy, isClosed, type Mutation, type Tree } from '../sim/genome';
-import { LINEAGES, type Transition } from '../sim/lineages';
+import { blockedBy, isClosed, pathTo, type Mutation, type Tree } from '../sim/genome';
+import { LINEAGES } from '../sim/lineages';
+import { FAMILIES, familyOf, included, inherited, ROOTS, stageNo, treeOf, type Line } from '../sim/heritage';
 import { aimOf, mutation, openRoads, roadsClosedBy, type Run } from '../sim/run';
+import { STAGES } from '../sim/stages';
 import { TRAIT_LABEL, type Traits, type TraitKey } from '../sim/traits';
-import { TREES } from '../sim/trees';
-import { fill, h, uiScale } from './dom';
+import type { LineageId } from '../sim/trees';
+import { fill, h, uiScale, type Child } from './dom';
 import { glyph } from './glyphs';
 import { coil, paint, type Helix } from './helix';
 import { icon } from './icons';
+import { bequest, chip, DnaLine, laterOn, lineAt } from './line';
 import { price } from './skills';
+import { ago } from './time';
 
 const KIND: Record<Mutation['kind'], string> = {
   point: 'Point mutation', duplication: 'Gene duplication', regulatory: 'Change in a gene switch', loss: 'Gene loss', transfer: 'Gene picked up from a neighbour', symbiosis: 'Living partner taken in', genome: 'Whole genome copied',
@@ -58,21 +62,25 @@ export interface EvolveHooks {
   tick(): void;
 }
 
-/** The mutation tree. Between generations it is where you choose; from the pause menu it is a map. */
+/** Your genome: the stage you are in as a helix of mutations, and above it the whole line it belongs to. Between generations it is where you choose. */
 export class EvolveScreen {
   readonly el: HTMLElement;
   private readonly map = h('div', { class: 'map', tabindex: '-1' });
   private readonly side = h('section', { class: 'side' });
-  private readonly roads = h('div', { class: 'roads' });
+  private readonly line = new DnaLine((l) => this.look(l));
   private picked: string | null = null;
   private run!: Run;
   private base!: Traits;
   private choosing = true;
-  private gap = 0;
   private pheno!: (g: readonly string[]) => Traits;
+  /** The stage on show, as this line finds it, and its mutations. */
+  private at!: Line;
+  private tree!: Tree;
+  /** What the roads of this stage take. */
+  private keys = new Set<string>();
 
   constructor(private readonly hooks: EvolveHooks) {
-    this.el = h('div', { class: 'evolve', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mutations' }, h('section', { class: 'tree' }, this.roads, this.map), this.side);
+    this.el = h('div', { class: 'evolve', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Your genome' }, h('section', { class: 'tree' }, this.map), this.line.el, this.side);
   }
 
   open(run: Run, phenotype: (g: readonly string[]) => Traits, choosing: boolean): void {
@@ -81,9 +89,10 @@ export class EvolveScreen {
     this.base = phenotype(run.genome);
     this.choosing = choosing;
     this.picked = null;
-    this.drawRoads();
+    this.set(run.lineage);
     this.drawSide();
     requestAnimationFrame(() => {
+      this.drawLine();
       this.drawTree();
       this.hooks.preview(run.genome);
       // Start at the top, and bring the mutations on offer into view.
@@ -94,72 +103,91 @@ export class EvolveScreen {
     });
   }
 
-  /** Lays the tree out again after the window changed size. */
+  /** Lays everything out again after the window changed size. */
   fit(): void {
-    if (this.el.isConnected) this.drawTree();
+    if (!this.el.isConnected) return;
+    this.drawLine();
+    this.drawTree();
   }
 
-  private state(tree: Tree, m: Mutation): string {
-    const g = this.run.genome;
+  /** Is the stage on show the one you live in? */
+  private get here(): boolean {
+    return this.at.lineage === this.run.lineage;
+  }
+  private set(l: LineageId): void {
+    this.at = lineAt(this.run, l);
+    this.tree = treeOf(this.at);
+    const mine = classOf(l, this.at.genome)?.road;
+    this.keys = new Set(LINEAGES[l].transitions.filter((t) => (mine ? t.id === mine : openRoads(this.at).includes(t))).flatMap((t) => pathTo(this.tree, t.needs)));
+  }
+  /** Opens another stage of the line: one you have lived, or one that lies ahead. */
+  private look(l: LineageId): void {
+    this.hooks.tick();
+    this.picked = null;
+    this.set(l);
+    this.drawLine();
+    this.drawTree();
+    this.drawSide();
+    this.map.scrollTop = 0;
+    this.hooks.preview(this.run.genome);
+  }
+
+  private state(m: Mutation): string {
+    const g = this.at.genome;
     if (g.includes(m.id)) return 'have';
-    if (isClosed(tree, g, m)) return 'closed';
-    if (this.choosing && this.run.offered?.includes(m.id)) return 'offer';
+    if (isClosed(this.tree, g, m)) return 'closed';
+    if (this.here && this.choosing && this.run.offered?.includes(m.id)) return 'offer';
     if ((m.needs ?? []).every((n) => g.includes(n))) return 'near';
     return 'far';
   }
 
-  /** The three classes: what each becomes, how far you are, and what a choice does to them. */
-  private drawRoads(): void {
-    const { lineage, genome } = this.run, L = LINEAGES[lineage], mine = classOf(lineage, genome);
-    const open = openRoads(this.run);
-    const losing = this.picked ? roadsClosedBy(this.run, this.picked) : [];
-    const has = (id: string) => genome.includes(id) || this.picked === id;
-    fill(this.roads, h('h2', {}, mine ? `Your class: ${mine.name}` : 'Three classes, and you can only be one'), L.transitions.map((t: Transition) => {
-      const c = classTo(lineage, t.id)!, shut = !open.includes(t), risk = losing.includes(t);
-      return h('button', { type: 'button', class: `class ${shut ? 'shut' : ''} ${risk ? 'risk' : ''} ${mine === c ? 'mine' : ''}`, 'data-class': c.road, 'aria-label': `${c.name}, becomes ${c.becomes}${shut ? ', closed' : ''}`, onclick: () => this.pick(c.sign, true) },
-        h('i', { class: 'bead' }, glyph(lineage, c.sign)),
-        h('span', {}, h('b', {}, c.name), h('span', { class: 'into' }, c.becomes),
-          shut ? h('small', {}, 'Closed for this line') : risk ? h('small', {}, 'This choice closes it') :
-            h('small', {}, 'Needs ', t.needs.map((n) => h('em', { class: has(n) ? 'done' : '' }, mutation(lineage, n).name)))));
-    }));
+  private drawLine(): void {
+    this.line.draw({ line: this.run, view: this.at.lineage, picked: this.here && this.picked && !this.run.genome.includes(this.picked) && this.state(mutation(this.run.lineage, this.picked)) !== 'closed' ? this.picked : null });
+  }
+
+  /** The heading of a class on its part of the helix: what it is called, what it becomes, and how it stands. */
+  private heading(road: string, tight: boolean): { cls: string; name: string; into: string; note: string } {
+    const { lineage, genome } = this.at, c = classTo(lineage, road)!, mine = classOf(lineage, genome), o = inherited(this.at);
+    const shut = !openRoads(this.at).some((t) => t.id === road), risk = this.here && !!this.picked && roadsClosedBy(this.run, this.picked).some((t) => t.id === road);
+    const note = mine === c ? 'your class' : shut ? (o.closed === road && !mine ? 'closed by your past' : 'closed') : risk ? 'this choice closes it' : o.favoured === road ? 'comes easily to your line' : '';
+    return { cls: mine === c ? 'mine' : shut ? 'shut' : risk ? 'risk' : o.favoured === road ? 'easy' : '', name: c.name, into: c.becomes, note: tight ? '' : note };
   }
 
   private drawTree(): void {
-    const tree: Tree = TREES[this.run.lineage], { lineage, genome } = this.run;
-    const room = this.map.clientWidth || (innerWidth * 0.6) / uiScale(), tall = this.map.clientHeight || (innerHeight * 0.85) / uiScale();
-    const q = coil(tree, room - 4, tall - 4);
-    // On a wide screen the body stands between the tree and the details, otherwise above the details.
-    this.gap = (room - q.width) * uiScale();
-    this.el.classList.toggle('wide', this.gap > 300);
-    this.el.style.setProperty('--tree', `${q.width * uiScale()}px`);
-    const label: Record<string, string> = { have: 'in your genome', closed: 'closed', offer: 'on offer now', near: 'did not occur this time', far: 'needs earlier mutations' };
+    const { lineage, genome } = this.at, tree = this.tree;
+    const room = this.map.clientWidth || (innerWidth * 0.34) / uiScale(), tall = this.map.clientHeight || (innerHeight * 0.95) / uiScale();
+    const q = coil(tree, room - 4, tall - 4), tight = q.label < 120 || q.row < 44;
+    const label: Record<string, string> = { have: 'in your genome', closed: 'closed', offer: 'on offer now', near: this.here ? 'did not occur this time' : 'within reach', far: 'needs earlier mutations' };
     const nodes = q.seats.map((s) => {
-      const st = this.state(tree, s.m), left = s.side < 0;
-      const wants = st === 'far' ? (s.m.needs ?? []).filter((n) => !genome.includes(n)).map((n) => mutation(lineage, n).name) : [];
+      const st = this.state(s.m), left = s.side < 0, born = genome.slice(0, this.at.born ?? 0).includes(s.m.id), key = this.keys.has(s.m.id);
+      // Everything on a class's own part needs the mutation that decides it: no need to say so each time.
+      const sign = classTo(lineage, s.m.branch)?.sign, wants = st === 'far' ? (s.m.needs ?? []).filter((n) => !genome.includes(n) && n !== sign).map((n) => mutation(lineage, n).name) : [];
       return h('button', {
-        type: 'button', class: `node ${st} ${left ? 'left' : ''} ${this.picked === s.m.id ? 'picked' : ''}`, 'data-id': s.m.id, 'aria-label': `${s.m.name}, ${label[st]}`, 'aria-pressed': this.picked === s.m.id ? 'true' : 'false',
+        type: 'button', class: `node ${st} ${left ? 'left' : ''} ${key ? 'key' : ''} ${born ? 'born' : ''} ${this.picked === s.m.id ? 'picked' : ''}`, 'data-id': s.m.id, 'aria-label': `${s.m.name}, ${label[st]}${key ? ', needed for the way on' : ''}`, 'aria-pressed': this.picked === s.m.id ? 'true' : 'false',
         style: { top: `${s.y}px`, [left ? 'right' : 'left']: `${(left ? q.width - s.x : s.x) - q.r}px` }, onclick: () => this.pick(s.m.id),
-      }, h('i', { class: 'bead' }, glyph(lineage, s.m.id)), h('span', {}, s.m.name, wants.length ? h('small', {}, `needs ${wants.join(' and ')}`) : null));
+      }, h('i', { class: 'bead' }, glyph(lineage, s.m.id)), h('span', {}, s.m.name, born ? h('small', {}, 'born with it') : wants.length ? h('small', {}, `needs ${wants.join(' and ')}`) : null));
     });
     const canvas = h('canvas', { 'aria-hidden': 'true', style: { width: `${q.width}px`, height: `${q.height}px` } });
     // The strands run in opposite directions, so each end has one 5′ and one 3′.
     const ends = ['5′', '3′', ...(q.turns.length % 2 ? ['3′', '5′'] : ['5′', '3′'])].map((t, i) =>
       h('span', { class: 'end', style: { left: `${q.axis + (i % 2 ? 44 : -44)}px`, top: `${i < 2 ? 1 : q.height - 19}px` } }, t));
-    fill(this.map, h('div', { class: `sheet ${q.label < 120 || q.row < 44 ? 'tight' : ''}`, style: { width: `${q.width}px`, height: `${q.height}px`, '--r': `${q.r}px`, '--label': `${q.label}px` } }, canvas,
+    fill(this.map, h('div', { class: `sheet ${tight ? 'tight' : ''}`, style: { width: `${q.width}px`, height: `${q.height}px`, '--r': `${q.r}px`, '--label': `${q.label}px` } }, canvas,
       q.turns.flatMap((u) => {
-        const c = classTo(lineage, u.id), mine = classOf(lineage, genome), look = !c ? '' : mine === c ? 'mine' : mine || isClosed(tree, genome, mutation(lineage, c.sign)) ? 'shut' : '';
-        const top = `${u.top + q.row * 0.06}px`;
-        return [h('span', { class: `branch ${look}`, style: { right: `${q.width - q.axis + 62}px`, top } }, u.name), c ? h('span', { class: `branch into ${look}`, style: { left: `${q.axis + 56}px`, top } }, c.becomes) : null];
+        const top = `${u.top + q.row * 0.06}px`, c = classTo(lineage, u.id);
+        if (!c) return h('span', { class: 'branch', style: { right: `${q.width - q.axis + 62}px`, top } }, u.name);
+        const k = this.heading(u.id, tight);
+        return [h('button', { type: 'button', class: `branch class ${k.cls}`, 'data-class': c.road, 'aria-label': `${k.name}, becomes ${k.into}${k.note ? `, ${k.note}` : ''}`, style: { right: `${q.width - q.axis + 62}px`, top }, onclick: () => this.pick(c.sign, true) }, k.name),
+          h('span', { class: `branch into ${k.cls}`, style: { left: `${q.axis + 56}px`, top } }, k.into, k.note ? h('small', {}, k.note) : null)];
       }), nodes, ends));
-    this.animate(canvas, q, tree);
+    this.animate(canvas, q);
   }
 
-  /** Repaints the helix while it is on screen. */
-  private animate(canvas: HTMLCanvasElement, q: Helix, tree: Tree): void {
+  /** Repaints the helix and the line while they are on screen. */
+  private animate(canvas: HTMLCanvasElement, q: Helix): void {
     const c = canvas.getContext('2d')!, k = Math.min(3, (devicePixelRatio || 1) * uiScale()), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     canvas.width = Math.round(q.width * k);
     canvas.height = Math.round(q.height * k);
-    let last = -1e9, lost = 0, own: [number, number, number] | null = null, shown: string | null = null;
+    let last = -1e9, lost = 0, own: [number, number, number] | null = null, shown: string | null | undefined;
     const draw = (now: number) => {
       // Gone from the page, not only waiting to be put there.
       if (!canvas.isConnected && ++lost > 90) return;
@@ -169,7 +197,8 @@ export class EvolveScreen {
       shown = this.picked;
       own ??= (getComputedStyle(canvas).color.match(/[\d.]+/g) ?? ['154', '220', '174']).slice(0, 3).map(Number) as [number, number, number];
       c.setTransform(k, 0, 0, k, 0, 0);
-      paint(c, q, { state: (m) => this.state(tree, m), picked: this.picked, own }, still ? 0 : now / 1000);
+      paint(c, q, { state: (m) => this.state(m), picked: this.picked, own }, still ? 0 : now / 1000);
+      this.line.paint(still ? 0 : now / 1000);
     };
     requestAnimationFrame(draw);
   }
@@ -177,72 +206,112 @@ export class EvolveScreen {
   private pick(id: string, show = false): void {
     this.hooks.tick();
     this.picked = id;
-    this.drawRoads();
     for (const n of Array.from(this.map.querySelectorAll<HTMLElement>('.node'))) {
       const on = n.dataset.id === id;
       n.classList.toggle('picked', on);
       n.setAttribute('aria-pressed', String(on));
-      if (on && show) n.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      if (on && show) n.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
+    for (const b of Array.from(this.map.querySelectorAll<HTMLElement>('.class'))) {
+      const { cls } = this.heading(b.dataset.class!, true);
+      for (const x of [b, b.nextElementSibling]) for (const y of ['mine', 'shut', 'risk', 'easy']) x?.classList.toggle(y, y === cls);
+    }
+    this.drawLine();
     this.drawSide();
-    const st = this.state(TREES[this.run.lineage], mutation(this.run.lineage, id));
+    const st = this.state(mutation(this.at.lineage, id));
     this.hooks.preview(st === 'offer' ? [...this.run.genome, id] : this.run.genome);
   }
 
   private drawSide(): void {
-    const tree: Tree = TREES[this.run.lineage], run = this.run;
-    const n = run.offered?.length ?? 0, { road, ready } = aimOf(run);
-    if (!this.picked) {
-      const go = ready && road ? h('button', { type: 'button', class: 'go', onclick: () => this.hooks.leave() }, `${road.name} now`) : null;
-      const onward = ready && road ? h('div', { class: 'decides' }, h('b', {}, `The way on is open: ${road.name.toLowerCase()}`), h('p', {}, road.how)) : null;
-      const same = (cls: string, text: string) => h('button', { type: 'button', class: cls, onclick: () => this.hooks.choose(null) }, text);
-      fill(this.side,
-        !this.choosing ? [h('h1', {}, 'Your genome so far'), onward, h('p', {}, run.genome.length ? `${run.genome.length} ${run.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage. Select any of them to read what it does.` : 'No mutations in this lineage yet. The first choice comes when you reproduce.')]
-          : !n ? [h('h1', {}, 'Your line has learned all there is to learn here'), onward, h('p', {}, 'None of your daughters differs in a way that would help.')]
-            : [h('h1', {}, 'Your offspring are not all alike'),
-              h('p', {}, `Copying DNA is never perfect. Among ${this.crowd()} daughters, ${n} ${n === 1 ? 'mutation' : 'mutations'} turned up that ${n === 1 ? 'does' : 'do'} something useful. Pick the one your line will carry.`), onward,
-              onward ? null : h('p', {}, classOf(run.lineage, run.genome) ? 'Your class decides what your line becomes. Its own mutations are on its part of the helix.' : `Three of them decide your class, and with it what you become: ${CLASSES[run.lineage]!.map((c) => c.name.toLowerCase()).join(', ')}. Taking one closes the other two.`),
-              h('p', { class: 'dim' }, onward ? 'You can also stay a while and take more mutations first.' : 'Every choice has a price, and some rule out others for good.')],
-        !this.choosing ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(null) }, 'Back'), go && h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.leave() }, `${road!.name} now`))
-          : h('div', { class: 'acts' }, go, same('quiet', n || !go ? 'Pass on an unchanged genome' : 'Divide without a change')));
-      return;
-    }
-    const m = mutation(run.lineage, this.picked);
-    const st = this.state(tree, m);
+    if (!this.here) this.drawOther();
+    else if (this.picked) this.drawMutation(this.picked);
+    else this.drawNow();
+  }
+  /** The text scrolls, what can be done stays in sight. */
+  private tell(text: Child, foot: (HTMLElement | null)[]): void {
+    fill(this.side, h('div', { class: 'text' }, text), foot.some(Boolean) ? h('div', { class: 'acts' }, foot) : null);
+  }
+
+  /** What there is to decide. */
+  private drawNow(): void {
+    const run = this.run, n = run.offered?.length ?? 0, { road, ready } = aimOf(run);
+    const go = ready && road ? h('button', { type: 'button', class: 'go', onclick: () => this.hooks.leave() }, `${road.name} now`) : null;
+    const onward = ready && road ? h('div', { class: 'decides' }, h('b', {}, `The way on is open: ${road.name.toLowerCase()}`), h('p', {}, road.how)) : null;
+    const same = (cls: string, text: string) => h('button', { type: 'button', class: cls, onclick: () => this.hooks.choose(null) }, text);
+    const past = run.genome.length === run.born ? bequest(run) : null;
+    this.tell([
+      !this.choosing ? [h('h1', {}, 'Your genome so far'), onward, h('p', {}, run.genome.length ? 'Select a mutation to read what it does, or a stage of the line above to see what lies behind you and what is still to come.' : 'No mutations in this lineage yet. The first choice comes when you reproduce.')]
+        : !n ? [h('h1', {}, 'Your line has learned all there is to learn here'), onward, h('p', {}, 'None of your daughters differs in a way that would help.')]
+          : [h('h1', {}, 'Your offspring are not all alike'),
+            h('p', {}, `Among ${this.crowd()} daughters, ${n} ${n === 1 ? 'mutation' : 'mutations'} turned up that ${n === 1 ? 'does' : 'do'} something useful. Pick the one your line will carry, for good: it also decides what your line can become later on.`), onward,
+            onward ? null : h('p', {}, classOf(run.lineage, run.genome) ? 'Your class decides what your line becomes. Its own mutations are on its part of the helix.' : `Some of them decide your class: ${CLASSES[run.lineage]!.filter((c) => openRoads(run).some((t) => t.id === c.road)).map((c) => c.name.toLowerCase()).join(', ')}. Taking one closes the others.`)],
+      past], !this.choosing ? [h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(null) }, 'Back'), go && h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.leave() }, `${road!.name} now`)]
+      : [go, same('quiet', n || !go ? 'Pass on an unchanged genome' : 'Divide without a change')]);
+  }
+
+  /** A stage behind you, or one that lies ahead. */
+  private drawOther(): void {
+    const { lineage } = this.at, L = LINEAGES[lineage], st = STAGES[L.stage], was = stageNo(lineage) < stageNo(this.run.lineage), now = LINEAGES[this.run.lineage].name;
+    const m = this.picked ? mutation(lineage, this.picked) : null, cls = classOf(lineage, this.at.genome), own = this.at.genome.slice(this.at.born ?? 0);
+    this.tell(
+      m ? this.describe(m) : [h('h1', {}, L.name), h('p', { class: 'gene' }, `${st.title}, ${ago(st.from)}`), h('p', {}, L.what),
+        was ? h('p', {}, `You took ${own.length} ${own.length === 1 ? 'mutation' : 'mutations'} here${cls ? ` and became ${/^[aeiou]/i.test(cls.name) ? 'an' : 'a'} ${cls.name.toLowerCase()}` : ''}. Every one of them still counts.`) : null,
+        bequest(this.at, was) ?? h('p', {}, was ? 'This is where your line began. Nothing came before it.' : 'With no mutations yet, your line has nothing to hand on.'),
+        was ? null : h('p', { class: 'dim' }, 'This is how it would begin with the genes you have now. Every mutation you still take can change it.')],
+      [h('button', { type: 'button', class: 'go', onclick: () => this.look(this.run.lineage) }, `Back to ${now}`)]);
+  }
+
+  /** What a mutation is, wherever it stands. */
+  private describe(m: Mutation): (HTMLElement | null)[] {
+    const { lineage, genome } = this.at, st = this.state(m), f = familyOf(lineage, m.id);
+    const decides = CLASSES[lineage]!.find((c) => c.sign === m.id), able = ABILITIES[lineage].find((a) => a.id === m.id);
+    const road = this.keys.has(m.id) ? openRoads(this.at).filter((t) => pathTo(this.tree, t.needs).includes(m.id)).map((t) => t.name.toLowerCase()) : [];
+    const more = st === 'closed' || st === 'have' ? null : included(this.at, m.id);
+    return [
+      h('div', { class: `mutant ${st}` }, h('i', { class: 'bead' }, glyph(lineage, m.id)), h('h1', {}, m.name)),
+      h('p', { class: 'gene' }, chip(f), h('span', {}, `${KIND[m.kind]} in ${m.gene}. Family: ${FAMILIES[f].name}.`)), strand(m),
+      decides ? h('div', { class: 'decides' }, h('b', {}, `${st === 'have' ? 'Your class' : 'Decides your class'}: ${decides.name}`), h('p', {}, decides.text), h('p', {}, `You evolve into: ${decides.becomes}.`), more ? h('p', { class: 'gain' }, `It runs in your family: ${mutation(lineage, more).name} comes with it.`) : null) : null,
+      road.length && st !== 'have' ? h('p', { class: 'needed' }, `Needed to ${road.join(' or ')}.`) : null,
+      h('p', { class: 'gain' }, m.gain), h('p', { class: 'cost' }, m.cost),
+      able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${genome.includes(m.id) ? 'Action' : 'New action'}: ${able.label}`), able.text, ' ', h('span', {}, price(able)))) : null,
+    ];
+  }
+
+  private drawMutation(id: string): void {
+    const tree = this.tree, run = this.run, m = mutation(run.lineage, id), st = this.state(m);
     const after = st === 'have' ? this.base : this.pheno([...run.genome, m.id]);
     const before = st === 'have' ? this.pheno(run.genome.filter((g) => g !== m.id)) : this.base;
-    const closes = st === 'have' || st === 'closed' ? [] : roadsClosedBy(run, m.id);
-    const rivals = st === 'have' || st === 'closed' ? [] : tree.nodes.filter((x) => (m.excludes?.includes(x.id) || x.excludes?.includes(m.id)) && !isClosed(tree, run.genome, x));
+    const free = st !== 'have' && st !== 'closed', closes = free ? roadsClosedBy(run, m.id) : [];
+    const rivals = free ? tree.nodes.filter((x) => (m.excludes?.includes(x.id) || x.excludes?.includes(m.id)) && !isClosed(tree, run.genome, x)) : [];
     const blocker = blockedBy(tree, run.genome, m) ?? isClosed(tree, run.genome, m);
-    const able = ABILITIES[run.lineage].find((a) => a.id === m.id);
     const decides = CLASSES[run.lineage]!.find((c) => c.sign === m.id), signs = CLASSES[run.lineage]!.map((c) => c.sign);
     const missing = (m.needs ?? []).filter((x) => !run.genome.includes(x)).map((x) => mutation(run.lineage, x).name);
-    fill(this.side,
-      h('div', { class: `mutant ${st}` }, h('i', { class: 'bead' }, glyph(run.lineage, m.id)), h('h1', {}, m.name)),
-      h('p', { class: 'gene' }, `${KIND[m.kind]} in ${m.gene}`), strand(m),
-      decides ? h('div', { class: 'decides' }, h('b', {}, `${st === 'have' ? 'Your class' : 'Decides your class'}: ${decides.name}`), h('p', {}, decides.text), h('p', {}, `You evolve into: ${decides.becomes}.`)) : null,
-      h('p', { class: 'gain' }, m.gain), h('p', { class: 'cost' }, m.cost),
-      able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${st === 'have' ? 'Action' : 'New action'}: ${able.label}`), able.text, ' ', h('span', {}, price(able)))) : null,
+    const born = run.genome.slice(0, run.born).includes(m.id);
+    const why = st === 'offer' ? null : h('p', { class: 'why' }, born ? 'Your line was born with it.' : st === 'have' ? 'Already in your genome.' : st === 'closed' ? this.shut(blocker) : missing.length ? `Needs ${missing.join(' and ')} first.` : this.choosing ? 'Possible, but it did not turn up this generation. A larger population finds more mutations.' : 'One step away. It may turn up when you next reproduce.');
+    this.tell([this.describe(m),
       h('ul', { class: 'traits' }, changes(before, after).map((c) => h('li', { class: c.good ? 'good' : 'bad' }, h('span', {}, c.label), h('b', {}, c.text)))),
       closes.length || rivals.length || m.closes ? h('div', { class: 'closing' },
         m.closes ? h('p', {}, m.closes) : null,
         ((r) => (r.length ? h('p', {}, `You can never take: ${r.map((x) => x.name).join(', ')}.`) : null))(rivals.filter((x) => !(decides && signs.includes(x.id)))),
         closes.length ? h('p', { class: 'shutting' }, `Closes for good: ${closes.map((t) => classTo(run.lineage, t.id)!.name).join(' and ')}.`) : null,
-        m.becomes && !openRoads({ lineage: run.lineage, genome: [...run.genome, m.id] }).length ? h('p', {}, `If you stop here, your descendants are ${m.becomes}.`) : null) : null,
-      h('p', { class: 'evidence' }, m.evidence),
-      st === 'offer' ? h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(m.id) }, 'Take this mutation')
-        : h('p', { class: 'why' }, st === 'have' ? 'Already in your genome.' : st === 'closed' ? `Closed: your line has ${blocker?.name.toLowerCase() ?? 'taken another road'}.` : missing.length ? `Needs ${missing.join(' and ')} first.` : this.choosing ? 'Possible, but it did not turn up this generation. A larger population finds more mutations.' : 'One step away. It may turn up when you next reproduce.'),
-      this.choosing ? null : h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.choose(null) }, 'Back'));
-    this.side.scrollTop = 0;
+        m.becomes && !openRoads({ ...run, genome: [...run.genome, m.id] }).length ? h('p', {}, `If you stop here, your descendants are ${m.becomes}.`) : null) : null,
+      free ? laterOn(run, m.id) : null,
+      h('p', { class: 'evidence' }, m.evidence)],
+    [why, st === 'offer' ? h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(m.id) }, 'Take this mutation') : null, this.choosing ? null : h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.choose(null) }, 'Back')]);
   }
+  /** Why something can no longer be had. */
+  private shut(by: Mutation | null): string {
+    const c = by?.barred ? CLASSES[this.at.lineage]!.find((k) => k.sign === by.id) : null;
+    if (c) return `Closed by your past: your line has too little ${ROOTS[this.at.lineage][c.road]!.map((f) => FAMILIES[f].name).join(' and ')} for it.`;
+    return `Closed: your line has ${by?.name.toLowerCase() ?? 'taken another road'}.`;
+  }
+
   /** The part of the window left free for the living body, in pixels. */
   stage(): { x: number; y: number; w: number; h: number } {
-    const r = this.side.getBoundingClientRect();
-    if (this.gap > 300) return { x: r.left - this.gap, y: 0, w: this.gap, h: innerHeight };
-    return { x: r.left, y: 0, w: r.width, h: Math.max(120, r.top) };
+    const a = this.map.getBoundingClientRect(), b = this.side.getBoundingClientRect(), top = this.line.el.getBoundingClientRect().bottom;
+    return { x: a.right, y: top, w: Math.max(120, b.left - a.right), h: Math.max(120, innerHeight - top) };
   }
   private crowd(): string {
     return (Math.round((this.run.population / 100) * 90 + 10) * 1e6).toLocaleString('en-US');
   }
 }
-

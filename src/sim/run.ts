@@ -2,6 +2,7 @@
 import { Rng } from '../core/rng';
 import { isClosed, offer, pathTo, reachable, type Mutation } from './genome';
 import { CLASSES, classOf } from './classes';
+import { included, inherited, treeOf, worth, type Line } from './heritage';
 import { ENDINGS, LINEAGES, type EndingId, type Transition } from './lineages';
 import { STAGES } from './stages';
 import type { Fx } from './traits';
@@ -14,6 +15,8 @@ export interface Chapter {
   lineage: LineageId;
   genome: string[];
   deaths: number;
+  /** How many of these it was born with. */
+  born?: number;
 }
 
 export interface Run {
@@ -21,6 +24,8 @@ export interface Run {
   seed: number;
   lineage: LineageId;
   genome: string[];
+  /** How many of these it was born with: the first ones. */
+  born: number;
   /** 0..100. Decides how many mutants there are to choose from. */
   population: number;
   /** Generations played in this stage. */
@@ -38,7 +43,7 @@ export interface Run {
 }
 
 export function newRun(seed: number): Run {
-  return { v: 1, seed, lineage: 'luca', genome: [], population: 60, generation: 0, deaths: 0, extinctions: 0, offered: null, path: [], genes: {}, ending: null, met: [], seconds: 0 };
+  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, population: 60, generation: 0, deaths: 0, extinctions: 0, offered: null, path: [], genes: {}, ending: null, met: [], seconds: 0 };
 }
 
 export const nodesOf = (id: LineageId): Mutation[] => TREES[id].nodes;
@@ -46,10 +51,10 @@ export const mutation = (id: LineageId, m: string): Mutation => nodesOf(id).find
 
 /** What earlier stages left in the genome for good. */
 export function legacyOf(run: Run): Fx[] {
-  return run.path.flatMap((c) => c.genome.map((g) => mutation(c.lineage, g).legacy).filter((x): x is Fx => !!x));
+  return [...run.path.flatMap((c) => c.genome.map((g) => mutation(c.lineage, g).legacy).filter((x): x is Fx => !!x)), ...worth(run)];
 }
 
-export const ageOf = (run: Run): number => Math.min(1, run.genome.length / PACE);
+export const ageOf = (run: Run): number => Math.min(1, Math.max(0, run.genome.length - run.born) / PACE);
 
 /** Million years ago. */
 export function yearOf(run: Run): number {
@@ -58,23 +63,23 @@ export function yearOf(run: Run): number {
 }
 
 /** Major transitions that this genome has not yet ruled out. */
-export function openRoads(run: Pick<Run, 'lineage' | 'genome'>): Transition[] {
-  const tree = TREES[run.lineage];
+export function openRoads(run: Line): Transition[] {
+  const tree = treeOf(run);
   return LINEAGES[run.lineage].transitions.filter((t) => t.needs.every((n) => run.genome.includes(n) || !isClosed(tree, run.genome, tree.nodes.find((m) => m.id === n)!)));
 }
-export function readyRoads(run: Pick<Run, 'lineage' | 'genome'>): Transition[] {
+export function readyRoads(run: Line): Transition[] {
   return LINEAGES[run.lineage].transitions.filter((t) => t.needs.every((n) => run.genome.includes(n)));
 }
 
 /** Mutations that lead towards a transition that is still possible. */
-export function keyMutations(run: Pick<Run, 'lineage' | 'genome'>): string[] {
-  const tree = TREES[run.lineage];
+export function keyMutations(run: Line): string[] {
+  const tree = treeOf(run);
   return [...new Set(openRoads(run).flatMap((t) => pathTo(tree, t.needs)))];
 }
 
 /** Which roads would close if this mutation were taken. */
-export function roadsClosedBy(run: Pick<Run, 'lineage' | 'genome'>, id: string): Transition[] {
-  const after = openRoads({ lineage: run.lineage, genome: [...run.genome, id] });
+export function roadsClosedBy(run: Line, id: string): Transition[] {
+  const after = openRoads({ ...run, genome: [...run.genome, id] });
   return openRoads(run).filter((t) => !after.includes(t));
 }
 
@@ -86,34 +91,38 @@ export interface Aim {
   ready: boolean;
 }
 /** What the line is working towards. */
-export function aimOf(run: Pick<Run, 'lineage' | 'genome'>): Aim {
+export function aimOf(run: Line): Aim {
   const open = openRoads(run), mine = classOf(run.lineage, run.genome)?.road;
   const road = open.find((t) => t.id === mine) ?? (open.length === 1 ? open[0]! : null);
   const needs = road ? pathTo(TREES[run.lineage], road.needs).map((id) => ({ id, done: run.genome.includes(id) })) : [];
   return { road, needs, ready: !!road && needs.every((n) => n.done) };
 }
 /** Nothing is left to take here. */
-export const spent = (run: Pick<Run, 'lineage' | 'genome'>): boolean => !reachable(TREES[run.lineage], run.genome).length;
+export const spent = (run: Line): boolean => !reachable(treeOf(run), run.genome).length;
 
 /** Decides which mutations turned up among the offspring. Calling it twice gives the same answer. */
 export function conceive(run: Run, mutability: number): string[] {
   if (run.offered) return run.offered;
   const rng = new Rng(run.seed * 7919 + run.path.length * 104729 + run.generation * 1299709 + run.extinctions * 15485863);
-  const tree = TREES[run.lineage], got = offer(tree, run.genome, keyMutations(run), run.population, mutability, rng);
+  const tree = treeOf(run), got = offer(tree, run.genome, keyMutations(run), run.population, mutability, rng);
   // Until a class is chosen, every class within reach is there to choose.
   const signs = classOf(run.lineage, run.genome) ? [] : CLASSES[run.lineage]!.map((c) => c.sign);
   run.offered = reachable(tree, run.genome).map((m) => m.id).filter((id) => got.includes(id) || signs.includes(id));
   return run.offered;
 }
 
-export function reproduce(run: Run, pick: string | null): void {
+/** Hands the genome on, with at most one change. Returns the step that came with it because it runs in the family. */
+export function reproduce(run: Run, pick: string | null): string | null {
+  let more: string | null = null;
   if (pick) {
-    if (!reachable(TREES[run.lineage], run.genome).some((m) => m.id === pick)) throw new Error(`${pick} is not one step away`);
-    run.genome.push(pick);
+    if (!reachable(treeOf(run), run.genome).some((m) => m.id === pick)) throw new Error(`${pick} is not one step away`);
+    more = included(run, pick);
+    run.genome.push(pick, ...(more ? [more] : []));
   }
   run.offered = null;
   run.generation++;
   run.population = Math.min(100, run.population + 12 + (100 - run.population) * 0.2);
+  return more;
 }
 
 export interface Loss {
@@ -128,15 +137,21 @@ export function die(run: Run): Loss {
   run.population -= 22;
   if (run.population > 0) return { extinct: false, lost: [] };
   run.extinctions++;
-  const keep = Math.floor(run.genome.length / 2);
+  const keep = Math.max(run.born, Math.floor(run.genome.length / 2));
   const lost = run.genome.splice(keep);
   run.population = 48;
   run.offered = null;
   return { extinct: true, lost };
 }
 
+/** What a line starts a stage with. */
+function beBorn(run: Run): void {
+  run.genome = inherited(run).born.map((b) => b.id);
+  run.born = run.genome.length;
+}
+
 export function cross(run: Run, t: Transition): void {
-  run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths });
+  run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths, born: run.born });
   run.deaths = 0;
   run.offered = null;
   run.genes = {};
@@ -145,7 +160,7 @@ export function cross(run: Run, t: Transition): void {
     return;
   }
   run.lineage = t.to!;
-  run.genome = [];
+  beBorn(run);
   run.generation = 0;
   run.population = 72;
 }
@@ -155,12 +170,13 @@ export function rewind(run: Run, chapter: number): void {
   const c = run.path[chapter];
   if (!c) throw new Error(`no chapter ${chapter}`);
   run.path = run.path.slice(0, chapter);
-  Object.assign(run, { lineage: c.lineage, genome: [], population: 72, generation: 0, deaths: 0, offered: null, genes: {}, ending: null });
+  Object.assign(run, { lineage: c.lineage, population: 72, generation: 0, deaths: 0, offered: null, genes: {}, ending: null });
+  beBorn(run);
 }
 
 /** The line stops changing, and is still here today. */
 export function stay(run: Run): void {
-  run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths });
+  run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths, born: run.born });
   run.offered = null;
   run.ending = 'stayed';
 }
@@ -222,7 +238,8 @@ export function parse(raw: string): Run | null {
     if (!ok(r.lineage, r.genome) || !r.path.every((c) => ok(c.lineage, c.genome))) return null;
     if (r.ending && r.ending !== 'stayed' && !(r.ending in ENDINGS)) return null;
     // The trees may have changed since this was saved: keep, in their order, the mutations that still fit together.
-    const kept: string[] = [];
+    const born = Math.min(r.genome.length, Math.max(0, Math.floor(Number(r.born) || 0)));
+    const kept: string[] = r.genome.slice(0, born);
     for (let go = true; go;) {
       const next = r.genome.find((id) => !kept.includes(id) && reachable(TREES[r.lineage], kept).some((m) => m.id === id));
       go = next !== undefined;
@@ -231,7 +248,7 @@ export function parse(raw: string): Run | null {
     if (kept.length !== r.genome.length) r.offered = null;
     r.genome = kept;
     const base = newRun(Number(r.seed) || 1);
-    return { ...base, ...r, population: Math.min(100, Math.max(1, Number(r.population) || 60)), met: Array.isArray(r.met) ? r.met : [], genes: r.genes ?? {} };
+    return { ...base, ...r, born, population: Math.min(100, Math.max(1, Number(r.population) || 60)), met: Array.isArray(r.met) ? r.met : [], genes: r.genes ?? {} };
   } catch {
     return null;
   }

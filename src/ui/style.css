@@ -274,7 +274,12 @@ dt { font-weight: 600; } dd { margin: 0; color: var(--soft); }
 input { accent-color: var(--paper); }
 .sheetpage { position: absolute; inset: 0; display: grid; place-items: center start; overflow-y: auto; padding: clamp(16px, 5vh, 72px) clamp(16px, 5vw, 72px); padding-left: calc(var(--side) + clamp(16px, 5vw, 72px)); }
 .card { max-width: 35rem; display: grid; gap: 15px; }
-.card.wide { max-width: 44rem; }
+.card.wide { max-width: 62rem; }
+.card.wide > p, .card.wide > .bequest { max-width: 44rem; }
+.card .line { height: 230px; margin: 6px 0 0; }
+/* On arrival the line stands beside the story. */
+.story > .line { position: absolute; right: calc(var(--side) + var(--pad)); top: clamp(20px, 6vh, 60px); width: calc((100vw - var(--side) * 2) * 0.53); height: clamp(190px, 26vh, 262px); margin: 0; }
+.tiny .story > .line { display: none; }
 .card h2 { margin-top: 8px; }
 .card .cost, .lead .cost { color: var(--bad); }
 .jump { font-size: 1.1rem; }
@@ -285,30 +290,66 @@ input { accent-color: var(--paper); }
 .trail span { color: var(--soft); font-size: 0.92rem; }
 
 /* --- the mutation tree ------------------------------------------------------------ */
-.evolve { position: absolute; inset: 0; padding: 0 var(--side); display: grid; grid-template-columns: minmax(0, 1fr) calc(clamp(310px, 26vw, 23.5rem) * var(--ui)); grid-template-rows: minmax(0, 1fr); background: linear-gradient(90deg, rgb(9 26 30 / 0.86) 45%, rgb(9 26 30 / 0.2) 62%, rgb(9 26 30 / 0.45)); }
-.evolve.wide { background: linear-gradient(90deg, rgb(9 26 30 / 0.88) calc(var(--side) + var(--tree) * 0.8), rgb(9 26 30 / 0.12) calc(var(--side) + var(--tree) + 190px), transparent max(74%, calc(var(--side) + var(--tree) + 260px)), rgb(9 26 30 / 0.35)); }
-.evolve.wide .sheet { margin-left: 0; }
+.evolve { --tall: calc(clamp(174px, 25.5vh, 262px) * var(--ui)); --left: min(calc((100vw - var(--side) * 2) * 0.355), calc(41rem * var(--ui))); position: absolute; inset: 0; padding: 0 var(--side); display: grid; grid-template-columns: var(--left) minmax(0, 1fr) calc(clamp(300px, 25.5vw, 23.5rem) * var(--ui)); grid-template-rows: var(--tall) minmax(0, 1fr);
+  background: linear-gradient(180deg, rgb(9 26 30 / 0.9) calc(var(--tall) * 0.86), transparent calc(var(--tall) + 70px)), linear-gradient(90deg, rgb(9 26 30 / 0.9) calc(var(--side) + var(--left) * 0.84), rgb(9 26 30 / 0.1) calc(var(--side) + var(--left) + 170px), transparent 70%, rgb(9 26 30 / 0.4)); }
 .evolve > * { zoom: var(--ui); }
-.tree { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; padding: var(--pad) 0 0 var(--pad); }
-.roads { display: flex; flex-wrap: wrap; gap: 6px 26px; align-items: baseline; padding: 0 var(--pad) 12px 0; }
-.roads h2 { flex: 0 0 100%; }
-.class { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 11px; align-items: start; align-self: flex-start; text-shadow: 0 0 5px rgb(9 26 30 / 0.95), 0 0 14px rgb(9 26 30 / 0.9); flex: 1 1 15rem; max-width: 23rem; padding: 5px 8px 5px 3px; border: 0; border-radius: 3px; background: none; color: var(--paper); font: inherit; font-size: 0.92rem; line-height: 1.32; text-align: left; cursor: pointer; }
-.class .bead { --r: 21px; margin: 5px 0 0 3px; }
-.class b, .class .into, .class small { display: block; }
-.class b { font-size: 1.04rem; }
-.class .into { color: var(--soft); }
-.class small { font-size: 0.84rem; color: var(--mute); }
-.class em { font-style: normal; }
-.class em + em::before { content: ', '; color: var(--mute); }
-.class em.done { color: var(--good); }
-.class:hover { background: rgb(180 200 197 / 0.1); }
-.class.mine .bead { background: var(--era); color: var(--on-era); }
-.class.shut { opacity: 0.5; }
-.class.shut b { text-decoration: line-through; }
-.class.risk b, .class.risk small { color: var(--bad); }
-.compact .class { font-size: 0.84rem; line-height: 1.24; }
-.compact .class .bead { --r: 17px; }
-.compact .roads { padding-bottom: 4px; }
+.tree { grid-row: 1 / -1; display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; padding: 10px 0 0 var(--pad); }
+
+/* The whole line: a strip across the top. */
+.line { grid-column: 2 / -1; position: relative; min-width: 0; margin: 10px var(--pad) 0 18px; }
+.line canvas { position: absolute; left: 0; top: 0; color: var(--era); pointer-events: none; }
+.stop { position: absolute; padding: 0 0 0 6px; border-radius: 4px; text-align: left; line-height: 1.18; font-size: 0.8rem; color: var(--soft); overflow: hidden; }
+.stop b, .stop small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stop small { font-size: 0.72rem; color: var(--mute); }
+button.stop:hover { background: rgb(180 200 197 / 0.1); }
+.stop.open { background: rgb(180 200 197 / 0.14); box-shadow: inset 0 -2px 0 var(--paper); }
+.stop.past, .stop.here { color: var(--paper); }
+.stop.here small { color: var(--paper); font-weight: 640; }
+.stop.maybe { opacity: 0.72; }
+.stop.lost { opacity: 0.3; }
+.stop.stirs small { color: var(--paper); font-weight: 640; }
+.gift { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; display: grid; place-items: center; background: #0f2b31; color: var(--f); box-shadow: 0 0 0 1.5px var(--f), 0 0 0 3.5px rgb(9 26 30 / 0.75); pointer-events: none; }
+.gift.past, .gift.here { background: var(--f); color: #0d2227; }
+.gift.maybe { opacity: 0.55; }
+.gift.stirs { animation: stir 1.5s ease-in-out infinite; }
+@keyframes stir { 50% { box-shadow: 0 0 0 2.5px var(--f), 0 0 16px 6px var(--f); } }
+.fam { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 3px; color: var(--f); background: rgb(180 200 197 / 0.1); }
+.fam .glyph { width: 82%; height: 82%; }
+.families { position: absolute; left: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 10px; font-size: 0.78rem; line-height: 1.2; color: var(--soft); }
+.families li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.families span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.families b { font-variant-numeric: tabular-nums; }
+.families .none { color: var(--mute); }
+.families .top { color: var(--paper); }
+.families .top .fam { background: var(--f); color: #0d2227; }
+.families em { font-style: normal; font-weight: 640; color: var(--good); }
+.today { position: absolute; top: 0; display: grid; align-content: center; justify-items: start; line-height: 1.32; }
+.today p { font-size: 0.86rem; color: var(--soft); }
+.today b { font-size: 1.24rem; font-stretch: 112%; color: var(--paper); }
+.today i { font-style: italic; }
+.today s { color: var(--mute); }
+.today small { font-size: 0.82rem; color: var(--soft); max-width: 40rem; }
+.tight .stop { font-size: 0.68rem; } .tight .stop small { font-size: 0.64rem; }
+.line.tight .families { grid-template-columns: repeat(5, auto); justify-content: start; }
+.line.tight .families span { display: none; }
+.line.tight .today b { font-size: 1rem; } .line.tight .today small { font-size: 0.7rem; }
+
+/* What a line owes its past, and what a gene does to its future. */
+.bequest { display: grid; gap: 9px; }
+.bequest p { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; align-items: start; line-height: 1.3; }
+.bequest small, .bequest b { display: block; }
+.bequest small { font-size: 0.86rem; color: var(--soft); }
+.bequest .fam { width: 32px; height: 32px; }
+.bequest .bead { --r: 15px; margin: 1px; box-shadow: 0 0 0 2px var(--mute); }
+.bequest .ok { background: var(--good); color: #0d2227; box-shadow: none; }
+.bequest .no { color: var(--bad); box-shadow: 0 0 0 1.5px var(--bad); }
+.later { display: grid; gap: 5px; padding-left: 11px; border-left: 3px solid var(--mute); font-size: 0.93rem; line-height: 1.38; }
+.later > p:first-child { display: flex; align-items: center; gap: 8px; }
+.later ul { list-style: none; display: grid; gap: 4px; color: var(--soft); }
+.later li b { color: var(--paper); }
+.fate b { color: var(--good); }
+.needed { font-weight: 600; }
+
 .decides { display: grid; gap: 4px; padding-left: 11px; border-left: 3px solid var(--era); }
 .decides b { font-size: 1.08rem; }
 .map { overflow: auto; outline: none; scrollbar-color: var(--mute) transparent; scrollbar-width: thin; }
@@ -344,11 +385,21 @@ input { accent-color: var(--paper); }
 .branch.mine { color: var(--good); }
 .branch.shut { opacity: 0.45; }
 .tight .branch.into { font-size: 0.8rem; }
+.branch.easy { color: var(--good); }
+.branch.risk { color: var(--bad); }
+.branch small { display: block; font-size: 0.74rem; font-weight: 460; font-stretch: 100%; line-height: 1.1; color: var(--mute); }
+.branch.easy small, .branch.risk small { color: inherit; }
+button.branch { padding: 0; line-height: 1.15; text-align: right; }
+button.branch:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* What the way on takes has a second ring. */
+.key .bead { outline: 1.5px dashed rgb(237 243 240 / 0.6); outline-offset: 4px; }
+.born small { color: var(--good); }
 .end { position: absolute; transform: translateX(-50%); font-size: 0.8rem; color: var(--mute); }
 .mutant { --r: 25px; display: flex; align-items: center; gap: 15px; padding: 5px 0 3px 5px; }
-.side { align-self: end; max-height: 78%; overflow-y: auto; margin: 0; padding: 22px var(--pad) var(--pad); display: grid; gap: 11px; background: rgb(9 26 30 / 0.86); scrollbar-width: thin; }
+.side { grid-column: 3; align-self: end; max-height: 100%; min-height: 0; margin: 0; display: flex; flex-direction: column; background: rgb(9 26 30 / 0.88); }
+.side .text { overflow-y: auto; min-height: 0; padding: 22px var(--pad) 14px; display: grid; gap: 11px; scrollbar-width: thin; }
 .side h1 { font-size: 1.5rem; }
-.gene { color: var(--soft); font-size: 0.93rem; }
+.gene { color: var(--soft); font-size: 0.93rem; display: flex; gap: 9px; align-items: flex-start; line-height: 1.36; }
 .strand { display: flex; height: 25px; gap: 1px; }
 /* No `font` shorthand here: the minifier would put the width into it, which browsers reject. */
 .strand i { flex: 1 1 0; min-width: 0; font-size: 0.62rem; line-height: 25px; font-weight: 600; font-style: normal; font-stretch: 80%; text-align: center; color: rgb(9 26 30 / 0.85); background: #7d9b99; opacity: 0.55; }
@@ -357,11 +408,10 @@ input { accent-color: var(--paper); }
 .strand .src { opacity: 1; }
 .strand .cut { opacity: 0.14; text-decoration: line-through; }
 @keyframes slot { from { transform: translateY(-15px) scaleY(1.3); opacity: 0; } }
-.acts { display: flex; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 0; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px var(--pad) var(--pad); }
+.acts .why { flex: 1 1 100%; }
+.side .go { flex: 1 1 auto; }
 .acts .quiet { background: var(--slate); }
-.side > button { position: sticky; bottom: 0; box-shadow: 0 0 0 9px rgb(11 29 33 / 0.96); }
-.side > .quiet { background: var(--slate); }
-.side > .quiet:hover { background: #22474d; }
 .gain { font-size: 1.02rem; }
 .side .cost { color: var(--bad); }
 .traits { list-style: none; display: grid; gap: 1px; font-size: 0.93rem; }
@@ -380,7 +430,7 @@ input { accent-color: var(--paper); }
 /* Small windows on a PC. */
 @media (max-height: 720px) {
   .title h1 { font-size: 5.6rem; }
-  .side { max-height: 80%; padding-top: 16px; gap: 9px; }
+  .side .text { padding-top: 16px; gap: 9px; }
   .side h1 { font-size: 1.3rem; }
 }
 @media (prefers-reduced-motion: reduce) {

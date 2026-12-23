@@ -62,6 +62,15 @@ async function open(name) {
         await page.mouse.up({ button: o.button ?? 'left' });
       }
     },
+    /** Presses a button with the mouse, and says at once when it is missing or something covers it. */
+    press: async (selector) => {
+      const at = await page.evaluate((q) => {
+        const b = document.querySelector(q), r = b?.getBoundingClientRect(), x = r && r.x + r.width / 2, y = r && r.y + r.height / 2;
+        return r ? { x, y, free: b.contains(document.elementFromPoint(x, y)) } : null;
+      }, selector);
+      if (!at?.free) return say(false, `${selector} can be clicked`, at ? 'covered' : 'missing');
+      await p.click(at.x, at.y);
+    },
     drag: async (button, dx, dy) => {
       await page.mouse.move(W / 2, H / 3);
       await page.mouse.down({ button });
@@ -305,11 +314,30 @@ async function screens() {
     return { painted: Math.round((painted / (c.width * c.height)) * 100), nodes: nodes.length, pictures: nodes.filter((n) => n.querySelector('use')?.getBoundingClientRect().width > 4).length, inside: nodes.filter(inside).length };
   });
   say(helix.painted > 3 && helix.pictures === helix.nodes && helix.inside === helix.nodes, 'the mutations sit on a double helix, each with its picture', JSON.stringify(helix));
-  const classes = await get(() => ({ shown: document.querySelectorAll('.class').length, offered: ['etherLipids', 'esterLipids', 'gyrase'].filter((k) => document.querySelector(`.node.offer[data-id="${k}"]`)).length }));
+  const classes = await get(() => ({ shown: document.querySelectorAll('.branch.class').length, offered: ['etherLipids', 'esterLipids', 'gyrase'].filter((k) => document.querySelector(`.node.offer[data-id="${k}"]`)).length }));
   say(classes.shown === 3 && classes.offered === 3, 'all three classes are there to choose', JSON.stringify(classes));
   await get(() => document.querySelector('.class[data-class="toCyano"]').click());
   const chosen = await get(() => ({ says: document.querySelector('.decides')?.textContent ?? '', risk: document.querySelectorAll('.class.risk').length }));
   say(/Light eater/.test(chosen.says) && chosen.risk === 2, 'a class says what it becomes and what it closes', JSON.stringify(chosen));
+  // The whole line, from the first cell on: what a gene changes later, and every stage ahead to look into.
+  const line = await get(async () => {
+    const stops = [...document.querySelectorAll('.stop')], end = () => document.querySelector('.today b').textContent, seen = new Set(), rest = () => new Promise((r) => setTimeout(r, 60));
+    const all = [...document.querySelectorAll('.node.offer')].map((n) => n.dataset.id);
+    for (const id of all) { document.querySelector(`.node[data-id="${id}"]`).click(); await rest(); seen.add(end()); }
+    const later = document.querySelector('.later')?.innerText ?? '', out = [...stops, document.querySelector('.today'), document.querySelector('.families')].filter((e) => { const r = e.getBoundingClientRect(); return r.right > innerWidth + 1 || r.bottom > innerHeight || r.top < -1; }).length;
+    return { stages: stops.length, kinds: seen.size, offers: all.length, later: later.length, out };
+  });
+  say(line.stages === 12 && line.kinds > 1 && line.later > 20 && !line.out, 'the first gene already changes what the line ends up as', JSON.stringify(line));
+  // The heat lovers stay where they are: with their gene selected, nothing lies ahead.
+  await get(() => document.querySelector('.node[data-id="gyrase"]').click());
+  say(await get(() => document.querySelectorAll('.stop.lost').length) === 11, 'a road that ends shows that nothing comes after it');
+  await get(() => document.querySelector('.node.offer').click());
+  await p.press('.stop[data-stage="fish"]');
+  await page.waitForTimeout(200);
+  const ahead = await get(() => ({ says: document.querySelector('.side h1').textContent, nodes: document.querySelectorAll('.node').length, offers: document.querySelectorAll('.node.offer').length }));
+  say(/Jawed fish/.test(ahead.says) && ahead.nodes > 15 && !ahead.offers, 'a stage that lies ahead can be looked into', JSON.stringify(ahead));
+  await p.press('.side .go');
+  await page.waitForTimeout(200);
   await get(() => document.querySelector('.node.offer').click());
   await page.waitForTimeout(300);
   // The built styles are not quite the ones of the development server, so this has to be looked at here.
@@ -320,7 +348,7 @@ async function screens() {
   say(side.over <= 1 && side.beyond <= 1 && side.letter < 12 && side.style === 'normal', 'the details of a mutation fit their panel', JSON.stringify(side));
   await p.shot('tree');
   // A real click, which fails when something covers the button.
-  await page.locator('button.go:visible').first().click({ timeout: 8000, force: false }).catch((e) => say(false, 'the button can be clicked', e.message.split('\n')[0]));
+  await p.press('.side .go');
   say(await until(() => window.__game.mode === 'play' && window.__game.run.generation === 1, null, 40000), 'the daughter lives on with a new gene', await get(() => window.__game.run.genome.join()));
 
   // Nothing is left to take, and the way on is open: it says so, and one click takes it.
@@ -331,7 +359,8 @@ async function screens() {
   say(/Next step: leave the vent/.test(next.says) && next.marked, 'the next step is spelled out and marked in the water', JSON.stringify(next));
   await get(() => { const g = window.__game; g.run.offered = []; g.openEvolve(); });
   await page.waitForTimeout(300);
-  await page.locator('.side .go').click({ timeout: 8000 });
+  await p.press('.side .go');
+  await page.waitForTimeout(200);
   say(await get(() => window.__game.mode === 'play' && window.__game.mind.order?.kind === 'deed'), 'with nothing left to choose, the tree leads on to the next step');
   say(await get(() => { const g = window.__game, y0 = g.world.you.y; for (let i = 0; i < 300; i++) g.world.step(g.mind.act(g.world)); return g.world.you.y - y0; }) > 6, 'and the body sets out');
   await p.end();

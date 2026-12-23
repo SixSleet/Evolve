@@ -1,14 +1,16 @@
+import { FAMILIES, strands, whole, type Line } from '../sim/heritage';
+import { ALL_KIN, type Kin } from '../sim/kin';
 import { ENDINGS, LINEAGES, type Transition } from '../sim/lineages';
 import { mutation, stayedAs, yearOf, type Loss, type Run } from '../sim/run';
 import { STAGES } from '../sim/stages';
 import { h } from './dom';
+import { bequest, chip, DnaLine, oldest } from './line';
 import { ago, eraAt } from './time';
-
 
 const button = (text: string, onclick: () => void, cls = '') => h('button', { type: 'button', class: cls, onclick }, text);
 
 const CONTROLS: [string, string][] = [
-  ['Click in the water', 'go there, double-click to hurry'], ['Click on something', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
+  ['Hold left button', 'swim after the pointer, or after whoever is under it'], ['Click in the water', 'go there, double-click to hurry'], ['Click on food', 'fetch it'], ['Click on something else', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
   ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V', 'the camera follows you, or is free'], ['Arrows, middle button', 'move a free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
   ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['O', 'settings'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
 ];
@@ -23,18 +25,22 @@ function fullScreen(): HTMLElement | null {
 
 const link = (text: string, href: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
 
-export function title(o: { saved: Run | null; settings: () => void; play: () => void; fresh: () => void; warning: string | null }): HTMLElement {
+/** The living things your lines have turned into so far. */
+const collection = (ids: readonly string[]) => (!ids.length ? null : h('details', {}, h('summary', {}, `Species you became: ${ids.length} of ${ALL_KIN.length}`),
+  h('dl', {}, ALL_KIN.filter((x) => ids.includes(x.kin.id)).map(({ kin }) => [h('dt', {}, kin.name), h('dd', {}, kin.text)]))));
+
+export function title(o: { saved: Run | null; found: readonly string[]; settings: () => void; play: () => void; fresh: () => void; warning: string | null }): HTMLElement {
   const s = o.saved;
   return h('div', { class: 'title' },
     h('div', { class: 'lead' },
       h('h1', {}, 'Evolve'),
-      h('p', {}, 'You begin as one cell, 4.2 billion years ago. Your DNA copies itself, and never perfectly. You decide which mistakes to keep, and live with what they cost.'),
+      h('p', {}, 'You begin as one cell, 4.2 billion years ago. Your DNA copies itself, and never perfectly. You decide which mistakes to keep, and every one of them changes what your line can become, billions of years later.'),
       h('div', { class: 'choices' },
         s ? button(s.ending ? 'See where your line ended' : `Continue as ${LINEAGES[s.lineage].name}`, o.play, 'go') : button('Begin', o.fresh, 'go'),
         s ? button('Start a new life', o.fresh, 'quiet') : null, button('Settings', o.settings, 'quiet'), fullScreen()),
       s && !s.ending ? h('p', { class: 'dim' }, `${ago(yearOf(s))}, ${s.genome.length} ${s.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage`) : null,
       o.warning ? h('p', { class: 'cost' }, o.warning) : null,
-      controlList(),
+      collection(o.found), controlList(),
       h('details', {}, h('summary', {}, 'Credits'), h('p', { class: 'dim' }, 'Pictures of the mutations: Lorc, Delapouite and others at ', link('game-icons.net', 'https://game-icons.net'), ', ', link('CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/'),
         '. Surface scans and rocks: ', link('Poly Haven', 'https://polyhaven.com'), '. Typeface: ', link('Archivo', 'https://github.com/Omnibus-Type/Archivo'), '. Rendering: ', link('Three.js', 'https://threejs.org'), '.'))));
 }
@@ -64,8 +70,8 @@ export function dead(o: { title: string; why: string; helps: string[]; run: Run;
       h('div', { class: 'choices' }, button(loss.extinct ? 'Carry on as a cousin' : 'Carry on as a sibling', o.again, 'go'))));
 }
 
-export function story(t: Transition, from: number, go: () => void): HTMLElement & { ready: (ok: boolean) => void } {
-  const L = LINEAGES[t.to!], st = STAGES[L.stage];
+export function story(t: Transition, from: number, run: Run, go: () => void): HTMLElement & { ready: (ok: boolean) => void } {
+  const L = LINEAGES[t.to!], st = STAGES[L.stage], left = bequest(run);
   const start = button('The world is forming', go, 'go');
   start.disabled = true;
   const el = h('div', { class: 'sheetpage story' },
@@ -73,7 +79,9 @@ export function story(t: Transition, from: number, go: () => void): HTMLElement 
       h('h1', {}, t.name), h('p', {}, t.story),
       h('p', { class: 'jump' }, h('b', { style: { color: eraAt(from).color } }, ago(from)), ' to ', h('b', { style: { color: eraAt(st.from).color } }, ago(st.from))),
       h('h2', {}, L.name), h('p', {}, L.what), h('p', { class: 'dim' }, st.crisis),
-      h('div', { class: 'choices' }, start)));
+      left ? [h('h2', {}, 'What your past left you'), left] : null,
+      h('div', { class: 'choices' }, start)),
+    new DnaLine(null).live({ line: run, view: run.lineage, picked: null }).el);
   return Object.assign(el, {
     ready: (ok: boolean) => {
       start.disabled = !ok;
@@ -90,15 +98,20 @@ function lineageTrail(run: Run): HTMLElement {
   }));
 }
 
-export function ending(run: Run, o: { rewind: (chapter: number) => void; fresh: () => void }): HTMLElement {
-  const last = run.path[run.path.length - 1]!;
+export function ending(run: Run, o: { kin: Kin | null; first: boolean; found: readonly string[]; rewind: (chapter: number) => void; fresh: () => void }): HTMLElement {
+  const last = run.path[run.path.length - 1]!, { kin } = o;
   const e = run.ending && run.ending !== 'stayed' ? ENDINGS[run.ending] : null;
+  const line: Line = { ...last, path: run.path.slice(0, -1) }, all = strands(whole(line), 7);
+  const owes = kin ? kin.by.map((f) => all.find((s) => s.family === f)!).filter((s) => s.genes.length) : [];
   return h('div', { class: 'sheetpage' },
     h('div', { class: 'card wide' },
-      h('h1', {}, e ? e.title : 'Your line stopped here, and lived'),
-      h('p', {}, e ? e.text : `Not everything has to become something else. Your descendants are ${stayedAs(last.lineage, last.genome)}.`),
-      e ? h('p', {}, h('b', {}, 'Alive today: '), e.living.replace(/^None\. But/, 'none, but').replace(/^None\./, 'none.')) : null,
-      h('h2', {}, 'How you got here'), lineageTrail(run),
+      h('h1', {}, kin ? kin.name : 'Your line stopped here, and lived'),
+      kin ? h('p', { class: 'jump' }, 'This is what became of your line: ', h('i', {}, kin.latin), '. ', kin.text) : h('p', {}, `Not everything has to become something else. Your descendants are ${stayedAs(last.lineage, last.genome)}.`),
+      owes.length ? h('div', { class: 'bequest' }, owes.map((s) => h('p', {}, chip(s.family), h('span', {}, h('b', {}, FAMILIES[s.family].name), h('small', {}, `It goes back to ${oldest(s)}.`))))) : null,
+      new DnaLine(null).live({ line, view: line.lineage, picked: null, end: kin }).el,
+      e ? [h('h2', {}, e.title), h('p', {}, e.text), h('p', { class: 'dim' }, h('b', {}, 'Alive today: '), e.living.replace(/^None\. But/, 'none, but').replace(/^None\./, 'none.'))] : null,
+      kin ? h('p', {}, `${o.first ? 'New to your collection.' : 'You have been here before.'} You have found ${o.found.length} of ${ALL_KIN.length} species. Another gene at the very beginning leads to another one at the end.`) : null,
+      h('details', {}, h('summary', {}, 'Every mutation you took'), lineageTrail(run)), collection(o.found),
       h('h2', {}, 'Take another road'),
       h('div', { class: 'choices' }, run.path.map((c, i) => button(`From ${LINEAGES[c.lineage].name}`, () => o.rewind(i), 'quiet')), button('Start a new life', o.fresh, 'go'))));
 }

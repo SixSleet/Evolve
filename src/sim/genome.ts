@@ -27,6 +27,10 @@ export interface Mutation {
   fx: Fx;
   /** Smaller effect that stays with every later descendant. */
   legacy?: Fx;
+  /** Nobody can pick this up on the way: a line has it only if it is born with it. */
+  heir?: true;
+  /** Out of reach for this line because of its past. Set in the tree of a run, never in the tables. */
+  barred?: true;
 }
 
 export interface Tree {
@@ -47,6 +51,7 @@ export function blockedBy(tree: Tree, genome: readonly string[], m: Mutation): M
 
 /** Closed directly, or because something it needs is closed. */
 export function isClosed(tree: Tree, genome: readonly string[], m: Mutation): Mutation | null {
+  if (m.barred) return m;
   const direct = blockedBy(tree, genome, m);
   if (direct) return direct;
   for (const id of m.needs ?? []) {
@@ -60,7 +65,7 @@ export function isClosed(tree: Tree, genome: readonly string[], m: Mutation): Mu
 
 /** One mutational step away. */
 export function reachable(tree: Tree, genome: readonly string[]): Mutation[] {
-  return tree.nodes.filter((m) => !has(genome, m.id) && (m.needs ?? []).every((n) => has(genome, n)) && !blockedBy(tree, genome, m));
+  return tree.nodes.filter((m) => !m.barred && !m.heir && !has(genome, m.id) && (m.needs ?? []).every((n) => has(genome, n)) && !blockedBy(tree, genome, m));
 }
 
 /** How many different mutants a population of this size is likely to hold (N x mu). */

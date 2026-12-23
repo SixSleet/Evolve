@@ -6,11 +6,12 @@ import { Behaviour, same } from '../sim/behaviour';
 import { Bot } from '../sim/bot';
 import { choices, labelOf, rockKind, type Choice, type Label, type Thing } from '../sim/choices';
 import { reachable } from '../sim/genome';
+import { kinOf, past, treeOf } from '../sim/heritage';
+import { found, remember } from '../sim/kin';
 import type { Transition } from '../sim/lineages';
 import { NOTES } from '../sim/notes';
 import { CLASSES, classOf, classTo } from '../sim/classes';
 import { ageOf, aimOf, conceive, cross, die, forget, legacyOf, load, newRun, openRoads, reproduce, rewind, save, spent, stay, mutation, yearOf, type Run, type Store } from '../sim/run';
-import { TREES } from '../sim/trees';
 import { idle, STEP, World, type Cause, type GameEvent } from '../sim/world';
 import { EvolveScreen } from '../ui/evolve';
 import { Hud, type Aim, type CameraMode } from '../ui/hud';
@@ -92,6 +93,8 @@ export class Game {
   private readonly speed = document.createElement('output');
   private busy = false;
   private returnTo: (() => void) | null = null;
+  /** What to tell at the start of the next life. */
+  private news: string[] = [];
 
   constructor(private readonly root: HTMLElement, private readonly canvas: HTMLCanvasElement) {
     this.settings = restore(store.getItem(SETTINGS));
@@ -335,7 +338,7 @@ export class Game {
     const saved = load(store);
     this.resume = null;
     this.show(screens.title({
-      saved, warning: this.warning(), settings: () => this.openSettings(this.titlePage),
+      saved, found: found(store), warning: this.warning(), settings: () => this.openSettings(this.titlePage),
       play: () => void this.begin(saved!), fresh: () => { forget(store); void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1)); },
     }), false);
   };
@@ -375,6 +378,7 @@ export class Game {
     if (at >= 0) this.hud.note(`New: ${w.abilities[at]!.label.toLowerCase()} (${SKILL_KEYS[at] ?? ''}). ${w.abilities[at]!.text}`, 'good', 11);
     if (cls && last === cls.sign) this.hud.note(`Your class is decided: ${cls.name}. ${cls.text}`, 'good', 11);
     if (w.deeds.length) this.hud.note('Your genome has all it takes for the next step.', 'good', 6);
+    for (const text of this.news.splice(0)) this.hud.note(text, 'good', 9);
   }
 
   /** Says that the way on is open, with a button that takes it. */
@@ -468,8 +472,8 @@ export class Game {
       this.previewing = null;
       return back();
     }
-    const run = this.run!;
-    reproduce(run, id);
+    const run = this.run!, more = reproduce(run, id);
+    if (more) this.news.push(`${mutation(run.lineage, more).name} came with it: it runs in your family.`);
     save(run, store);
     this.previewing = null;
     this.sound.mutate();
@@ -503,7 +507,7 @@ export class Game {
     const why = explain(w, cause, by);
     // Reachable changes that move the trait that failed.
     const base = w.phenotype(run.genome);
-    const helps = reachable(TREES[run.lineage], run.genome)
+    const helps = reachable(treeOf(run), run.genome)
       .map((m) => {
         const t = w.phenotype([...run.genome, m.id]);
         return { m, s: c.helps.reduce((s, k, i) => s + Math.max(0, k === 'upkeep' ? base[k] - t[k] : t[k] - base[k]) / (Math.abs(base[k]) + 0.3) / (i + 1), 0) };
@@ -531,7 +535,7 @@ export class Game {
     cross(run, t);
     save(run, store);
     if (run.ending) return this.finish();
-    const el = screens.story(t, from, () => this.play());
+    const el = screens.story(t, from, run, () => this.play());
     this.show(el);
     await this.stage(this.makeWorld(run), run.genome);
     el.ready(true);
@@ -542,7 +546,9 @@ export class Game {
     this.mode = 'screen';
     this.rest();
     this.fadeTo = 0;
-    this.show(screens.ending(this.run!, { rewind: (c) => this.back(c), fresh: () => { forget(store); void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1)); } }));
+    const run = this.run!, kin = run.ending && run.ending !== 'stayed' ? kinOf(run.ending, past(run)) : null;
+    const first = !!kin && remember(store, kin.id);
+    this.show(screens.ending(run, { kin, first, found: found(store), rewind: (c) => this.back(c), fresh: () => { forget(store); void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1)); } }));
   }
   private back(chapter: number): void {
     rewind(this.run!, chapter);
@@ -895,10 +901,11 @@ export class Game {
   }
 
   /** For tests. */
-  skipTo(lineage: Run['lineage'], genome: string[]): Promise<void> {
+  skipTo(lineage: Run['lineage'], genome: string[], path: Run['path'] = []): Promise<void> {
     const run = newRun(5);
-    run.lineage = lineage;
-    run.genome = genome;
+    run.path = [...path, { lineage, genome: [], deaths: 0 }];
+    rewind(run, path.length);
+    run.genome.push(...genome.filter((id) => !run.genome.includes(id)));
     return this.begin(run);
   }
 }

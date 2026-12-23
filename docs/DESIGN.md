@@ -105,6 +105,27 @@ shrinks, and a small population holds fewer mutants, so **fewer branches are ope
 next time** (mutation supply, N x mu, is how adaptation is limited in nature). At zero the
 line is extinct and the stage restarts from its fossil record.
 
+## Heritage: one line of DNA
+
+What happens in the first cell has to matter at the end (`src/sim/heritage.ts`).
+
+- Every mutation belongs to one of **nine gene families**. Where a family has few mutations to offer in
+  a stage, each counts for more, and a gene gains weight with every stage it is carried.
+- A family's **lead** is how far a line stands out from what is usual for lines that took the same
+  roads with as many mutations, in standard deviations. Counting genes alone would not do: every fish
+  has jaws, so jaws say nothing about this fish. Only free choices shape a line.
+- In every later stage the two leading families each **hand on a gene** the line is born with (`HEIRS`).
+  Each class has two families as its roots (`ROOTS`): the best rooted class **comes easily** and brings
+  its next step for free, the worst rooted one is **closed**. The only way on is never closed, and
+  no two inherited genes shut a class, so a line cannot get stuck. Tests check every pair.
+- At the end, the families that lead choose the **living species** among those of that ending
+  (`src/sim/kin.ts`).
+- All families together give the body small standing bonuses.
+- `forecast` follows a line's strengths as far as it can go, and `ripples` lists what one more gene
+  changes in every later stage. Both run live while the player looks at a mutation. Measured on random lines,
+  one exchanged gene of the first cell changes a class later on in over 80% of them and the species in over 55%.
+- Inherited genes do not count again, survive an extinction and come back when a stage is replayed.
+
 ## Simulation
 
 Fixed 60 Hz step, deterministic for a given seed.
@@ -190,8 +211,8 @@ the edges if the player prefers.
 
 ## Controls
 
-You watch a living thing and tell it what to do, the way you direct people in The Sims. You
-never steer it.
+You watch a living thing and tell it what to do, the way you direct people in The Sims, or take
+it by the hand for a while.
 
 - **Lead by hand.** While the left button is held the body swims after the pointer, and hunts
   whatever edible thing is under it. In open water the pointer moves in a plane that faces the
@@ -235,6 +256,14 @@ out, and the steps after a sign need it. A road onward or an ending needs the si
 class is chosen, every sign within reach is among the offspring. A save from before there were classes
 keeps the mutations that still fit together.
 
+**The whole line stands above the tree.** A strip across the top of the genome screen shows the double
+helix from the first cell to today, through all twelve stages. Where roads part, the strands part, as
+when DNA is copied. Coloured base pairs are genes, beads are what a stage inherits. Selecting a mutation
+sends a wave of its family's colour down the line, marks every stage it changes and names the species
+it leads to. A click on a stage opens its helix below: as it was, or as it would begin. Families always
+appear with colour and picture together. The same strip stands beside the arrival in a new stage and on the
+last page. `src/ui/line.ts` works it out and paints it.
+
 **The mutation tree is a DNA double helix.** Its first half turn holds what serves every class, the other
 three hold one class each. They run from one
 crossing to the next, and each mutation is a bead on one of the two strands. What needs something
@@ -258,5 +287,7 @@ growth. "What is it?" opens a short field note on any species or rock, with its 
   for two minutes in several worlds: it has to stay alive and grow without help.
 - Every node in every mutation tree is checked: reachable, has a cost, and closes only what
   it says it closes.
+- The heritage is measured on hundreds of random lines: none gets stuck, and early genes change
+  what comes later in most of them.
 - A browser test plays the built game with a real mouse and keyboard: every control, one whole
   generation, and orders and menus in every stage.

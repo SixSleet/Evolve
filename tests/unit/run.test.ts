@@ -66,7 +66,8 @@ describe('a line of descent', () => {
     expect(t.id).toBe('toArchaeon');
     cross(run, t);
     expect(run.lineage).toBe('archaeon');
-    expect(run.genome).toEqual([]);
+    expect(run.genome).toHaveLength(2);
+    expect(run.born).toBe(2);
     expect(run.path[0]!.genome).toContain('skeleton');
     expect(legacyOf(run)).toBeInstanceOf(Array);
     expect(yearOf(run)).toBeLessThan(2600);
