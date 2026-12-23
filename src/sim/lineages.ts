@@ -223,8 +223,8 @@ const list: Lineage[] = [
         story: 'You push up warm, weedy rivers that no reef hunter can breathe in. The water is shallow, and full of branches. Strong fins help.',
       },
       {
-        id: 'toSharks', needs: ['cartilage', 'toothRows'], name: 'Rule the open water', ending: 'sharks', deed: { kind: 'hunt', count: 3, ratio: 0.5 },
-        how: 'Take three animals at least half your own size.',
+        id: 'toSharks', needs: ['cartilage', 'toothRows'], name: 'Rule the open water', ending: 'sharks', deed: { kind: 'hunt', count: 3, ratio: 0.45 },
+        how: 'Take three animals at least 45% of your own size.',
         story: 'No bone, no brakes, and a new tooth for every one you lose.',
       },
       {

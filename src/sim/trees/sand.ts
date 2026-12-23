@@ -34,7 +34,7 @@ export const PROTIST: Tree = {
       fx: { 'speed*': 1.5, 'turn*': 1.35, 'upkeep*': 1.18 },
     },
     {
-      id: 'collar', branch: 'feed', kind: 'regulatory', name: 'Collar of fine hairs', gene: 'microvillus proteins (villin, fascin)', needs: ['whip'],
+      id: 'collar', branch: 'feed', kind: 'regulatory', name: 'Collar of fine hairs', gene: 'microvillus proteins (villin, fascin)', needs: ['whip'], excludes: ['stolen'],
       gain: 'The whip drives water through a collar that strains out bacteria.',
       cost: 'The collar drags in the water.',
       evidence: 'Choanoflagellates, our closest single-celled relatives, and sponges both catch bacteria with this collar.',

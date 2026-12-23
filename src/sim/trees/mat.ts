@@ -25,7 +25,7 @@ export const ARCHAEON: Tree = {
       fx: { 'reach+': 0.6, 'uptake*': 1.15, 'immunity+': -0.06, 'upkeep*': 1.05 },
     },
     {
-      id: 'escrt', branch: 'shape', kind: 'duplication', name: 'Membrane scissors', gene: 'ESCRT-III and Vps4', needs: ['actin'],
+      id: 'escrt', branch: 'shape', kind: 'duplication', name: 'Membrane scissors', gene: 'ESCRT-III and Vps4', needs: ['actin'], excludes: ['breathe'],
       gain: 'Pinches off pieces of membrane. You can close a pocket around something.',
       cost: 'Cutting your own membrane is risky and slows division.',
       evidence: 'The same proteins pinch archaeal cells in two, and seal wounds in yours.',

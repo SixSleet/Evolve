@@ -477,7 +477,7 @@ export class World {
     if (p.handling > 0 && micro) top *= 0.75;
     if (p.onLand) top *= 0.1 + 0.62 * t.support;
     // Walkers can only make short hops off the bottom.
-    const hop = !crawler && t.swim < 1 ? 1 - cl((p.y - floor) / (t.size * (1 + 5 * t.swim))) : 1;
+    const hop = !crawler && t.swim < 0.7 ? 1 - cl((p.y - floor) / (t.size * (1 + 5 * t.swim))) : 1;
     const target = top * want;
     const grip = micro ? 14 : p.onLand ? 9 : sprint ? 3.4 : 2.1;
     const kx = p.hx * target, ky = (crawler ? 0 : p.hy * target) * (p.hy > 0 ? hop : 1), kz = p.hz * target;
@@ -705,7 +705,7 @@ export class World {
     p.grace = Math.max(0, p.grace - dt);
     const night = L.light ? (c.light < 0.1 ? 0.75 : 1) : 1;
     // Swimming power rises with the cube of speed; for microbes it is a rounding error.
-    const power = this.stage.micro ? 0.35 * p.effort : 0.55 * p.effort + 0.45 * p.effort ** 3;
+    const power = this.stage.micro ? 0.35 * p.effort : 0.4 * p.effort + 0.28 * p.effort ** 3;
     const carry = p.onLand ? 1 + 1.4 * (1 - t.support) : 1;
     p.energy -= (0.95 * b.upkeep * night + power * b.scale ** 1.2 * carry) * dt;
 
@@ -1049,7 +1049,7 @@ export class World {
           gy = dy / d;
           gz = dz / d;
           top *= 1 + (sp.burst - 1) * smooth(0, 0.25, c.stamina) * smooth(sp.sense, sp.sense * 0.5, d);
-          c.stamina = Math.max(0, c.stamina - dt / 11);
+          c.stamina = Math.max(0, c.stamina - dt / 8);
           if (d < c.size * 0.9 + mouth) c.jaw = Math.min(1, c.jaw + dt * 4.5);
           this.strike(c, o === p ? null : (o as Creature));
           if (c.stamina <= 0) {
@@ -1184,10 +1184,11 @@ export class World {
       this.scare(c, p.x, p.z, 1.5 + this.traits.sting * 0.08);
       if (c.health <= 0) this.replace(c);
     } else {
-      c.full = 2.6;
+      // A big body carries on past you and needs time to come round again.
+      c.full = micro ? 3 : 5.5;
       c.state = 'rest';
       c.timer = 1.4;
-      c.notice = 0.6;
+      c.notice = 0.5;
     }
   }
 
@@ -1283,9 +1284,10 @@ export class World {
     }
     const deed = this.partnerDeed() ?? this.deeds.map((d) => (d.t.deed.kind === 'swallowed' ? d.t.deed.species : null)).find(Boolean) ?? null;
     const reach = Math.max(range, t.vision);
+    const quarry = this.deeds.find((d) => d.t.deed.kind === 'hunt' && d.progress < 1)?.t.deed;
     for (const c of this.creatures) {
       const d = this.dist(c, p) - this.radius(c);
-      if (deed === c.sp.id) {
+      if (deed === c.sp.id || (quarry?.kind === 'hunt' && this.edible(c) && !c.sp.hunts?.includes('you') && c.size >= quarry.ratio * t.size)) {
         if (d < reach * 2.4) out.push({ kind: 'deed', x: c.x, y: c.y, z: c.z, strength: cl(1.2 - d / (reach * 2.4)) });
         continue;
       }

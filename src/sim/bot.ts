@@ -55,6 +55,12 @@ export class Bot {
         if (!micro && d < t.size * 6 && p.stamina > 0.5) i.burst = true;
       } else if (s.kind === 'fuel') add(s.x, s.y, s.z, want.fuel);
       else if (s.kind === 'deed' && deed && (deed.kind === 'engulf' || deed.kind === 'swallowed')) add(s.x, s.y, s.z, 4);
+      else if (s.kind === 'deed' && deed?.kind === 'hunt' && !eaten && p.health > w.body.maxHealth * 0.35) {
+        eaten = true;
+        const d = add(s.x, s.y, s.z, 4);
+        if (d < t.size * 1.2 + 1) i.act = p.bite <= 0;
+        if (d < t.size * 6 && p.stamina > 0.4) i.burst = true;
+      }
     }
 
     // Keep to livable water.
@@ -74,7 +80,8 @@ export class Bot {
         y -= 1.6;
       }
     } else if (micro && !L.light && h > 16) y -= 0.7;
-    if (!micro && !deed) {
+    if (L.graze && deed?.kind !== 'float') y = -0.8;
+    else if (!micro && !deed) {
       if (h > t.size * 5) y -= 0.5;
       if (h < t.size * 0.6 && t.swim > 0.5) y += 0.4;
     }
@@ -89,6 +96,7 @@ export class Bot {
     if (deed?.kind === 'float') { y += h < t.size * 4 ? 3 : 0.2; }
 
     // Danger beats everything else.
+    let hide = false;
     for (const s of w.scents) {
       if (s.kind !== 'danger') continue;
       const dx = wrap(p.x - s.x, w.tile), dy = p.y - s.y, dz = wrap(p.z - s.z, w.tile);
@@ -97,11 +105,28 @@ export class Bot {
       const k = near ? 7 * s.strength : 1.6 * s.strength;
       if (deed?.kind === 'swallowed') continue;
       if (deed?.kind === 'evade' && d > t.size * 3) continue;
-      // Slip sideways: long hunters turn slowly.
-      x += (dx / d) * k - (dz / d) * k * 0.6;
+      // Slip sideways: long hunters turn slowly. Pick the side away from where it is looking.
+      const c0 = w.creatures.find((q) => q.x === s.x && q.z === s.z);
+      const side = c0 && c0.hx * dz - c0.hz * dx < 0 ? -1 : 1;
+      const slip = d < 16 ? 1.3 : 0.4;
+      x += (dx / d) * k - (dz / d) * k * slip * side;
       y += (dy / d) * k * 0.7;
-      z += (dz / d) * k + (dx / d) * k * 0.6;
+      z += (dz / d) * k + (dx / d) * k * slip * side;
+      if (d < 26 && !micro && s.strength > 0.3) hide = true;
       if (near && p.stamina > 0.1 && !(micro && s.strength < 0.7)) i.burst = true;
+    }
+    if (hide) {
+      let best = 30, bx = 0, bz = 0;
+      for (const r of w.layout.rocks) {
+        if (r.r < t.size * 0.3) continue;
+        const dx = wrap(r.x - p.x, w.tile), dz = wrap(r.z - p.z, w.tile), d = Math.hypot(dx, dz);
+        if (d < best) [best, bx, bz] = [d, dx, dz];
+      }
+      if (best < 30) {
+        x += (bx / best) * 3;
+        z += (bz / best) * 3;
+        y -= 1;
+      }
     }
     const n = Math.hypot(x, y, z) || 1;
     i.mx = x / n;
