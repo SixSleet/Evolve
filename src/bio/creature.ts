@@ -38,6 +38,8 @@ export interface CreatureModel {
   motion: Motion;
   /** How see-through the thin parts are, 0..1. */
   clear?: number;
+  /** What a see-through body holds: drawn before it, so that it shows through the skin. */
+  core?: THREE.BufferGeometry;
 }
 
 export interface Pose {
@@ -159,6 +161,7 @@ export class Creature {
   private readonly material: THREE.MeshStandardMaterial;
   private readonly depth: THREE.MeshDepthMaterial;
   private readonly geometry: THREE.BufferGeometry;
+  private readonly inner: Creature | null = null;
   private readonly m = new THREE.Matrix4();
   private readonly scale = new THREE.Vector3();
 
@@ -205,7 +208,7 @@ export class Creature {
         vec2 suv = gl_FragCoord.xy / uResolution;
         vec3 behind = textureLod(tBackdrop, clamp(suv - normal.xy * 0.03 * vec2(uResolution.y / uResolution.x, 1.0), 0.002, 0.998), 0.6).rgb;
         float face = clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);
-        float see = uClear * mix(0.25, 1.0, face * face) * smoothstep(0.15, 0.8, kCol.a);
+        float see = uClear * mix(mix(0.12, 0.6, uClear * uClear), 1.0, face * face) * smoothstep(0.15, 0.8, kCol.a);
         outgoingLight = mix(outgoingLight * 0.6, behind * mix(vec3(1.0), diffuseColor.rgb + 0.5, 0.45) + outgoingLight * 0.13, see);`
           : ''),
     });
@@ -225,10 +228,15 @@ export class Creature {
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;
     this.mesh.layers.set(clear > 0 ? LAYER.translucent : LAYER.opaque);
+    if (model.core && clear > 0) {
+      this.inner = new Creature(pipeline, { geometry: model.core, skin, girth: model.girth, motion: o }, capacity, light, this);
+      this.mesh.add(this.inner.mesh);
+    }
   }
 
   begin(): void {
     this.mesh.count = 0;
+    this.inner?.begin();
   }
 
   add(p: Pose): void {
@@ -240,15 +248,18 @@ export class Creature {
     this.anim.setXYZW(i, p.phase, p.amp, p.yaw, p.pitch);
     this.act.setXYZW(i, p.jaw, p.grab, p.legPhase, p.legAmp);
     this.tint.setXYZ(i, p.tint.r, p.tint.g, p.tint.b);
+    this.inner?.add(p);
   }
 
   end(): void {
     this.mesh.visible = this.mesh.count > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.anim.needsUpdate = this.act.needsUpdate = this.tint.needsUpdate = true;
+    this.inner?.end();
   }
 
   dispose(): void {
+    this.inner?.dispose();
     if (!this.borrowed) this.maps.dispose();
     this.geometry.dispose();
     this.material.dispose();

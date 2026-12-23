@@ -123,6 +123,6 @@ export function unfinished(run: Run, o: { rewind: (chapter: number) => void; tit
     h('div', { class: 'card' },
       h('h1', {}, 'The rest of this world is still being built'),
       h('p', {}, `You have become: ${L.name}. ${L.what}`),
-      h('p', {}, 'This test version ends where single cells do. Your line is saved, and the next version picks it up from here.'),
+      h('p', {}, 'This test version ends at the water’s edge. Your line is saved, and the next version picks it up from here.'),
       h('div', { class: 'choices' }, run.path.map((c, i) => button(`Try another road from ${LINEAGES[c.lineage].name}`, () => o.rewind(i), 'quiet')), button('Go to the title', o.title, 'go'))));
 }

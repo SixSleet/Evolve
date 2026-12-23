@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { Creature, restPose, type Pose } from '../bio/creature';
-import { arthropodAt, fishAt, Flock, softAt, type Maker } from '../bio/flock';
+import { arthropodAt, fishAt, Flock, glassFishAt, softAt, type Maker } from '../bio/flock';
 import { auroralumina, buildWorm, cephalopod, combJelly, dickinsonia, frond, hunterWorm, ikariaForm, jellyfish, kimberella, priapulid, spriggina, tribrachidium } from '../bio/soft';
 import { anomalocaris, eurypterid, marrella, opabinia, trilobite } from '../bio/species-arthropod';
 import { acanthodian, bothriolepis, cladoselache, dunkleosteus, haikouichthys, rayfin } from '../bio/species-fish';
+import { rgb } from '../bio/skin';
 import { createMarine, type Marine } from '../env/marine';
 import { lit, litDepth } from '../gfx/lit';
 import { wrapped } from '../env/scatter';
@@ -52,7 +53,7 @@ const LOOKS: Record<Exclude<StageId, 'vent' | 'mat' | 'sand' | 'delta'>, Record<
   },
   cambrian: {
     anomalocaris: { makers: [arthropodAt(anomalocaris)], gait: 'swim', texture: 1024 },
-    haikouichthys: { makers: [fishAt(haikouichthys)], gait: 'swim' },
+    haikouichthys: { makers: [glassFishAt(() => { const f = haikouichthys(); Object.assign(f.skin, { softColor: rgb(0.24, 0.17, 0.06), mouth: rgb(0.7, 0.03, 0.03) }); return f; }, 0.5, true)], gait: 'swim' },
     marrella: { makers: [arthropodAt(marrella)], gait: 'swim' },
     trilobite: { makers: [arthropodAt(trilobite)], gait: 'walk', ride: 0.16 },
     opabinia: { makers: [arthropodAt(opabinia)], gait: 'swim' },
@@ -137,7 +138,7 @@ function cyst(): THREE.BufferGeometry {
 }
 
 export class MacroView implements StageView {
-  readonly framing = { distance: 3, lift: 0.12 };
+  readonly framing = { distance: 3, lift: 0.12, tilt: 0 };
   readonly pos = new THREE.Vector3();
   private readonly anchor = new Anchor();
   private readonly kinds = new Map<string, Kind>();
@@ -181,17 +182,21 @@ export class MacroView implements StageView {
     this.scene.add(this.self.mesh);
     this.framing.distance = this.body.distance;
     this.framing.lift = this.body.gait === 'stand' ? 0.42 : this.body.gait === 'pulse' ? 0 : 0.1;
+    this.framing.tilt = this.body.gait === 'swim' || this.body.gait === 'pulse' ? 0.06 : 0.24;
     this.gone = 0;
   }
 
-  /** Slope of the ground under a body, and how high it lies on average. */
-  private rest(w: World, x: number, z: number, hx: number, hz: number, size: number, n: THREE.Vector3): { y: number; climb: number } {
+  /** How a body lies on the ground: its height, the slope along it, and how far it bends over a rise. `flex` is 0 for a stiff one. */
+  private rest(w: World, x: number, z: number, hx: number, hz: number, size: number, n: THREE.Vector3, flex = 0): { y: number; climb: number; arch: number } {
     const F = w.layout.field, l = size * 0.36, k = Math.hypot(hx, hz) || 1;
     const fx = hx / k, fz = hz / k;
-    const a = F.height(x + fx * l, z + fz * l), b = F.height(x - fx * l, z - fz * l), c = F.height(x - fz * l * 0.5, z + fx * l * 0.5), d = F.height(x + fz * l * 0.5, z - fx * l * 0.5);
+    const m = F.height(x, z), a = F.height(x + fx * l, z + fz * l), b = F.height(x - fx * l, z - fz * l);
+    const c = F.height(x - fz * l * 0.5, z + fx * l * 0.5), d = F.height(x + fz * l * 0.5, z - fx * l * 0.5);
     const climb = cl((a - b) / (2 * l), -1.2, 1.2), roll = cl((c - d) / l, -1.2, 1.2);
     n.set(-fx * climb + fz * roll, 1, -fz * climb - fx * roll).normalize();
-    return { y: Math.max(F.height(x, z), (a + b) / 2) * 0.6 + ((a + b + c + d) / 4) * 0.4, climb };
+    const arch = cl((flex * (a + b - 2 * m)) / (size * 0.1296), -1.6, 1.6);
+    const ends = (a + b) / 2 - arch * size * 0.0648;
+    return { y: Math.max(m, ends) * 0.6 + ((m + ends) * 0.5 + (c + d) * 0.5) * 0.2, climb, arch };
   }
 
   update(w: World, camera: THREE.PerspectiveCamera, mood: Mood): void {
@@ -228,7 +233,7 @@ export class MacroView implements StageView {
     // Close to the floor the body follows its shape; higher up it follows its own heading.
     const near = Math.exp(-gap / (size * 0.3));
     const v = Math.hypot(y.vx, y.vy, y.vz);
-    const g = this.rest(w, y.x, y.z, y.hx, y.hz, size, tw);
+    const g = this.rest(w, y.x, y.z, y.hx, y.hz, size, tw, body.gait === 'creep' ? 1 : body.gait === 'walk' ? 0.4 : 0);
     const floor = g.y - w.layout.field.height(y.x, y.z);
     pos.y += near * (body.ride * size - clr + (body.gait === 'swim' ? Math.max(0, floor) : floor));
 
@@ -256,6 +261,7 @@ export class MacroView implements StageView {
       const hy = THREE.MathUtils.lerp(y.hy, g.climb * Math.hypot(y.hx, y.hz), k);
       tw.lerp(UP, 1 - k).normalize();
       aim(y.hx, hy, y.hz, pose.quat, tw);
+      pose.pitch = g.arch * near;
       if (body.gait === 'swim') pose.amp = 0.2 + 0.85 * Math.min(1.45, drive);
       else if (body.gait === 'creep') pose.amp = 0.35 + 0.9 * Math.min(1.4, drive);
       else pose.amp = 0.2 + 0.9 * Math.min(1.4, drive);
@@ -316,8 +322,11 @@ export class MacroView implements StageView {
     pose.legAmp = Math.min(1.1, 0.1 + drive);
     const F = w.layout.field;
     if (look.gait === 'stand') {
-      const y = F.height(c.x, c.z);
-      pose.pos.y = y + (look.ride ?? 0) * size;
+      // The holdfast lies in the sediment: it reaches down to the lowest ground under its rim.
+      let y = F.height(c.x, c.z);
+      const r = size * 0.17;
+      if (size > 2) for (let i = 0; i < 6; i++) y = Math.min(y, F.height(c.x + r * Math.cos(i * 1.047), c.z + r * Math.sin(i * 1.047)));
+      pose.pos.y = y + (look.ride ?? 0) * size - Math.min(size, 20) * 0.006;
       this.rest(w, c.x, c.z, 1, 0, Math.min(size, 6), tw);
       tw.lerp(UP, size > 12 ? 0.75 : 0.25).normalize();
       pose.quat.setFromUnitVectors(UP, tw).multiply(tq.setFromAxisAngle(UP, c.hue * 6.28));
@@ -330,8 +339,9 @@ export class MacroView implements StageView {
       pose.phase = c.phase * 1.3;
       pose.yaw = 0;
     } else if (c.sp.way === 'crawl') {
-      const g = this.rest(w, c.x, c.z, c.hx, c.hz, size, tw);
+      const g = this.rest(w, c.x, c.z, c.hx, c.hz, size, tw, look.gait === 'creep' ? 1 : look.gait === 'walk' ? 0.35 : 0);
       pose.pos.y = g.y + (look.ride ?? 0.05) * size;
+      pose.pitch = g.arch;
       aim(c.hx, g.climb * Math.hypot(c.hx, c.hz), c.hz, pose.quat, tw);
       pose.amp = 0.2 + 0.9 * drive;
     } else {

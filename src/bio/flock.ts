@@ -3,7 +3,7 @@ import type { LitHooks } from '../gfx/lit';
 import type { Pipeline } from '../gfx/pipeline';
 import { buildArthropod, type ArthropodForm } from './arthropod';
 import { Creature, type CreatureModel, type Pose } from './creature';
-import { buildFish, CROWD, HERO, type FishForm } from './fish';
+import { buildFish, CROWD, HERO, viscera, type FishForm } from './fish';
 import { atDensity } from './mesh';
 
 /** 0 is for looking at closely, 2 for a shape in the haze. */
@@ -13,6 +13,11 @@ export type Maker = (lod: Lod) => CreatureModel;
 const DENSITY = [1, 0.62, 0.3] as const;
 
 export const fishAt = (form: () => FishForm): Maker => (lod) => atDensity(DENSITY[lod], () => buildFish(form(), lod ? CROWD : HERO));
+/** A fish you can look into. */
+export const glassFishAt = (form: () => FishForm, clear: number, heart: boolean): Maker => (lod) => {
+  const model = { ...fishAt(form)(lod), clear };
+  return lod < 2 ? { ...model, core: atDensity(DENSITY[lod], () => viscera(form().profile, heart)) } : model;
+};
 export const arthropodAt = (form: () => ArthropodForm): Maker => (lod) => atDensity(DENSITY[lod], () => buildArthropod(form(), lod ? CROWD : HERO));
 export const softAt = (make: () => CreatureModel): Maker => (lod) => atDensity(DENSITY[lod], make);
 

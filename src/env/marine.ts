@@ -302,7 +302,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
     if (stage === 'reef') {
       const { line, pulse } = deadWater(c.t, c.age);
       water.murk.value.set(line - 1, 2.6, 0.16, smooth(0, 0.12, pulse));
-      water.murkColor.value.setRGB(0.016, 0.022, 0.013).multiplyScalar(0.35 + 0.65 * amb);
+      water.murkColor.value.setRGB(0.036, 0.047, 0.026).multiplyScalar(0.35 + 0.65 * amb);
     }
   };
   clock({ t: 0, day: 0.5, sun: 1, age: 0 });

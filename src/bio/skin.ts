@@ -328,12 +328,22 @@ Skin body(float s, float q) {
     k.ao *= 0.55 + 0.45 * rib;
     k.thin *= 0.7 + 0.5 * rib;
   }
-  if (uPores.x > 0.0) {
+  if (uPores.x > 0.0 && uPores.y > 0.0) {
     vec3 c = cells(p / uPores.x);
     float hole = smoothstep(0.02, 0.2, c.y - c.x);
     k.h -= uPores.y * uPores.x * 0.35 * hole;
     k.col *= mix(1.12, 0.35, hole * uPores.y);
     k.ao *= mix(1.0, 0.35, hole * uPores.y);
+  } else if (uPores.x > 0.0) {
+    // Sponge: soft peaks held up by the skeleton, with inhalant pores scattered in the hollows between.
+    vec2 g = p / uPores.x;
+    g += 1.3 * vec2(vnoise(g * 0.33), vnoise(g * 0.33 + 17.0)) + 0.5 * vec2(vnoise(g * 0.9 + 4.0), vnoise(g * 0.9 + 29.0));
+    vec3 a = cells(g), b = cells(g * 2.6 + 5.0);
+    float peak = pow(smoothstep(0.86, 0.02, a.x), 1.6);
+    float hole = smoothstep(0.24, 0.12, b.x) * step(0.4, b.z) * (1.0 - peak);
+    k.h += uPores.x * (0.42 * peak - 0.2 * hole) + 0.004 * (n2 - 0.5);
+    k.col *= mix(0.72, 1.22, peak) * (1.0 + uPores.y * 0.62 * hole) * (0.82 + 0.36 * n2);
+    k.ao *= mix(0.66, 1.0, peak) * (1.0 - 0.6 * hole);
   }
   if (uEye.z > 0.5) {
     // Cuticle: pores, scratches, mottled pigment.

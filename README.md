@@ -23,8 +23,11 @@ npm test         # simulation and mutation tree tests
 | Hydrothermal vent | 4,200 million years ago | LUCA |
 | Microbial mat | 2,450 million years ago | Asgard archaeon, cyanobacterium |
 | Between sand grains | 1,260 million years ago | Hunting protist, green alga |
+| Ediacaran sea floor | 560 million years ago | First animal: worm, polyp, jellyfish, lobopod |
+| Cambrian shelf | 515 million years ago | Early chordate, early arthropod |
+| Devonian reef | 380 million years ago | Jawed fish, sea scorpion |
 
-The simulation for the later stages (first animals, the Cambrian, the Devonian reef, the first steps on land) is written and tested. Their graphics are in progress.
+The last stage, the first steps on land in a river delta, is simulated and tested. Its graphics are in progress.
 
 ## Controls
 

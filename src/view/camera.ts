@@ -20,6 +20,9 @@ export class ChaseCamera {
   private shift = 0;
   private rise = 0;
   private readonly fwd = new THREE.Vector3();
+  private readonly boom = new THREE.Vector3();
+  /** How far the boom has tipped up to look over the ground, radians. */
+  private climb = 0;
   private shake = 0;
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
@@ -29,9 +32,16 @@ export class ChaseCamera {
     return out.set(Math.cos(this.yaw) * c, Math.sin(this.pitch), Math.sin(this.yaw) * c);
   }
 
+  /** Direction from the camera to the subject with the boom tipped up by `rise`. */
+  private along(rise: number, out: THREE.Vector3): THREE.Vector3 {
+    const p = Math.max(-1.5, this.pitch - rise), c = Math.cos(p);
+    return out.set(Math.cos(this.yaw) * c, Math.sin(p), Math.sin(this.yaw) * c);
+  }
+
   /** Forget the old position, for example after a birth. */
   cut(): void {
     this.at.x = NaN;
+    this.climb = NaN;
     this.shift = this.aside;
     this.rise = this.above;
   }
@@ -40,20 +50,37 @@ export class ChaseCamera {
     this.shake = Math.min(1, this.shake + amount);
   }
 
-  update(w: World, target: THREE.Vector3, framing: { distance: number; lift: number }, dt: number, time: number): void {
+  update(w: World, target: THREE.Vector3, framing: { distance: number; lift: number; tilt?: number }, dt: number, time: number): void {
     const { camera } = this;
     const size = w.traits.size;
     if (Number.isNaN(this.at.x)) {
       this.at.copy(target);
       this.dist = framing.distance * size * this.zoom;
     } else this.at.lerp(target, 1 - Math.exp(-dt * (w.stage.micro ? 16 : 11)));
-    const f = this.forward();
+    const f = this.boom;
     const want = framing.distance * size * this.zoom;
     const lift = framing.lift * size;
     const origin = target.clone().lerp(this.at, 0.6);
     origin.y += lift;
 
-    // Pull in when a rock or the ground is in the way.
+    // Tip up until nothing of the ground hides the subject.
+    const field = w.layout.field, tilt = framing.tilt ?? 0;
+    const margin = size * (w.stage.micro ? 0.3 : 0.16);
+    let rise = tilt;
+    for (; rise < 1.3; rise += 0.07) {
+      this.along(rise, f);
+      let open = true;
+      for (let i = 2; i <= 9 && open; i++) {
+        const t = (want * i) / 9;
+        open = origin.y - f.y * t > field.height(origin.x - f.x * t, origin.z - f.z * t) + margin * Math.min(1, i / 5);
+      }
+      if (open) break;
+    }
+    if (Number.isNaN(this.climb)) this.climb = rise;
+    this.climb += (rise - this.climb) * (1 - Math.exp(-dt * (rise > this.climb ? 6 : 1.5)));
+    this.along(this.climb, f);
+
+    // Pull in when a rock is in the way.
     let clear = want;
     for (const r of w.layout.rocks) {
       if (r.r < size * 0.25) continue;
@@ -65,14 +92,6 @@ export class ChaseCamera {
       if (disc <= 0 || c <= 0) continue;
       const t = -b - Math.sqrt(disc);
       if (t > 0 && t < clear) clear = Math.max(size * 1.4, t * 0.94);
-    }
-    const field = w.layout.field;
-    for (let i = 1; i <= 8; i++) {
-      const t = (clear * i) / 8;
-      if (origin.y - f.y * t < field.height(origin.x - f.x * t, origin.z - f.z * t) + 0.35 * Math.min(1, size)) {
-        clear = Math.max(size * 1.2, (clear * (i - 1)) / 8 + clear * 0.03);
-        break;
-      }
     }
     const k = clear < this.dist ? 14 : 2.2;
     this.dist += (clear - this.dist) * (1 - Math.exp(-dt * k));

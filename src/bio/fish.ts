@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { defaultMotion, type CreatureModel, type Motion } from './creature';
-import { ATLAS, MeshBuilder, PART, spineX, spline, vec, type Rig, type SurfacePoint, type Vec } from './mesh';
+import { ATLAS, MeshBuilder, PART, spineX, spline, vec, type Rect, type Rig, type SurfacePoint, type Vec } from './mesh';
 import { defaultSkin, GIRTH_SAMPLES, type Skin } from './skin';
 
 /** [s, axis y, height above axis, depth below axis, half width, squareness (2 = ellipse)] in body lengths. */
@@ -130,6 +130,23 @@ export class Trunk {
 export interface Detail { rings: number; segs: number }
 export const HERO: Detail = { rings: 110, segs: 22 };
 export const CROWD: Detail = { rings: 34, segs: 9 };
+
+/** What shows through the skin of a glassy body: the stiff rod along the back, the gut, and a heart. */
+export function viscera(profile: readonly Knot[], heart: boolean): THREE.BufferGeometry {
+  const mb = new MeshBuilder(), trunk = new Trunk(profile);
+  const cord = (rect: Rect, from: number, to: number, y: (k: ReturnType<Trunk['at']>, s: number) => number, r: (k: ReturnType<Trunk['at']>, a: number) => number) =>
+    mb.surface({ nu: 60, nv: 10, rect, rig: { s: 0 } }, (a, b) => {
+      const s = from + (to - from) * a, k = trunk.at(s), th = b * Math.PI * 2, R = Math.min(r(k, a), 0.66 * k.width) * Math.sin(Math.PI * Math.min(1, Math.max(0, a * 0.96 + 0.02))) ** 0.35;
+      return { p: vec(spineX(s), y(k, s) + Math.cos(th) * R, Math.sin(th) * R), s, t: 0 };
+    });
+  cord(ATLAS.hard, 0.03, trunk.end * 0.97, (k) => k.axis + 0.36 * k.top, (k) => 0.1 * (k.top + k.bottom));
+  cord(ATLAS.soft, 0.1, 0.76, (k, s) => k.axis - 0.28 * k.bottom + 0.004 * Math.sin(s * 40), (k, a) => (0.15 + 0.05 * Math.sin(a * 23) + 0.08 * Math.exp(-(((a - 0.25) / 0.12) ** 2))) * (k.top + k.bottom));
+  if (heart) {
+    const k = trunk.at(0.2);
+    mb.ball(vec(spineX(0.2), k.axis - 0.68 * k.bottom, 0), vec(1, 0, 0), Math.min(0.24 * k.bottom, 0.5 * k.width), { s: 0.2 }, ATLAS.mouth, 1, 8, 12, 0.9);
+  }
+  return mb.build();
+}
 
 export function buildFish(f: FishForm, detail: Detail = HERO): CreatureModel {
   const mb = new MeshBuilder();

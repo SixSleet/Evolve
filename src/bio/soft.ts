@@ -39,8 +39,8 @@ export interface WormForm {
   tentacles: [number, number];
   /** Eyespots: radius. */
   eyespot: number;
-  /** Fold of skin along the flank (parapodia or frill): width, waves. */
-  frill: [number, number];
+  /** Fold of skin along the flank (parapodia or frill): width, waves, height of the waves. */
+  frill: [number, number, number?];
   /** Bristles of moving cilia along the belly are drawn by the skin. */
   skin: Skin;
   motion: Motion;
@@ -108,11 +108,11 @@ export function buildWorm(f: WormForm): CreatureModel {
     }
   if (f.frill[0] > 0)
     for (const side of [1, -1])
-      mb.surface({ nu: 90, nv: 6, rect: ATLAS.fin, rig: (a) => ({ s: a, kind: PART.fin, axis: vec(0, 1, 0), phase: side }) }, (a, b) => {
+      mb.surface({ nu: Math.max(60, Math.round(f.frill[1] * 11)), nv: 6, rect: ATLAS.fin, rig: (a) => ({ s: a, kind: PART.fin, axis: vec(0, 1, 0), phase: side }) }, (a, b) => {
         const s = 0.04 + a * 0.93;
         const r = trunk.point(s, 0.62, side);
         const w = f.frill[0] * Math.sin(Math.PI * Math.min(1, a * 0.96 + 0.02)) ** 0.5;
-        const ruffle = Math.sin(a * f.frill[1] * TAU) * b * b * w * 0.35;
+        const ruffle = Math.sin(a * f.frill[1] * TAU) * b * b * w * (f.frill[2] ?? 0.35);
         return { p: r.add(vec(0, -w * 0.18 * b + ruffle, side * w * b)), s, t: b };
       });
   const skin = f.rings > 0 ? { ...f.skin, rings: Array.from({ length: Math.min(40, f.rings) }, (_, i) => (i + 1) / f.rings), ringRelief: 0.6 } : f.skin;
@@ -267,12 +267,13 @@ export function jellyfish(o: { tentacles?: number; length?: number; tint?: [numb
   const lappet = (t: number, th: number, r: number, y: number): [number, number] => [r * (1 + 0.012 * Math.cos(th * 16) * smooth(0.8, 1, t)), y - 0.014 * Math.abs(Math.cos(th * 8)) * smooth(0.88, 1, t)];
   lathe(mb, outer, { nu: 36, nv: 72, rig: bell, weight: (t) => t, shape: lappet, range: [0, 0.6], flip: true });
   lathe(mb, [[0, 0, 0.16 * flat], [0.3, 0.17, 0.15 * flat], [0.65, 0.36, 0.06 * flat], [0.9, 0.465, -0.02], [1, 0.482, -0.045]], { nu: 24, nv: 72, rig: bell, weight: (t) => t, shape: lappet, range: [0.6, 1] });
-  // Four horseshoe gonads and frilled mouth arms.
+  // Seen through the bell: four horseshoe gonads and frilled mouth arms.
+  const inside = new MeshBuilder();
   for (let g = 0; g < 4; g++) {
     const c = (g / 4) * TAU + 0.4;
-    mb.tube({ path: (t) => { const a = (t - 0.5) * 4.6; const q = vec(0.13 + 0.055 * Math.cos(a), 0.17 * flat, 0.062 * Math.sin(a)); return q.applyAxisAngle(vec(0, 1, 0), c); }, radius: () => [0.014, 0.012], side: vec(0, 1, 0), nu: 20, nv: 8, rect: ATLAS.limb, rig: bell, weight: () => 0.25 });
+    inside.tube({ path: (t) => { const a = (t - 0.5) * 4.6; const q = vec(0.13 + 0.055 * Math.cos(a), 0.17 * flat, 0.062 * Math.sin(a)); return q.applyAxisAngle(vec(0, 1, 0), c); }, radius: () => [0.014, 0.012], side: vec(0, 1, 0), nu: 20, nv: 8, rect: ATLAS.limb, rig: bell, weight: () => 0.25 });
     const L = 0.55;
-    mb.surface({ nu: 34, nv: 8, rect: ATLAS.fin, rig: { ...bell, phase: g * 0.4 }, uv: (a, b) => [b, a * 0.9] }, (a, b) => {
+    inside.surface({ nu: 34, nv: 8, rect: ATLAS.fin, rig: { ...bell, phase: g * 0.4 }, uv: (a, b) => [b, a * 0.9] }, (a, b) => {
       const w = 0.075 * (1 - 0.75 * a) * (b - 0.5) * 2;
       const p = vec(0.05 + 0.02 * a + 0.018 * Math.sin(a * 30 + b * 9) * Math.abs(b - 0.5) * 2, 0.12 * flat - L * a, w + 0.015 * Math.sin(a * 21));
       return { p: p.applyAxisAngle(vec(0, 1, 0), c), t: 0.3 + 1.6 * a };
@@ -283,11 +284,11 @@ export function jellyfish(o: { tentacles?: number; length?: number; tint?: [numb
     const th = (i / n) * TAU;
     const len = L * (0.75 + 0.35 * Math.sin(i * 7.7));
     const b = vec(Math.cos(th) * 0.478, -0.05, Math.sin(th) * 0.478);
-    mb.tube({ path: (t) => b.clone().add(vec(0.02 * Math.sin(t * 9 + i), -len * t, 0.02 * Math.cos(t * 8 + i))), radius: (t) => { const r = 0.0042 * (1 - 0.7 * t); return [r, r]; }, side: vec(1, 0, 0), nu: 22, nv: 4, rect: ATLAS.soft, rig: { ...bell, phase: i * 0.37 }, weight: (t) => 1 + t });
+    inside.tube({ path: (t) => b.clone().add(vec(0.02 * Math.sin(t * 9 + i), -len * t, 0.02 * Math.cos(t * 8 + i))), radius: (t) => { const r = 0.0042 * (1 - 0.7 * t); return [r, r]; }, side: vec(1, 0, 0), nu: 22, nv: 4, rect: ATLAS.soft, rig: { ...bell, phase: i * 0.37 }, weight: (t) => 1 + t });
   }
   const [r, g, b] = o.tint ?? [0.75, 0.6, 0.62];
   return {
-    geometry: mb.build(), girth: flatGirth(0.9), clear: 0.88, motion: { ...still(), wave: [1, 0, 0, 1] },
+    geometry: mb.build(), core: inside.build(), girth: flatGirth(0.9), clear: 0.93, motion: { ...still(), wave: [1, 0, 0, 1] },
     skin: softSkin({ back: rgb(r * 0.95, g * 0.9, b * 0.95), flank: rgb(r, g, b), belly: rgb(r * 0.9, g * 0.85, b * 0.9), accent: rgb(r * 0.6, g * 0.35, b * 0.4), pattern: PATTERN.spots, patternScale: 14, patternAmount: 0.3, thin: 0.95, rough: [0.1, 0.22], limbColor: rgb(0.82, 0.52, 0.42), limbThin: 0.7, finColor: rgb(0.85, 0.66, 0.6), finEdge: rgb(0.9, 0.75, 0.7), finThin: 0.9, finRays: 6, softColor: rgb(0.8, 0.6, 0.55) }),
   };
 }
@@ -303,22 +304,24 @@ export function sponge(seed: number, o: { tubes?: number; tint?: [number, number
     const at = vec(Math.cos(a) * d, 0, Math.sin(a) * d);
     const lean = vec(Math.cos(a) * d * 1.1, 0, Math.sin(a) * d * 1.1);
     const R = rng.range(0.075, 0.12) / slim * (0.6 + 0.4 * h);
-    const wob = rng.range(0, 6);
-    const wall = spline([[0, R * 0.75, 0], [0.1, R * 0.62, h * 0.06], [0.5, R, h * 0.5], [0.85, R * 1.12, h * 0.9], [0.95, R * 1.05, h * 0.99], [1, R * 0.84, h]]);
-    mb.surface({ nu: 44, nv: 30, rect: ATLAS.body, rig: { s: ROOT }, uv: (u, v) => [u * h, 1 - Math.abs(2 * v - 1)] }, (u, v) => {
+    const wob = rng.range(0, 6), bend = rng.range(-0.05, 0.05), tilt = rng.range(-0.045, 0.045);
+    const wall = spline([[0, R * 0.95, -0.02], [0.08, R * 0.68, h * 0.05], [0.3, R * 0.82, h * 0.3], [0.6, R * 1.02, h * 0.62], [0.86, R * 1.1, h * 0.9], [0.95, R * 1.04, h * 0.985], [1, R * 0.86, h]]);
+    // No two openings are level or round, and the walls bulge where the animal grew faster.
+    const lumpy = (y: number, th: number) => 1 + 0.09 * Math.sin(y * 9 + wob) * Math.cos(th + wob) + 0.07 * Math.sin(th * 2 + y * 7 + wob * 2) + 0.045 * Math.sin(th * 5 - y * 19 + wob) + 0.03 * Math.sin(y * 41 + th * 3);
+    const lip = (th: number, y: number) => (tilt * Math.cos(th + wob) + 0.012 * Math.sin(th * 3 + wob)) * smooth(0.6 * h, h, y);
+    const axis = (y: number) => at.clone().addScaledVector(lean, (Math.max(0, y) / h) ** 1.5).add(vec(bend * Math.sin((y / h) * 3), 0, bend * Math.sin((y / h) * 2.2 + 1)));
+    mb.surface({ nu: 48, nv: 34, rect: ATLAS.body, rig: { s: ROOT }, uv: (u, v) => [u * h, 1 - Math.abs(2 * v - 1)] }, (u, v) => {
       const [r0, y] = wall(u) as [number, number];
-      const th = v * TAU;
-      const r = r0 * (1 + 0.07 * Math.sin(y * 13 + wob) + 0.05 * Math.sin(th * 3 + y * 6 + wob));
-      return { p: at.clone().addScaledVector(lean, (y / h) ** 1.5).add(vec(Math.cos(th) * r, y, Math.sin(th) * r)) };
+      const th = v * TAU, r = r0 * lumpy(y, th);
+      return { p: axis(y).add(vec(Math.cos(th) * r, y + lip(th, y), Math.sin(th) * r)) };
     });
-    const top = at.clone().add(lean);
-    mb.surface({ nu: 8, nv: 26, rect: ATLAS.mouth, rig: { s: ROOT } }, (u, v) => {
-      const th = v * TAU, r = R * 0.84 * (1 - 0.25 * u);
-      return { p: top.clone().addScaledVector(lean, -0.35 * u).add(vec(Math.cos(th) * r, h - h * 0.35 * u, Math.sin(th) * r)) };
+    mb.surface({ nu: 9, nv: 30, rect: ATLAS.mouth, rig: { s: ROOT } }, (u, v) => {
+      const th = v * TAU, r = R * 0.86 * (1 - 0.3 * u) * lumpy(h, th), y = h - h * 0.45 * u;
+      return { p: axis(y).add(vec(Math.cos(th) * r, y + lip(th, h) * (1 - u), Math.sin(th) * r)) };
     });
   }
   const [r, g, b] = o.tint ?? [0.55, 0.32, 0.12];
-  return { geometry: mb.build(), girth: flatGirth(0.32), motion: still(), skin: softSkin({ back: rgb(r, g, b), flank: rgb(r * 0.9, g * 0.9, b * 0.9), belly: rgb(r * 0.8, g * 0.8, b * 0.85), accent: rgb(r * 0.4, g * 0.35, b * 0.4), pattern: PATTERN.mottle, patternScale: 7, patternAmount: 0.35, pores: [0.016, 0.9], thin: 0.16, rough: [0.62, 0.86], mouth: rgb(r * 0.7, g * 0.5, b * 0.5) }) };
+  return { geometry: mb.build(), girth: flatGirth(0.32), motion: still(), skin: softSkin({ back: rgb(r, g, b), flank: rgb(r * 0.9, g * 0.9, b * 0.9), belly: rgb(r * 0.8, g * 0.8, b * 0.85), accent: rgb(r * 0.4, g * 0.35, b * 0.4), pattern: PATTERN.mottle, patternScale: 5, patternAmount: 0.4, pores: [0.0135, -0.8], thin: 0.24, rough: [0.62, 0.86], mouth: rgb(r * 0.4, g * 0.32, b * 0.34) }) };
 }
 
 /** Rugose "horn" corals: solitary cones with a polyp on top. */
@@ -585,7 +588,8 @@ export function combJelly(): CreatureModel {
   const wall: [number, number, number][] = [[0, 0.015, 0.5], [0.12, 0.2, 0.44], [0.4, 0.33, 0.12], [0.7, 0.3, -0.24], [0.92, 0.2, -0.46], [1, 0.16, -0.48]];
   const rib = (t: number, th: number, r: number, y: number): [number, number] => [r * (1 + 0.055 * Math.cos(th * 8) * smooth(0, 0.2, t)), y];
   lathe(mb, wall, { nu: 34, nv: 72, rig: bell, weight: (t) => t * 0.4, shape: rib, range: [0, 0.8], flip: true });
-  lathe(mb, [[0, 0.02, 0.3], [0.4, 0.09, 0.1], [0.8, 0.13, -0.3], [1, 0.16, -0.48]], { nu: 18, nv: 36, rig: bell, weight: (t) => t * 0.4, range: [0.8, 1] });
+  const inside = new MeshBuilder();
+  lathe(inside, [[0, 0.02, 0.3], [0.4, 0.09, 0.1], [0.8, 0.13, -0.3], [1, 0.16, -0.48]], { nu: 18, nv: 36, rig: bell, weight: (t) => t * 0.4, range: [0.8, 1] });
   const f = spline(wall);
   for (let i = 0; i < 8; i++) {
     const th = (i / 8) * TAU;
@@ -597,7 +601,7 @@ export function combJelly(): CreatureModel {
     });
   }
   return {
-    geometry: mb.build(), girth: flatGirth(0.9), clear: 0.94, motion: { ...still(), wave: [1, 0, 0, 1] },
+    geometry: mb.build(), core: inside.build(), girth: flatGirth(0.9), clear: 0.95, motion: { ...still(), wave: [1, 0, 0, 1] },
     skin: softSkin({ back: rgb(0.62, 0.72, 0.78), flank: rgb(0.66, 0.74, 0.78), belly: rgb(0.6, 0.66, 0.7), thin: 1, rough: [0.06, 0.14], finColor: rgb(0.75, 0.9, 1), finEdge: rgb(1, 0.72, 0.85), finThin: 0.35, finRays: 26 }),
   };
 }

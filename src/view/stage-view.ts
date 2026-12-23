@@ -23,8 +23,8 @@ export interface StageView {
   readonly env: Environment;
   /** The player's position in view space, continuous across the seam of the world. */
   readonly pos: THREE.Vector3;
-  /** Distance the camera likes to keep, and the height it aims above the body. */
-  readonly framing: { distance: number; lift: number };
+  /** Distance the camera likes to keep, the height it aims above the body, and how far it looks down on it. */
+  readonly framing: { distance: number; lift: number; tilt?: number };
   /** Takes over a new generation: rebuilds the player's body from its genome. */
   adopt(w: World, genome: readonly string[]): void;
   update(w: World, camera: THREE.PerspectiveCamera, mood: Mood): void;

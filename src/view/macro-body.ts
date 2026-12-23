@@ -2,7 +2,7 @@
 import { defaultArthropod, legSet, type ArthropodForm } from '../bio/arthropod';
 import type { CreatureModel } from '../bio/creature';
 import { limbForm, median, paired, Trunk, type FishForm, type Knot } from '../bio/fish';
-import { arthropodAt, fishAt, softAt, type Maker } from '../bio/flock';
+import { arthropodAt, fishAt, glassFishAt, softAt, type Maker } from '../bio/flock';
 import { spline } from '../bio/mesh';
 import { PATTERN, rgb, SCALE, type Skin } from '../bio/skin';
 import { buildWorm, ikariaForm, jellyfish, polyp, type WormForm } from '../bio/soft';
@@ -106,7 +106,7 @@ function animal(g: Genes): MacroBody {
   }
   if (g.has('notochord')) {
     const f = () => rodSwimmer(g);
-    return { make: fishAt(f), gait: 'swim', ride: keel(f().profile), distance: 3 };
+    return { make: glassFishAt(f, g.has('cuticle') ? 0 : 0.94, g.has('blood')), gait: 'swim', ride: keel(f().profile), distance: 3 };
   }
   const make = softAt(() => worm(g));
   return { make, gait: 'creep', ride: feet(make), distance: 3.3 };
@@ -134,7 +134,7 @@ function worm(g: Genes): CreatureModel {
   }
   if (g.has('flat')) {
     f.profile = scaled(f.profile, 0.36, 0.3, 1.75, 0.2);
-    f.frill = [0.085, 8];
+    f.frill = [0.075, 7, 0.16];
     k.finColor = k.flank.clone();
     k.finEdge = rgb(0.4, 0.16, 0.12);
     k.finThin = 0.85;
@@ -164,7 +164,7 @@ const lobopod = (g: Genes) => (): ArthropodForm => {
   const k = f.skin;
   Object.assign(k, {
     back: rgb(0.36, 0.2, 0.11), flank: rgb(0.52, 0.32, 0.18), belly: rgb(0.66, 0.5, 0.36), accent: rgb(0.2, 0.08, 0.05), pattern: PATTERN.bars, patternScale: 20, patternAmount: 0.28, compound: 0, chitin: 0.25,
-    limbColor: rgb(0.6, 0.4, 0.26), limbJoints: 7, limbThin: 0.6, rough: [0.16, 0.36], thin: 0.35, ringRelief: 1.4, tubercle: 0.012, iris: rgb(0.03, 0.02, 0.02), pupil: 0.45, hard: rgb(0.2, 0.1, 0.05),
+    limbColor: rgb(0.46, 0.27, 0.15), limbJoints: 7, limbThin: 0.45, rough: [0.16, 0.36], thin: 0.35, ringRelief: 1.4, tubercle: 0.012, iris: rgb(0.03, 0.02, 0.02), pupil: 0.45, hard: rgb(0.2, 0.1, 0.05),
   });
   flesh(k, g);
   f.motion.wave = [0.8, 0.004, 0.014, 1.2];
@@ -181,7 +181,7 @@ function rodSwimmer(g: Genes): FishForm {
   f.eye = g.has('eyespots') ? [0.022, 0.32, 0.0065, 0.5] : [0.02, 0.4, 0, 0];
   f.barbels = g.has('rasp') ? [0.035, 2] : [0.03, 1];
   const k = f.skin;
-  Object.assign(k, { back: rgb(0.46, 0.26, 0.17), flank: rgb(0.64, 0.42, 0.31), belly: rgb(0.72, 0.55, 0.44), myomeres: g.has('blocks') ? 44 : 0, pattern: PATTERN.stripe, patternAmount: 0.35, accent: rgb(0.8, 0.7, 0.56), thin: 0.8 });
+  Object.assign(k, { back: rgb(0.46, 0.26, 0.17), flank: rgb(0.64, 0.42, 0.31), belly: rgb(0.72, 0.55, 0.44), myomeres: g.has('blocks') ? 44 : 0, pattern: PATTERN.stripe, patternAmount: 0.35, accent: rgb(0.8, 0.7, 0.56), thin: 0.95, softColor: rgb(0.17, 0.2, 0.06), hard: rgb(0.8, 0.68, 0.52), mouth: rgb(0.7, 0.03, 0.03) });
   flesh(k, g);
   if (g.has('flat')) f.profile = scaled(f.profile, 0.95, 0.95, 0.72);
   f.motion.wave = g.has('blocks') ? [1.3, 0.03, 0.11, 1.1] : [1.1, 0.035, 0.075, 1];
@@ -205,7 +205,8 @@ function chordate(g: Genes): FishForm {
   ];
   f.tail = g.has('tailfin') ? { root: 0.82, upper: [0.045, 0.1], fork: [0.05, 0], lower: [0.045, -0.095], round: 0.45 } : { root: 0.9, upper: [0, 0.034], fork: [0.035, 0], lower: [0, -0.034], round: 0.8 };
   const k = f.skin;
-  Object.assign(k, { back: rgb(0.3, 0.15, 0.09), flank: rgb(0.52, 0.29, 0.2), belly: rgb(0.62, 0.4, 0.3), accent: rgb(0.13, 0.06, 0.035), myomeres: 40, thin: 0.8, rough: [0.12, 0.28], pattern: PATTERN.stripe, patternAmount: 0.25, finColor: rgb(0.62, 0.48, 0.36), finEdge: rgb(0.42, 0.29, 0.2) });
+  Object.assign(k, { back: rgb(0.3, 0.15, 0.09), flank: rgb(0.52, 0.29, 0.2), belly: rgb(0.62, 0.4, 0.3), accent: rgb(0.13, 0.06, 0.035), myomeres: 40, thin: 0.95, rough: [0.12, 0.28], pattern: PATTERN.stripe, patternAmount: 0.25, finColor: rgb(0.62, 0.48, 0.36), finEdge: rgb(0.42, 0.29, 0.2) });
+  Object.assign(k, { softColor: rgb(0.24, 0.17, 0.06), hard: rgb(0.8, 0.68, 0.52), mouth: rgb(0.7, 0.03, 0.03) });
   k.gills = g.has('filter') ? [0.075, 0.0125, 14, 0.3] : g.has('arches') ? [0.1, 0.026, 6, 0.22] : g.has('crest') ? [0.1, 0.021, 4, 0.14] : [0, 0, 0, 0];
   if (g.has('crest')) Object.assign(k, { pattern: PATTERN.spots, patternScale: 18, patternAmount: 0.55 });
   f.jawless = !g.has('jaws');
@@ -251,7 +252,7 @@ function arthropod(g: Genes): ArthropodForm {
     const t = trilobite();
     f.profile = blend(f.profile, t.profile, 0.82);
     Object.assign(f, { lobes: 0.88, step: 0.013, segments: [0.27, 0.93, g.has('enroll') ? 14 : 11] });
-    Object.assign(f.skin, { back: rgb(0.2, 0.15, 0.09), flank: rgb(0.3, 0.23, 0.14), belly: rgb(0.46, 0.38, 0.26), accent: rgb(0.08, 0.05, 0.03), tubercle: 0.012, ringRelief: 2.2, rough: [0.3, 0.55], thin: 0.04 });
+    Object.assign(f.skin, { back: rgb(0.15, 0.085, 0.04), flank: rgb(0.25, 0.15, 0.075), belly: rgb(0.42, 0.32, 0.2), accent: rgb(0.05, 0.03, 0.016), pattern: PATTERN.mottle, patternScale: 9, patternAmount: 0.55, tubercle: 0.012, ringRelief: 2.2, rough: [0.3, 0.55], thin: 0.04 });
     f.motion.wave = [0.4, 0, 0.004, 1];
   }
   if (g.has('headshield')) {
@@ -266,16 +267,16 @@ function arthropod(g: Genes): ArthropodForm {
     f.horns = [{ base: [0.12, 0.1], to: [-0.3, 0.2, 0.05], curve: [0.03, 0.07, 0.01], radius: 0.013 }, { base: [0.42, 0.06], to: [-0.24, 0.17, 0.03], curve: [0.02, 0.05, 0], radius: 0.011 }];
   }
   f.eyes = g.has('compound')
-    ? { s: hard ? 0.14 : 0.05, q: hard ? 0.18 : 0.33, radius: 0.029, stalk: hard ? 0 : 0.026, count: 1, flat: hard ? 1.1 : 0.95 }
+    ? { s: hard ? 0.15 : 0.05, q: hard ? 0.17 : 0.33, radius: 0.028, stalk: hard ? 0 : 0.026, count: 1, flat: hard ? 1.1 : 0.95 }
     : { s: hard ? 0.13 : 0.045, q: hard ? 0.16 : 0.3, radius: 0.0115, stalk: 0, count: 1, flat: 0.9 };
   f.frontal = g.has('graspers') ? { kind: 'comb', s: 0.03, q: 0.62, length: 0.22, radius: 0.02, spines: 2, spineLength: 0.036 } : g.has('mandibles') ? { kind: 'claw', s: 0.035, q: 0.66, length: 0.075, radius: 0.017, spines: 3, spineLength: 0.009 } : null;
   f.antennae = g.has('antennae') ? 0.52 : 0.12;
   const wide = f.profile[Math.floor(f.profile.length / 2)]![4];
-  f.legs = legSet({ from: 0.2, to: 0.84, count: 11, length: 0.13 + wide * 0.62, radius: g.has('legbases') ? 0.0135 : 0.0095, joints: 6, tuck: hard ? 0.62 : 0.42, taper: [0.9, 0.6] });
+  f.legs = legSet({ from: 0.2, to: 0.84, count: 11, length: hard ? 0.24 : 0.13 + wide * 0.62, radius: g.has('legbases') ? 0.0135 : 0.0095, joints: 6, tuck: hard ? 0.95 : 0.5, taper: [0.9, 0.55] });
   if (g.has('flaps')) f.flaps = { from: 0.24, to: 0.9, count: 13, span: 0.17, overlap: 2, droop: 0.22, lag: 0.55 };
   else if (g.has('biramous') || g.has('bookGills')) f.flaps = { from: 0.24, to: 0.88, count: 13, span: g.has('bookGills') ? 0.115 : 0.085, overlap: g.has('bookGills') ? 2.4 : 1.3, droop: hard ? 0.5 : 0.7, lag: 0.55 };
   else f.flaps = { ...f.flaps, count: 0 };
-  f.tail = g.has('flaps') ? { kind: 'fan', length: 0.12, width: 0.052 } : { kind: 'plate', length: 0.05, width: 0.04 };
+  f.tail = g.has('flaps') ? { kind: 'fan', length: 0.12, width: 0.052 } : hard ? { kind: 'none', length: 0, width: 0 } : { kind: 'plate', length: 0.05, width: 0.04 };
   const k = f.skin;
   if (g.has('blueBlood')) {
     k.finColor = rgb(0.16, 0.34, 0.46);
@@ -492,10 +493,8 @@ export function macroBody(lineage: LineageId, genome: readonly string[]): MacroB
   switch (lineage) {
     case 'animal': return animal(g);
     case 'chordate': {
-      const clear = g.has('bone') || g.has('shoal') || g.has('countershade') ? 0 : 0.78;
       const b = swims(() => chordate(g), 3);
-      const inner = b.make;
-      b.make = (lod) => ({ ...inner(lod), clear });
+      if (!g.has('bone') && !g.has('shoal') && !g.has('countershade')) b.make = glassFishAt(() => chordate(g), 0.96, g.has('heart') || g.has('arches'));
       return b;
     }
     case 'arthropod': return walks(() => arthropod(g), 3);
