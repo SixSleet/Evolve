@@ -1,7 +1,8 @@
 /**
- * What the body does. The player gives orders by pointing; the body works through them one by
- * one. With no order left, instinct takes over: it feeds, keeps to livable water and runs from
- * hunters, with no better senses than the genome provides.
+ * What the body does. The player leads it by hand or gives orders by pointing; the body works
+ * through them one by one. Afterwards it stays where it was put and only eats what comes close.
+ * Until the first order, and again when told to feed, instinct roams freely. It always keeps to
+ * livable water and runs from hunters, with no better senses than the genome provides.
  */
 import type { Ability } from './abilities';
 import { Bot } from './bot';
@@ -30,7 +31,7 @@ export type Order =
   | { kind: 'deed'; id: string };
 
 export interface Doing {
-  what: Order['kind'] | 'flee' | 'leave' | 'wait' | 'digest';
+  what: Order['kind'] | 'steer' | 'flee' | 'leave' | 'wait' | 'digest' | 'stay';
   /** Species it is about. */
   of?: string;
   ability?: Ability;
@@ -62,11 +63,23 @@ export function aim(w: World, a: Ability): Creature | null {
 }
 /** Without orders the body is thrifty: it does not hurry, and it rests between meals. Growing fast takes orders. */
 const THRIFTY = 0.72;
+/** Below this share of its reserves the body goes looking for food, wherever it was told to stay. */
+const STARVING = 0.15;
 const cl = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const TURNS = [0, 0.35, -0.35, 0.75, -0.75, 1.2, -1.2, 1.7, -1.7, 2.3, -2.3];
 
+/** Where the player's hand leads: a point in the water, and whoever is there. */
+export interface Lead { x: number; y: number; z: number; id?: number; hurry?: boolean }
+
 export class Behaviour {
   readonly queue: Order[] = [];
+  /** Follows this point for as long as it is set. */
+  hand: Lead | null = null;
+  /** Where the player left the body. It stays around here. Null while it roams. */
+  home: { x: number; y: number; z: number } | null = null;
+  /** The present place becomes home. */
+  private park = false;
+  private starving = false;
   instinct = true;
   /** Height the player asked for. Feeding and instinct keep to it. */
   depth: number | null = null;
@@ -94,13 +107,29 @@ export class Behaviour {
     return this.queue[0] ?? null;
   }
 
+  /** Leads the body by hand. With null the hand lets go, and the body stays there. */
+  lead(to: Lead | null): void {
+    if (to && !this.hand) {
+      this.queue.length = 0;
+      this.shelter = this.depth = null;
+      this.begin();
+    }
+    if (!to && this.hand) {
+      this.begin();
+      this.park = true;
+      this.patience = 0.6;
+    }
+    this.hand = to;
+  }
+
   /** Does this now, or after everything else when `later` is set. */
   give(o: Order, later = false): void {
     if (o.kind === 'use' && quick(o.ability) && !later) {
       this.snap = o.ability;
       return;
     }
-    this.shelter = null;
+    this.shelter = this.home = null;
+    this.park = false;
     if (!later) this.queue.length = 0;
     else if (this.queue.length >= 6) return;
     this.queue.push(o);
@@ -110,11 +139,13 @@ export class Behaviour {
   drop(i: number): void {
     this.queue.splice(i, 1);
     if (i === 0) this.begin();
+    this.park = !this.queue.length;
     this.patience = 1;
   }
   clear(): void {
     this.queue.length = 0;
     this.shelter = null;
+    this.park = true;
     this.begin();
   }
   private begin(): void {
@@ -180,6 +211,12 @@ export class Behaviour {
     this.bot.depth = this.depth;
     this.bot.goal = null;
     const o = this.queue[0];
+    if (this.hand) {
+      this.alarm = 0;
+      this.doing = { what: 'steer', by: 'order' };
+      this.follow(w, this.hand, i);
+      return i;
+    }
 
     if (this.instinct) {
       const c = this.threat(w);
@@ -197,6 +234,8 @@ export class Behaviour {
         }
       }
       if (this.alarm > 0 && this.fear && (!o || calm(o))) {
+        // Where it ends up is as good a place as any.
+        if (this.home) this.park = true;
         this.doing = { what: 'flee', of: this.fear.sp.id, by: 'instinct' };
         this.copy(this.bot.act(w), 1, true);
         if (c && this.reflex(w, c, i)) {
@@ -216,9 +255,15 @@ export class Behaviour {
       if (this.carry(w, o, i)) {
         this.queue.shift();
         this.begin();
-        this.patience = 5;
+        this.park = !this.queue.length;
+        if (this.park && o.kind === 'go') [this.park, this.home] = [false, { x: o.x, y: o.y, z: o.z }];
+        this.patience = 1;
       }
       return i;
+    }
+    if (this.park) {
+      this.park = false;
+      this.home = { x: p.x, y: this.depth ?? p.y, z: p.z };
     }
     this.doing = { what: 'wait', by: this.instinct ? 'instinct' : 'order' };
     this.patience -= STEP;
@@ -237,6 +282,7 @@ export class Behaviour {
     }
     if (this.harm > 0.05) {
       this.doing.what = 'leave';
+      if (this.home) this.park = true;
       return this.escape(w, i);
     }
     // Short of breath in good water: moving less is the cure.
@@ -252,8 +298,43 @@ export class Behaviour {
       this.hold(w, i);
       return i;
     }
+    this.starving = p.energy < w.body.storage * (this.starving ? 0.5 : STARVING);
+    if (this.home && !this.starving) {
+      this.doing.what = 'stay';
+      this.nibble(w, i, this.home);
+      return i;
+    }
     this.doing.what = 'feed';
     return this.copy(this.bot.act(w), hungry ? 1 : THRIFTY, hungry);
+  }
+
+  /** Eats what comes within easy reach of the place it was left at, and goes back there. */
+  private nibble(w: World, i: Input, home: { x: number; y: number; z: number }): void {
+    const p = w.you, t = w.traits, micro = w.stage.micro, leash = micro ? 4 + t.size * 2.5 : t.size * 2;
+    let best: { x: number; y: number; z: number } | null = null, near = 1e9;
+    for (const s of w.scents) {
+      if (s.kind !== 'food' || w.dist(s, home) > leash) continue;
+      const d = w.dist(s, p);
+      if (d < near) [near, best] = [d, s];
+    }
+    if (best && p.handling <= 0.05) {
+      this.steer(w, i, best.x, best.y, best.z, { k: THRIFTY });
+      i.act = !micro && near < t.size * 1.1 && p.bite <= 0;
+    } else if (w.dist(p, home) > Math.max(1.2, t.size * 0.9)) this.steer(w, i, home.x, home.y, home.z, { k: 0.6, slow: t.size * 1.5 });
+  }
+
+  /** Straight after the hand. Whatever is edible under it is hunted, and small prey on the way is snapped up. */
+  private follow(w: World, to: Lead, i: Input): void {
+    const p = w.you, t = w.traits, micro = w.stage.micro;
+    const c = to.id === undefined ? undefined : w.creatures.find((q) => q.id === to.id && q.state !== 'dead' && q.state !== 'held');
+    const m = micro ? 0.35 : 0.42;
+    const gap = (q: Creature) => Math.hypot(wrap(q.x - p.x - p.hx * t.size * m, w.tile), q.y - p.y - p.hy * t.size * m, wrap(q.z - p.z - p.hz * t.size * m, w.tile)) - w.radius(q);
+    if (c) this.chase(w, c, i, !w.edible(c));
+    else this.steer(w, i, to.x, to.y, to.z, { slow: t.size * (micro ? 1.2 : 0.9), brave: true, hurry: !!to.hurry });
+    if (to.hurry) i.burst = true;
+    if (micro || p.bite > 0 || p.handling > 0) return;
+    const reach = t.size * (0.3 + 0.2 * t.reach);
+    i.act = c && w.edible(c) ? gap(c) < reach : w.creatures.some((q) => w.edible(q) && w.fits(q) && !q.sp.sting && gap(q) < reach * 0.8);
   }
   /** Out of reserves and nothing to eat: shuts down until things look better, or until the sun is back. */
   private dormant(w: World): boolean {

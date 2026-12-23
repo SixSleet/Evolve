@@ -126,6 +126,7 @@ export function choices(w: World, thing: Thing): Choice[] {
       { id: 'feed', label: 'Feed in it', icon: 'feed', order: { kind: 'feed' } },
       { id: 'go', label: 'Go here', icon: 'go', order: { kind: 'go', x: thing.x, y: thing.y, z: thing.z } }, about];
     case 'rock':
+      out.push({ id: 'go', label: t.swim >= 0.3 && !w.you.onLand ? 'Swim there' : 'Go there', icon: 'go', order: { kind: 'go', x: thing.rock.x, y: thing.rock.y + thing.rock.r * 1.4 + t.size, z: thing.rock.z } });
       if (thing.rock.r >= t.size * 0.3) out.push({ id: 'hide', label: 'Hide behind it', icon: 'hide', order: { kind: 'hide', rock: thing.rock } });
       out.push(about);
       return out;
@@ -203,6 +204,34 @@ export function actions(w: World, b?: Behaviour): Choice[] {
   out.push({ id: 'genome', label: 'Genome', icon: 'genome', act: 'genome' });
   return out;
 }
+/** Where the next step in evolution is waiting, if that is a place and you are not there yet. */
+export function wayOn(w: World): { x: number; y: number; z: number } | null {
+  const d = w.deeds.find((q) => q.progress < 1), p = w.you, t = w.traits, F = w.layout.field;
+  if (!d) return null;
+  const floor = F.height(p.x, p.z), here = (y: number) => ({ x: p.x, y, z: p.z }), k = d.t.deed;
+  switch (k.kind) {
+    case 'rise': return p.y < k.height ? here(k.height + 2) : null;
+    case 'strand': return p.y < w.stage.ceiling - 1.7 ? here(w.stage.ceiling - 0.8) : null;
+    case 'float': return p.y < floor + t.size * 3 ? here(floor + t.size * 4.5) : null;
+    case 'settle': return p.y > floor + t.size * 2.4 + 0.5 ? here(floor + w.clearance()) : null;
+    case 'gulp': return w.here.water && p.oxygen < 0.9 ? here(w.stage.id === 'delta' ? 0 : w.stage.ceiling) : null;
+    case 'walk': {
+      if (w.stage.id !== 'delta' || !w.here.water) return null;
+      for (let r = 5; r <= 60; r += 5)
+        for (let i = 0; i < 16; i++) {
+          const x = p.x + Math.cos(i * 0.3927) * r, z = p.z + Math.sin(i * 0.3927) * r, y = F.height(x, z);
+          if (y > 0.5 && y < 5) return { x, y: y + w.clearance(), z };
+        }
+      return null;
+    }
+    case 'engulf': case 'swallowed': case 'hunt': {
+      const s = w.scents.filter((q) => q.kind === 'deed').sort((a, b) => b.strength - a.strength)[0];
+      return s ? { x: s.x, y: s.y, z: s.z } : null;
+    }
+    default: return null;
+  }
+}
+
 /** The closest hunter or stinger you can perceive. */
 function nearest(w: World): Creature | null {
   const far = Math.max(w.traits.sense, w.traits.vision);
@@ -220,6 +249,8 @@ export function doingText(w: World, d: Doing): string {
   const of = d.of ? `the ${speciesName(w, d.of)}` : '';
   switch (d.what) {
     case 'go': return w.traits.swim < 0.3 || w.you.onLand ? 'Walking there' : 'Swimming there';
+    case 'steer': return 'Following your hand';
+    case 'stay': return 'Staying here, eating what comes close';
     case 'level': return 'Changing depth';
     case 'eat': return `Hunting ${of}`;
     case 'take': return 'Collecting food';

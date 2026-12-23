@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Behaviour } from '../sim/behaviour';
-import { actions, conditions, doingText, orderText, type Choice, type Label } from '../sim/choices';
+import { actions, conditions, doingText, orderText, wayOn, type Choice, type Label } from '../sim/choices';
 import type { LineageId } from '../sim/trees';
 import type { World } from '../sim/world';
 import type { Hit } from '../view/pick';
 import { fill, h, svg, uiScale } from './dom';
+import { glyph } from './glyphs';
 import { icon } from './icons';
 import { Pie } from './pie';
 import { Skills } from './skills';
@@ -33,20 +34,42 @@ export interface HudHands {
   depth(y: number): void;
 }
 
+/** What the line is working towards, as the game puts it to the player. */
+export interface Aim {
+  title: string;
+  text: string;
+  /** Mutations on the way there. */
+  needs: { id: string; name: string; done: boolean }[];
+}
+
 const HAZARD: Partial<Record<LineageId, 'heat' | 'oxygen' | 'uv'>> = { luca: 'heat', archaeon: 'oxygen', cyano: 'uv', alga: 'uv' };
 const KEY: Record<string, string> = { feed: 'F', hide: 'H', rest: 'R', avoid: 'X', breathe: 'B', divide: 'E', genome: 'G' };
-const v = new THREE.Vector3(), q = new THREE.Vector3();
+const v = new THREE.Vector3(), v2 = new THREE.Vector3(), q = new THREE.Vector3();
 type Unwrap = (o: { x: number; y: number; z: number }, out: THREE.Vector3) => THREE.Vector3;
 
 /** Things to try once, for whoever plays for the first time. */
 const STEPS: [id: string, text: string][] = [
-  ['go', 'Click a place to go there'],
-  ['depth', 'Click the strip on the right edge to rise or dive'],
+  ['steer', 'Hold the left mouse button: it swims after the pointer'],
+  ['go', 'Click a place to send it there'],
   ['thing', 'Click on something and choose what to do with it'],
+  ['depth', 'Click the strip on the right edge to rise or dive'],
   ['turn', 'Hold the right mouse button to look around'],
   ['zoom', 'Turn the wheel to move closer or further away'],
   ['pause', 'Press Space to stop time while you think'],
 ];
+
+/** Progress of the next step in the words of the task itself. */
+function howFar(w: World, k: World['deeds'][number]['t']['deed'], done: number): string {
+  const m = (v: number) => metres(Math.max(0, v) * w.lineage.unit), left = (s: number) => `${Math.ceil((1 - done) * s)} s to go`;
+  switch (k.kind) {
+    case 'rise': return w.you.y < k.height ? `${m(k.height - w.you.y)} below the open water` : 'Stay up here';
+    case 'cells': return `${w.you.cells} of ${k.count} cells`;
+    case 'hunt': case 'gulp': return `${Math.floor(done * k.count + 1e-6)} of ${k.count}`;
+    case 'walk': return `${Math.floor(done * k.distance)} of ${k.distance} body lengths`;
+    case 'settle': case 'float': case 'evade': case 'strand': return left(k.seconds);
+    default: return done > 0 ? `${Math.round(done * 100)}%` : '';
+  }
+}
 
 /** The water from the bottom to the top, on the right edge: where it is hot, light or poisonous, and where you are. */
 class Depth {
@@ -54,6 +77,8 @@ class Depth {
   private readonly band = h('div', { class: 'band' });
   private readonly mark = h('i');
   private readonly goal = h('u');
+  /** Height the next step asks for. */
+  private readonly next = h('b', { class: 'next', hidden: true });
   private readonly say = h('span', { hidden: true });
   private timer = 0;
   private low = 0;
@@ -61,7 +86,7 @@ class Depth {
   private w: World | null = null;
 
   constructor(go: (y: number) => void) {
-    this.el.append(this.band, this.goal, this.mark, this.say);
+    this.el.append(this.band, this.goal, this.next, this.mark, this.say);
     const height = (e: MouseEvent) => {
       const r = this.el.getBoundingClientRect();
       return this.top - ((e.clientY - r.top) / r.height) * (this.top - this.low);
@@ -79,7 +104,7 @@ class Depth {
     this.el.addEventListener('mouseleave', () => (this.say.hidden = true));
   }
 
-  update(w: World, goal: number | null, dt: number): void {
+  update(w: World, goal: number | null, next: number | null, dt: number): void {
     this.w = w;
     const p = w.you, on = w.traits.swim >= 0.3 && !p.onLand;
     this.el.hidden = !on;
@@ -91,6 +116,8 @@ class Depth {
     this.mark.style.bottom = at(p.y);
     this.goal.hidden = goal === null;
     if (goal !== null) this.goal.style.bottom = at(goal);
+    this.next.hidden = next === null;
+    if (next !== null) this.next.style.bottom = at(next);
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 0.4;
@@ -124,8 +151,12 @@ export class Hud {
   readonly skills: Skills;
   private readonly who = h('h2');
   private readonly when = h('p');
-  private readonly goal = h('p', { class: 'goal' });
-  private readonly road = h('div', { class: 'road' });
+  private readonly aim = h('section', { class: 'aim', 'aria-label': 'Next step' });
+  private readonly gone = h('i');
+  private readonly reads = h('span');
+  /** Marks where the next step is waiting. */
+  private readonly way = h('div', { class: 'way', hidden: true });
+  private readonly wayText = h('span');
   private readonly health = gauge('Health');
   private readonly energy = gauge('Energy');
   private readonly hazard = gauge('');
@@ -154,6 +185,7 @@ export class Hud {
   private readonly target = svg('path', { class: 'target' });
   private readonly hover = svg('path', { class: 'hover' });
   private readonly you = svg('path', { class: 'you' });
+  private readonly plumb = svg('path', { class: 'plumb' });
   private readonly scents: SVGPathElement[] = [];
   private shown = new Map<HTMLElement, boolean>();
   private barKey = '';
@@ -168,14 +200,14 @@ export class Hud {
     const rate = (r: number, id: 'pause' | 'play' | 'fast' | 'faster', name: string) =>
       h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': 'false', onclick: () => hands.rate(r) }, icon(id));
     this.rates = [rate(0, 'pause', 'Stop time (Space)'), rate(1, 'play', 'Normal speed (1)'), rate(2, 'fast', 'Twice as fast (2)'), rate(3, 'faster', 'Three times as fast (3)')];
-    this.instinct = h('button', { type: 'button', class: 'switch', title: 'When you give no orders, the body feeds itself and runs from hunters (I)', onclick: () => hands.instinct() }, icon('instinct'), h('span', {}, 'Instinct'));
+    this.instinct = h('button', { type: 'button', class: 'switch', title: 'It runs from hunters, leaves harmful water and eats what comes close, without being told (I)', onclick: () => hands.instinct() }, icon('instinct'), h('span', {}, 'Instinct'));
     const cam = (m: CameraMode, text: string, name: string) => h('button', { type: 'button', title: name, 'aria-pressed': 'false', onclick: () => hands.camera(m) }, icon(`${m}-cam`), text);
     this.cams = { follow: cam('follow', 'Follow', 'The camera stays on your body (V)'), behind: cam('behind', 'Behind', 'The camera stays on your body and turns with it'), free: cam('free', 'Free', 'The camera goes where you put it, with the arrow keys or the middle button (V)') };
     for (let i = 0; i < 9; i++) this.scents.push(svg('path', { d: 'M0 0' }));
-    this.over.append(...this.scents, this.route, this.target, this.hover, this.you);
+    this.over.append(this.plumb, ...this.scents, this.route, this.target, this.hover, this.you);
     this.el = h('div', { class: 'hud' },
       this.flash, this.over, this.depth.el,
-      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), h('div', { class: 'aim' }, this.goal, this.road)),
+      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), this.aim), this.way,
       this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.skills.el, this.tip, this.pie.el,
       h('div', { class: 'tray' },
         h('div', { class: 'growth' }, this.growBar, this.grown),
@@ -187,18 +219,23 @@ export class Hud {
         h('div', { class: 'needs' }, this.health.row, this.energy.row, this.stamina.row, this.breath.row, this.moist.row, this.hazard.row, this.food.row, this.virus.row)));
   }
 
-  begin(w: World, name: string, year: number, generation: number): void {
+  begin(w: World, name: string, year: number, generation: number, aim: Aim): void {
     fill(this.who, name);
     fill(this.when, `Generation ${generation + 1}, ${ago(year)}`);
     this.column.set(year);
     tintEra(year);
     const deed = w.deeds[0]?.t;
-    fill(this.goal, deed ? deed.how : w.lineage.goal);
-    this.road.hidden = !deed;
+    this.aim.classList.toggle('ready', !!deed);
     if (deed) {
-      fill(this.road, h('span', {}, deed.name), h('div', { class: 'track' }, h('i')),
-        deed.deed.kind === 'cells' ? null : h('button', { type: 'button', class: 'quiet', onclick: () => this.hands.choose({ id: 'deed', label: 'Do it', icon: 'deed', order: { kind: 'deed', id: deed.id } }, false) }, 'Do it by instinct'));
+      fill(this.aim, h('h2', {}, `Next step: ${deed.name.replace(/^./, (c) => c.toLowerCase())}`), h('p', {}, deed.how),
+        h('div', { class: 'gone' }, h('div', { class: 'track' }, this.gone), this.reads),
+        deed.deed.kind === 'cells' ? null : h('button', { type: 'button', class: 'go', onclick: () => this.hands.choose({ id: 'deed', label: 'Do it', icon: 'deed', order: { kind: 'deed', id: deed.id } }, false) }, 'Do it for me'));
+    } else {
+      const missing = aim.needs.filter((n) => !n.done).length;
+      fill(this.aim, h('h2', {}, aim.title), h('p', {}, aim.text),
+        aim.needs.length ? h('ul', { class: 'needed', 'aria-label': `${missing} still missing` }, aim.needs.map((n) => h('li', { class: n.done ? 'done' : '' }, h('i', { class: 'bead' }, glyph(w.lineage.id, n.id)), n.name))) : null);
     }
+    fill(this.way, svg('svg', { viewBox: '-14 -14 28 28', 'aria-hidden': 'true' }, svg('path', { d: 'M-9 6 0-7 9 6 0 1z' })), this.wayText);
     this.notes.replaceChildren();
     this.barKey = this.queueKey = '';
     this.skills.begin(w);
@@ -288,7 +325,10 @@ export class Hud {
     this.show(this.virus, y.virus > 0);
     if (y.virus > 0) this.set(this.virus, y.virus / 4, `${Math.ceil(2 ** Math.min(8, y.virus * 2))}`, undefined, true);
     const d = w.deeds[0];
-    if (d) (this.road.querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.min(1, d.progress)})`;
+    if (!d) return;
+    this.gone.style.transform = `scaleX(${Math.min(1, d.progress)})`;
+    const reads = howFar(w, d.t.deed, d.progress);
+    if (this.reads.textContent !== reads) this.reads.textContent = reads;
   }
 
   // --- what it does, and what it can do ----------------------------------------------------------
@@ -413,14 +453,45 @@ export class Hud {
       if (last && s.z > 0.1) route += `M${last.x.toFixed(1)} ${last.y.toFixed(1)}L${s.x.toFixed(1)} ${s.y.toFixed(1)}`;
       last = s.z > 0.1 ? s : null;
     }
+    const floor = w.layout.field.height(at.x, at.z), high = at.y - floor;
+    if (b.hand) {
+      const g = unwrap(b.hand, new THREE.Vector3()), s = this.project(g, camera).clone();
+      target = this.flat(g, ring, w.layout.field.height(g.x, g.z), camera);
+      if (here.z > 0.1 && s.z > 0.1) route = `M${here.x.toFixed(1)} ${here.y.toFixed(1)}L${s.x.toFixed(1)} ${s.y.toFixed(1)}`;
+    }
     this.route.setAttribute('d', route);
     this.target.setAttribute('d', target);
+    // How high above the ground it is: a line straight down, with a ring where it lands.
+    this.plumb.setAttribute('d', high > ring * 2 && high < 40 && here.z > 0.1 ? this.flat(v2.set(at.x, floor + 0.05, at.z), ring * 0.7, floor, camera) + this.drop(at, floor, camera) : '');
+    this.lead(w, camera, unwrap, inside, right, bottom);
 
     if (hit && !this.pie.open) {
       const place = hit.thing.kind === 'place';
       this.hover.setAttribute('d', place ? this.flat(hit.at, hit.radius * 0.8, w.layout.field.height(hit.at.x, hit.at.z), camera) : this.circle(hit.at, hit.radius, camera));
       this.hover.setAttribute('class', `hover ${label?.tone ?? 'plain'}${place ? ' place' : ''}`);
     } else this.hover.setAttribute('d', '');
+  }
+
+  private drop(at: THREE.Vector3, ground: number, camera: THREE.PerspectiveCamera): string {
+    const a = this.project(at, camera).clone(), b = this.project(v.set(at.x, ground, at.z), camera);
+    return a.z > 0.1 && b.z > 0.1 ? `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}` : '';
+  }
+  /** Shows where the next step is waiting, or in which direction. */
+  private lead(w: World, camera: THREE.PerspectiveCamera, unwrap: Unwrap, inside: (p: THREE.Vector3) => boolean, right: number, bottom: number): void {
+    const to = wayOn(w);
+    this.way.hidden = !to;
+    if (!to) return;
+    const p = this.project(unwrap(to, v), camera), cx = innerWidth / 2, cy = innerHeight / 2 - 40;
+    let dx = p.x - cx, dy = p.y - cy;
+    if (p.z < 0.1) [dx, dy] = [-dx, -dy];
+    // Above the middle it stays below the messages.
+    const top = 0.13 * innerHeight + 76 * uiScale(), on = inside(p) && p.y > top;
+    const k = on ? 1 : Math.min((dx > 0 ? right - 90 - cx : cx - 120) / Math.max(1, Math.abs(dx)), (dy > 0 ? bottom - 60 - cy : cy - top) / Math.max(1, Math.abs(dy)));
+    this.way.style.transform = `translate(${(cx + dx * k).toFixed(0)}px, ${(cy + dy * k).toFixed(0)}px)`;
+    this.way.classList.toggle('there', on);
+    (this.way.firstElementChild as SVGElement).style.transform = `rotate(${on ? 180 : (Math.atan2(dy, dx) * 180) / Math.PI + 90}deg)`;
+    const text = metres(w.dist(w.you, to) * w.lineage.unit);
+    if (this.wayText.textContent !== text) this.wayText.textContent = text;
   }
 
   private label(label: Label | null, x: number, y: number): void {
@@ -441,7 +512,8 @@ export class Hud {
     this.gauges(w);
     this.orders(w, b, o.rate, o.cam);
     this.skills.update(w, b);
-    this.depth.update(w, b.depth ?? (b.order?.kind === 'go' ? b.order.y : null), o.dt);
+    const next = w.deeds[0]?.t.deed;
+    this.depth.update(w, b.hand?.y ?? b.depth ?? (b.order?.kind === 'go' ? b.order.y : null), next?.kind === 'rise' ? next.height : null, o.dt);
     this.marks(w, b, camera, at, unwrap, o.hit, o.label);
     this.label(o.label, o.x, o.y);
 

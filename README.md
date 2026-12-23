@@ -35,7 +35,9 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 
 | | |
 | --- | --- |
-| Click in the water or on the ground | Go there. Double-click to hurry |
+| Hold the left button | It swims after the pointer: up on the screen is up in the water. Press twice and hold, or add Shift, to hurry |
+| Click in the water or on the ground | Go there and stay there. Double-click to hurry |
+| Click on food | Fetch it |
 | Click on something | A menu opens around it: eat it, follow it, keep away from it, hide behind it, ask what it is |
 | Right-click | More choices, for any place |
 | Shift and click | Do it after everything else |
@@ -50,7 +52,7 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | Q, W, T, A, S, D | What your mutations let you do: fire poison darts, roll up, sting, dig in, light up a scent trail. The buttons appear once you carry the gene |
 | E | Divide or reproduce, when fully grown |
 | G | Look at your genome |
-| I | Instinct on or off. With instinct on, a body without orders feeds itself and runs from hunters |
+| I | Instinct on or off. With instinct on, it runs from hunters, leaves harmful water and eats what comes close, without being told |
 | O | Settings |
 | P or Esc | Menu |
 

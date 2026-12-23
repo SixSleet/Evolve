@@ -8,12 +8,12 @@ import { choices, labelOf, rockKind, type Choice, type Label, type Thing } from 
 import { reachable } from '../sim/genome';
 import type { Transition } from '../sim/lineages';
 import { NOTES } from '../sim/notes';
-import { classOf } from '../sim/classes';
-import { ageOf, conceive, cross, die, forget, legacyOf, load, newRun, openRoads, reproduce, rewind, save, stay, yearOf, type Run, type Store } from '../sim/run';
+import { CLASSES, classOf, classTo } from '../sim/classes';
+import { ageOf, aimOf, conceive, cross, die, forget, legacyOf, load, newRun, openRoads, reproduce, rewind, save, spent, stay, mutation, yearOf, type Run, type Store } from '../sim/run';
 import { TREES } from '../sim/trees';
 import { idle, STEP, World, type Cause, type GameEvent } from '../sim/world';
 import { EvolveScreen } from '../ui/evolve';
-import { Hud, type CameraMode } from '../ui/hud';
+import { Hud, type Aim, type CameraMode } from '../ui/hud';
 import { CENTRE } from '../ui/pie';
 import { SKILL_KEYS } from '../ui/skills';
 import { builtIn, PRESETS, qualityOf, restore, settingsPage, type Settings } from '../ui/settings';
@@ -124,7 +124,7 @@ export class Game {
         this.resume();
       }
     }, true);
-    this.evolve = new EvolveScreen({ preview: (g) => this.preview(g), choose: (id) => this.choose(id), tick: () => this.sound.tick() });
+    this.evolve = new EvolveScreen({ preview: (g) => this.preview(g), choose: (id) => this.choose(id), leave: () => this.leave(), tick: () => this.sound.tick() });
     this.speed.className = 'speed';
     this.overlay.className = 'overlay';
     root.append(this.hud.column.el, this.hud.el, this.overlay, this.speed);
@@ -369,12 +369,30 @@ export class Game {
     this.takeOver();
     this.hud.forget();
     const cls = classOf(run.lineage, run.genome);
-    this.hud.begin(w, cls ? `${w.lineage.name}, ${cls.name.toLowerCase()}` : w.lineage.name, yearOf(run), run.generation);
+    this.hud.begin(w, cls ? `${w.lineage.name}, ${cls.name.toLowerCase()}` : w.lineage.name, yearOf(run), run.generation, this.aim());
     if (run.path.length === 0 && run.generation === 0 && !store.getItem(TAUGHT)) this.hud.teach();
     const last = run.genome.at(-1), at = w.abilities.findIndex((a) => a.id === last);
     if (at >= 0) this.hud.note(`New: ${w.abilities[at]!.label.toLowerCase()} (${SKILL_KEYS[at] ?? ''}). ${w.abilities[at]!.text}`, 'good', 11);
     if (cls && last === cls.sign) this.hud.note(`Your class is decided: ${cls.name}. ${cls.text}`, 'good', 11);
-    if (w.deeds.length) this.hud.note(`Your genome is ready for something new: ${w.deeds[0]!.t.name.toLowerCase()}.`, 'good', 9);
+    if (w.deeds.length) this.hud.note('Your genome has all it takes for the next step.', 'good', 6);
+  }
+
+  /** Says that the way on is open, with a button that takes it. */
+  private goOn(why: string): void {
+    const t = this.world.deeds.find((d) => d.progress < 1)?.t;
+    if (t) this.hud.note(`${why}: ${t.name.toLowerCase()}.`, 'good', 14, { label: 'Do it for me', run: () => this.mind.give({ kind: 'deed', id: t.id }) });
+  }
+  /** What the player is working towards, in words. */
+  private aim(): Aim {
+    const run = this.run!, { road, needs } = aimOf(run), L = run.lineage, divide = this.world.stage.micro ? 'divide' : 'reproduce';
+    if (!road) {
+      const names = CLASSES[L]!.map((c) => c.name.toLowerCase());
+      return { title: `Grow, then ${divide}`, text: `${this.world.lineage.goal} Each time you ${divide} you choose a mutation, and one of them decides your class: ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`, needs: [] };
+    }
+    return {
+      title: `Your aim: ${classTo(L, road.id)!.becomes.replace(/^(The|An?) /, (x) => x.toLowerCase())}`, needs: needs.map((n) => ({ ...n, name: mutation(L, n.id).name })),
+      text: `Grow and ${divide}. Each time you can take one of these. With all of them the way on opens.`,
+    };
   }
 
   /** The mouse is back in the world. */
@@ -427,6 +445,19 @@ export class Game {
     requestAnimationFrame(() => {
       if (this.previewing) this.frameSubject(...this.besidePanel());
     });
+  }
+
+  /** From the mutation tree straight to the next step, with the body that is alive now. */
+  private leave(): void {
+    const run = this.run!, d = this.world.deeds.find((q) => q.progress < 1);
+    this.returnTo = this.previewing = null;
+    this.view?.adopt(this.world, run.genome);
+    this.mode = 'play';
+    this.show(null);
+    this.takeOver();
+    this.sound.tick();
+    if (d?.t.deed.kind === 'cells') return this.confirm();
+    if (d) this.mind.give({ kind: 'deed', id: d.t.id });
   }
 
   private choose(id: string | null): void {
@@ -576,6 +607,7 @@ export class Game {
         return this.sound.death();
       case 'ready':
         this.sound.ready();
+        if (spent(this.run!)) return this.goOn('There is nothing new left to gain here. The way on is open');
         return this.hud.note(w.stage.micro ? 'Two copies of your DNA, enough of everything else. You can divide.' : 'You can reproduce.', 'good', 8, { label: w.stage.micro ? 'Divide' : 'Reproduce', run: () => this.confirm() });
       case 'bite': return this.sound.bite();
       case 'noticed': {
@@ -642,7 +674,7 @@ export class Game {
       case 'instinct':
         this.mind.instinct = this.settings.instinct = !this.mind.instinct;
         this.applySettings();
-        return this.hud.note(this.mind.instinct ? 'Instinct on: without orders, the body feeds itself and runs from hunters.' : 'Instinct off: the body only does what you tell it.', 'plain', 4);
+        return this.hud.note(this.mind.instinct ? 'Instinct on: it runs from hunters, leaves harmful water and eats what comes close.' : 'Instinct off: it only does what you tell it.', 'plain', 4);
       case 'camera': return this.setCamera(!this.cam.free ? 'free' : this.settings.behind ? 'behind' : 'follow');
       case 'skill0': case 'skill1': case 'skill2': case 'skill3': case 'skill4': case 'skill5': return this.hud.skills.press(+k.slice(-1));
       default: return bar(k);
@@ -669,6 +701,23 @@ export class Game {
     return this.view ? pick(this.world, this.camera, this.view.pos, x, y) : null;
   }
 
+  /** While the left button is held the body swims after the pointer, or after whoever is under it. */
+  private follow(): void {
+    const { controls, mind, world: w } = this;
+    controls.tick();
+    if (!controls.leading || !w.you.alive) return mind.hand ? mind.lead(null) : undefined;
+    if (this.hud.pie.open) this.closeMenu();
+    const hit = this.at(controls.x, controls.y), t = hit?.thing, { hurry } = controls;
+    if (t?.kind === 'creature' && !t.c.sp.hunts?.includes('you')) mind.lead({ x: t.c.x, y: t.c.y, z: t.c.z, id: t.id, hurry });
+    else if (t?.kind === 'grain') mind.lead({ x: t.grain.x, y: t.grain.y, z: t.grain.z, hurry });
+    else {
+      const p = t?.kind === 'place' ? t : pick(w, this.camera, this.view!.pos, controls.x, controls.y, 'place')?.thing;
+      if (p?.kind !== 'place') return;
+      mind.lead({ ...this.cam.lead(p, w, controls.x, controls.y), hurry });
+    }
+    this.hud.did('steer');
+  }
+
   private click(x: number, y: number, o: { again: boolean; later: boolean }): void {
     if (this.mode !== 'play' || !this.world.you.alive) return;
     const { pie } = this.hud, open = pie.open;
@@ -680,6 +729,11 @@ export class Game {
     const hit = this.at(x, y);
     if (!hit) return;
     const t = hit.thing;
+    if (t.kind === 'grain') {
+      // Nothing to choose here.
+      this.mind.give({ kind: 'take', grain: t.grain }, o.later);
+      return this.sound.tick();
+    }
     if (t.kind !== 'place') return this.openMenu(hit, x, y);
     if (open) return;
     const now = this.mind.order;
@@ -771,6 +825,7 @@ export class Game {
     const pace = mode === 'play' ? this.rate * (hud.pie.open ? MENU_PACE : 1) : 1;
     const wdt = dt * pace;
     this.time += wdt;
+    if (mode === 'play') this.follow();
     if (live) {
       this.acc = Math.min(this.acc + wdt, 0.12 * Math.max(1, pace));
       while (this.acc >= STEP) {
@@ -833,8 +888,8 @@ export class Game {
         const v = unwrap(p, hit.at).clone().project(this.camera);
         if (Math.abs(v.x) < 0.95 && Math.abs(v.y) < 0.95 && v.z < 1) hud.pie.move((v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight);
       }
-    } else if (controls.over && !controls.dragging && y.alive) hit = this.at(controls.x, controls.y);
-    if (!controls.dragging) this.canvas.style.cursor = hit && hit.thing.kind !== 'place' ? 'pointer' : '';
+    } else if (controls.over && !controls.dragging && !controls.leading && y.alive) hit = this.at(controls.x, controls.y);
+    if (!controls.dragging && !controls.leading) this.canvas.style.cursor = hit && hit.thing.kind !== 'place' ? 'pointer' : '';
     hud.update(w, this.mind, this.camera, view.pos, unwrap, { rate: this.rate, cam: this.cameraMode, hit, label: hit && !hud.pie.open ? this.name(hit.thing) : null, x: controls.x, y: controls.y, dt });
     hud.hit(this.pain > 0 ? this.painTint : NEVER, this.pain * 0.8 + (y.health < w.body.maxHealth * 0.3 && y.alive ? 0.18 + 0.1 * Math.sin(performance.now() / 200) : 0));
   }

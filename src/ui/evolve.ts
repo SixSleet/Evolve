@@ -2,7 +2,7 @@ import { ABILITIES } from '../sim/abilities';
 import { CLASSES, classOf, classTo } from '../sim/classes';
 import { blockedBy, isClosed, type Mutation, type Tree } from '../sim/genome';
 import { LINEAGES, type Transition } from '../sim/lineages';
-import { mutation, openRoads, roadsClosedBy, type Run } from '../sim/run';
+import { aimOf, mutation, openRoads, roadsClosedBy, type Run } from '../sim/run';
 import { TRAIT_LABEL, type Traits, type TraitKey } from '../sim/traits';
 import { TREES } from '../sim/trees';
 import { fill, h, uiScale } from './dom';
@@ -53,6 +53,8 @@ export interface EvolveHooks {
   /** Show this genome on the body behind the panel. */
   preview(genome: readonly string[]): void;
   choose(id: string | null): void;
+  /** Take the next step now instead of having offspring. */
+  leave(): void;
   tick(): void;
 }
 
@@ -189,16 +191,20 @@ export class EvolveScreen {
 
   private drawSide(): void {
     const tree: Tree = TREES[this.run.lineage], run = this.run;
-    const n = run.offered?.length ?? 0;
+    const n = run.offered?.length ?? 0, { road, ready } = aimOf(run);
     if (!this.picked) {
+      const go = ready && road ? h('button', { type: 'button', class: 'go', onclick: () => this.hooks.leave() }, `${road.name} now`) : null;
+      const onward = ready && road ? h('div', { class: 'decides' }, h('b', {}, `The way on is open: ${road.name.toLowerCase()}`), h('p', {}, road.how)) : null;
+      const same = (cls: string, text: string) => h('button', { type: 'button', class: cls, onclick: () => this.hooks.choose(null) }, text);
       fill(this.side,
-        this.choosing
-          ? [h('h1', {}, 'Your offspring are not all alike'),
-            h('p', {}, `Copying DNA is never perfect. Among ${this.crowd()} daughters, ${n} ${n === 1 ? 'mutation' : 'mutations'} turned up that ${n === 1 ? 'does' : 'do'} something useful. Pick the one your line will carry.`),
-            h('p', {}, classOf(run.lineage, run.genome) ? 'Your class decides what your line becomes. Its own mutations are on its part of the helix.' : `Three of them decide your class, and with it what you become: ${CLASSES[run.lineage]!.map((c) => c.name.toLowerCase()).join(', ')}. Taking one closes the other two.`),
-            h('p', { class: 'dim' }, 'Every choice has a price, and some rule out others for good.')]
-          : [h('h1', {}, 'Your genome so far'), h('p', {}, run.genome.length ? `${run.genome.length} ${run.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage. Select any of them to read what it does.` : 'No mutations in this lineage yet. The first choice comes when you reproduce.')],
-        this.choosing ? h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.choose(null) }, 'Pass on an unchanged genome') : h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(null) }, 'Back'));
+        !this.choosing ? [h('h1', {}, 'Your genome so far'), onward, h('p', {}, run.genome.length ? `${run.genome.length} ${run.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage. Select any of them to read what it does.` : 'No mutations in this lineage yet. The first choice comes when you reproduce.')]
+          : !n ? [h('h1', {}, 'Your line has learned all there is to learn here'), onward, h('p', {}, 'None of your daughters differs in a way that would help.')]
+            : [h('h1', {}, 'Your offspring are not all alike'),
+              h('p', {}, `Copying DNA is never perfect. Among ${this.crowd()} daughters, ${n} ${n === 1 ? 'mutation' : 'mutations'} turned up that ${n === 1 ? 'does' : 'do'} something useful. Pick the one your line will carry.`), onward,
+              onward ? null : h('p', {}, classOf(run.lineage, run.genome) ? 'Your class decides what your line becomes. Its own mutations are on its part of the helix.' : `Three of them decide your class, and with it what you become: ${CLASSES[run.lineage]!.map((c) => c.name.toLowerCase()).join(', ')}. Taking one closes the other two.`),
+              h('p', { class: 'dim' }, onward ? 'You can also stay a while and take more mutations first.' : 'Every choice has a price, and some rule out others for good.')],
+        !this.choosing ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(null) }, 'Back'), go && h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.leave() }, `${road!.name} now`))
+          : h('div', { class: 'acts' }, go, same('quiet', n || !go ? 'Pass on an unchanged genome' : 'Divide without a change')));
       return;
     }
     const m = mutation(run.lineage, this.picked);

@@ -82,6 +82,16 @@ export class ChaseCamera {
     this.spot.x += c * ahead - s * right;
     this.spot.z += s * ahead + c * right;
   }
+  /**
+   * Where a hand at this point of the screen leads the body. When the camera turns with the body,
+   * ahead is always into the picture, so the body steers like something that flies.
+   */
+  lead(p: { x: number; y: number; z: number }, w: World, x: number, y: number): { x: number; y: number; z: number } {
+    if (!this.behind || this.free) return p;
+    const k = this.perPixel * 1.5, right = (x - innerWidth / 2) * k, up = (innerHeight * 0.47 - y) * k, ahead = 90 * k;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw), you = w.you;
+    return { x: you.x + c * ahead - s * right, y: you.y + up, z: you.z + s * ahead + c * right };
+  }
   /** World units per pixel at the subject. */
   get perPixel(): number {
     return (2 * this.dist * Math.tan((this.camera.fov * Math.PI) / 360)) / innerHeight;

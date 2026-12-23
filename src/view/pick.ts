@@ -15,7 +15,7 @@ export interface Hit {
 /** How far around a small thing a click still counts, pixels. */
 const SLACK = 13;
 const TALL = new Set(['frond', 'auroralumina']), FLAT = new Set(['dickinsonia', 'tribrachidium']);
-const O = new THREE.Vector3(), D = new THREE.Vector3(), P = new THREE.Vector3(), F = new THREE.Vector3();
+const O = new THREE.Vector3(), D = new THREE.Vector3(), P = new THREE.Vector3(), F = new THREE.Vector3(), N = new THREE.Vector3();
 
 /** Closest approach of the ray O + tD to the segment P ± h·k. Returns [distance along the ray, gap]. */
 function approach(px: number, py: number, pz: number, hx: number, hy: number, hz: number, k: number): [number, number] {
@@ -127,23 +127,37 @@ export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vect
   // Nothing there: a place to go to.
   const crawls = w.traits.swim < 0.3 || you.onLand;
   let t = floor;
-  if (!crawls) {
-    // At the height of the body, so that it ends up exactly under the pointer.
-    const level = Math.abs(D.y) > 0.03 ? (body.y - O.y) / D.y : -1;
-    if (level > 0.5 && level < Math.min(floor, sight)) t = level;
-    else if (floor === Infinity || floor > sight) {
-      // Looking up or into the distance: the plane through the body that faces the lens.
-      camera.getWorldDirection(F);
-      t = P.copy(body).sub(O).dot(F) / Math.max(0.2, D.dot(F));
-    }
-  }
+  if (!crawls) t = Math.min(across(w, camera, body), Math.max(floor, 1));
   if (!Number.isFinite(t)) return null;
   P.copy(O).addScaledVector(D, t);
-  const away = Math.hypot(P.x - body.x, P.z - body.z);
-  if (away > sight) return null;
+  if (Math.hypot(P.x - body.x, P.z - body.z) > sight) return null;
   const low = w.layout.field.height(P.x, P.z) + w.clearance();
   P.y = Math.max(low, Math.min((w.stage.id === 'delta' ? 0 : w.stage.ceiling) - size * 0.3, P.y));
   if (crawls) P.y = low;
   const onGround = P.y < low + size * 0.25;
   return { thing: { kind: 'place', x: you.x + (P.x - body.x), y: P.y, z: you.z + (P.z - body.z), ground: onGround }, at: P.clone(), radius: micro ? size * 1.2 : size * 0.5 };
+}
+
+const smooth = (a: number, b: number, x: number) => {
+  const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+
+/**
+ * How far along the ray a swimmer is meant to go. In open water that is a plane through the body
+ * that faces the lens, so what is up on the screen is up in the water. Close to the bottom the
+ * plane lies flat, and the body moves over the landscape. In between it tilts from one to the other.
+ */
+function across(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vector3): number {
+  const unit = w.stage.micro ? 1 : w.traits.size * 0.55, up = body.y - w.layout.field.height(body.x, body.z);
+  camera.getWorldDirection(F);
+  P.copy(body).sub(O);
+  const lens = P.dot(F) / Math.max(0.2, D.dot(F)), open = smooth(2.5, 8, up / unit);
+  if (open === 1) return lens;
+  // The plane's normal, from straight up to the direction of the lens.
+  N.set(0, -1, 0).lerp(F, open).normalize();
+  const slope = D.dot(N), flat = slope > 1e-3 ? P.dot(N) / slope : Infinity, most = lens * 2.6;
+  // Towards the horizon that plane runs off into the distance. There the way bends up instead.
+  const k = smooth(lens * 1.15, most, flat), bend = lens + (most - lens) * 0.75 * (1 - smooth(-0.16, -0.075, D.y));
+  return k === 1 ? bend : flat + (bend - flat) * k;
 }

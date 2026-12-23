@@ -192,3 +192,75 @@ describe('danger', () => {
     expect(w.you.cover).toBeGreaterThan(0.5);
   });
 });
+
+describe('steered by hand', () => {
+  it.each(['luca', 'cyano', 'protist', 'chordate', 'fish'] as LineageId[])('%s swims after the pointer, up as well as sideways', (id) => {
+    const w = make(id), b = mind();
+    w.creatures.length = 0;
+    w.you.y = w.layout.field.height(w.you.x, w.you.z) + 12;
+    const { x, y, z } = w.you;
+    b.lead({ x: x + 40, y, z });
+    live(w, b, 2);
+    expect(b.doing).toMatchObject({ what: 'steer', by: 'order' });
+    expect(wrap(w.you.x - x, w.tile)).toBeGreaterThan(w.traits.speed);
+    const low = w.you.y;
+    b.lead({ x: w.you.x, y: w.you.y + 40, z: w.you.z });
+    live(w, b, 2.5);
+    expect(w.you.y - low).toBeGreaterThan(w.traits.speed);
+  });
+  it('forgets its orders, and stays where it is let go', () => {
+    const w = make('luca'), b = mind();
+    w.creatures.length = 0;
+    b.give({ kind: 'feed' });
+    b.lead({ x: w.you.x + 30, y: w.you.y + 6, z: w.you.z });
+    expect(b.order).toBeNull();
+    live(w, b, 2);
+    b.lead(null);
+    const { x, y, z } = w.you;
+    live(w, b, 30);
+    expect(w.dist(w.you, { x, y, z })).toBeLessThan(9);
+  });
+  it('eats what it is led to', () => {
+    const w = make('fish'), b = mind();
+    const c = w.creatures.find((q) => w.edible(q) && w.fits(q) && !q.sp.sting)!;
+    w.creatures.length = 0;
+    w.creatures.push(c);
+    Object.assign(c, { x: w.you.x + 7, y: w.you.y, z: w.you.z });
+    let ate = false;
+    for (let i = 0; i < 60 * 12 && !ate; i++) {
+      b.lead({ x: c.x, y: c.y, z: c.z, id: c.id });
+      w.step(b.act(w));
+      ate = w.events.splice(0).some((e) => e.type === 'eat');
+    }
+    expect(ate).toBe(true);
+  });
+});
+
+describe('left alone', () => {
+  it.each(LINEAGE_LIST.map((l) => l.id).filter((id) => id !== 'arachnid' && id !== 'tetrapod'))('%s stays around where it was sent', (id) => {
+    // By day the archaeon has to flee from oxygen.
+    const w = make(id, id === 'archaeon' ? { start: 0.85 } : {}), b = mind();
+    for (const c of w.creatures.slice()) if (c.sp.hunts?.includes('you') || c.sp.sting || c.sp.id === 'phage') w.creatures.splice(w.creatures.indexOf(c), 1);
+    const x = w.you.x + 8, z = w.you.z + 5, y = w.you.y;
+    b.give({ kind: 'go', x, y, z });
+    live(w, b, 20, () => !b.order);
+    w.you.energy = w.body.storage;
+    let far = 0;
+    live(w, b, 25, () => { far = Math.max(far, w.dist(w.you, { x, y: w.you.y, z })); w.you.energy = Math.max(w.you.energy, w.body.storage * 0.6); return false; });
+    expect(far).toBeLessThan(w.stage.micro ? 14 : w.traits.size * 5);
+  });
+  it('looks for food again when told to, or before it starves', () => {
+    const w = make('archaeon', { start: 0.95 }), b = mind();
+    w.creatures.length = 0;
+    const away = () => { const { x, y, z } = w.you; live(w, b, 12); return w.dist(w.you, { x, y, z }); };
+    b.lead({ x: w.you.x + 5, y: w.you.y, z: w.you.z });
+    live(w, b, 1);
+    b.lead(null);
+    w.you.energy = w.body.storage * 0.1;
+    live(w, b, 2);
+    expect(b.doing.what).toBe('feed');
+    w.you.energy = w.body.storage;
+    b.give({ kind: 'feed' });
+    expect(away()).toBeGreaterThan(9);
+  });
+});

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CLASSES, classOf } from '../../src/sim/classes';
 import { ENDINGS, LINEAGES, LINEAGE_LIST } from '../../src/sim/lineages';
-import { conceive, cross, die, keyMutations, legacyOf, load, newRun, openRoads, parse, readyRoads, reproduce, roadsClosedBy, save, stay, stayedAs, yearOf, type Store } from '../../src/sim/run';
+import { aimOf, conceive, cross, die, keyMutations, legacyOf, load, newRun, openRoads, parse, readyRoads, reproduce, roadsClosedBy, save, spent, stay, stayedAs, yearOf, type Run, type Store } from '../../src/sim/run';
 import { TREES } from '../../src/sim/trees';
 
 class Memory implements Store {
@@ -133,5 +133,34 @@ describe('classes', () => {
     const now = parse(JSON.stringify(old))!;
     expect(now.genome).toEqual(['whip', 'cilia', 'mouth']);
     expect(now.offered).toBeNull();
+  });
+});
+
+describe('the next step', () => {
+  it('is the choice of a class at first', () => {
+    expect(aimOf(newRun(1))).toEqual({ road: null, needs: [], ready: false });
+  });
+  it('lists what the class still needs, in the order it can be had', () => {
+    const run = newRun(1);
+    reproduce(run, 'etherLipids');
+    const aim = aimOf(run)!;
+    expect(aim.road!.id).toBe('toArchaeon');
+    expect(aim.needs.filter((n) => n.done).map((n) => n.id)).toEqual(['etherLipids']);
+    expect(aim.needs.filter((n) => !n.done).map((n) => n.id).sort()).toEqual(['granules', 'skeleton']);
+    expect(aim.ready).toBe(false);
+  });
+  it('is the way on as soon as the genome allows it', () => {
+    const run = { ...newRun(1), genome: ['etherLipids', 'skeleton', 'granules'] };
+    expect(aimOf(run)).toMatchObject({ ready: true, road: { id: 'toArchaeon' } });
+  });
+  it('is always known: whoever has nothing left to take has a way on', () => {
+    for (const { id } of LINEAGE_LIST)
+      for (let seed = 1; seed <= 25; seed++) {
+        const run: Run = { ...newRun(seed), lineage: id };
+        for (let n = 0; n < 40 && !spent(run) && openRoads(run).length; n++) reproduce(run, conceive(run, 1)[(seed * 7 + n * 3) % run.offered!.length]!);
+        if (!openRoads(run).length) continue;
+        expect(spent(run)).toBe(true);
+        expect(aimOf(run).ready, `${id} ${seed}: ${run.genome.join(' ')}`).toBe(true);
+      }
   });
 });

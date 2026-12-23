@@ -78,6 +78,23 @@ export function roadsClosedBy(run: Pick<Run, 'lineage' | 'genome'>, id: string):
   return openRoads(run).filter((t) => !after.includes(t));
 }
 
+export interface Aim {
+  /** The road of this line's class, or the only one left. Null while there is a choice. */
+  road: Transition | null;
+  /** What it takes, in the order it can be had. */
+  needs: { id: string; done: boolean }[];
+  ready: boolean;
+}
+/** What the line is working towards. */
+export function aimOf(run: Pick<Run, 'lineage' | 'genome'>): Aim {
+  const open = openRoads(run), mine = classOf(run.lineage, run.genome)?.road;
+  const road = open.find((t) => t.id === mine) ?? (open.length === 1 ? open[0]! : null);
+  const needs = road ? pathTo(TREES[run.lineage], road.needs).map((id) => ({ id, done: run.genome.includes(id) })) : [];
+  return { road, needs, ready: !!road && needs.every((n) => n.done) };
+}
+/** Nothing is left to take here. */
+export const spent = (run: Pick<Run, 'lineage' | 'genome'>): boolean => !reachable(TREES[run.lineage], run.genome).length;
+
 /** Decides which mutations turned up among the offspring. Calling it twice gives the same answer. */
 export function conceive(run: Run, mutability: number): string[] {
   if (run.offered) return run.offered;

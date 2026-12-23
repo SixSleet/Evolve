@@ -193,12 +193,22 @@ the edges if the player prefers.
 You watch a living thing and tell it what to do, the way you direct people in The Sims. You
 never steer it.
 
+- **Lead by hand.** While the left button is held the body swims after the pointer, and hunts
+  whatever edible thing is under it. In open water the pointer moves in a plane that faces the
+  lens, so up on the screen is up in the water. Close to the bottom that plane lies flat, and
+  the body moves over the landscape. A ring shows the target, a line below it the depth.
+- **Stay.** Where the hand lets go, or an order ends, the body stays. It eats what comes within
+  easy reach and holds its place in the current. It only roams when told to feed, or before it
+  would starve.
+- **The next step is always on screen**: what the class still needs, or, once it has everything,
+  what to do, how far it is, a mark in the world and a button that does it. When nothing new is
+  left to take, the mutation tree itself leads there.
 - **Point and choose.** A click on the water or the ground sends the body there. A click on
   anything else opens a menu around it with what this body can really do with that thing. What
   it cannot do is shown too, with the reason, because that is what evolution might change.
 - **Orders queue** and take time. The body finds its way around rocks, heat, poison and
   stingers, leans into the current, and tires.
-- **Instinct** is what it does without orders: it feeds, rests, gets air and runs from hunters,
+- **Instinct** is what it does by itself: until the first order it feeds, rests, gets air and runs from hunters,
   enough to stay alive but not to do well. Hunters interrupt careless orders. It can be
   switched off.
 - **Time** stops, runs, or runs up to three times as fast. Orders and the camera work while it

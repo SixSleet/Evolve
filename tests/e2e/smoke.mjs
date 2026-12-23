@@ -144,9 +144,13 @@ async function controls() {
   say(!!g, 'there is food in view');
   if (g) {
     await p.click(g.x, g.y);
+    await page.waitForTimeout(150);
+    say(await get(() => window.__game.mind.order?.kind === 'take' && !window.__game.hud.pie.open), 'a click on food fetches it');
+    await get(() => window.__game.mind.clear());
+    await p.click(g.x, g.y, { button: 'right' });
     await page.waitForTimeout(300);
     const menu = await get(() => ({ open: window.__game.hud.pie.open, text: document.querySelector('.pie').innerText.replace(/\n+/g, ', ') }));
-    say(menu.open, 'a click on something opens its menu', menu.text);
+    say(menu.open, 'the right button opens its menu', menu.text);
     await p.shot('menu');
     const first = await get(() => { const q = document.querySelector('.pie [data-id]:not(.no)').getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 }; });
     await p.click(first.x, first.y);
@@ -156,6 +160,26 @@ async function controls() {
     await page.keyboard.press(' ');
     say(await until((q) => window.__game.world.you.pool + window.__game.world.you.biomass > q + 0.02, pool), 'and the food gets eaten');
   }
+
+  // Leading the body by hand.
+  const hold = async (x, y, ms) => {
+    await page.mouse.move(W / 2, H / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 3 });
+    const from = await get(() => { const { x, y, z } = window.__game.world.you; return (window.__from = { x, y, z }); });
+    await page.waitForTimeout(ms);
+    const at = await get(() => { const g = window.__game, y = g.world.you; return { away: g.world.dist(window.__from, y), up: y.y - window.__from.y, doing: g.mind.doing.what }; });
+    await page.mouse.up();
+    return { ...at, from };
+  };
+  await get(() => { const w = window.__game.world, y = w.you; y.y = w.layout.field.height(y.x, y.z) + 22; y.energy = w.body.storage; });
+  await page.waitForTimeout(300);
+  const side = await hold(1000, H * 0.47, 1800), up = await hold(W / 2, 130, 1800);
+  say(side.doing === 'steer' && side.away > 3 && Math.abs(side.up) < side.away * 0.6, 'holding the left button makes it swim after the pointer', JSON.stringify(side));
+  say(up.up > 2.5, 'and up on the screen is up in the water', JSON.stringify(up));
+  await page.waitForTimeout(200);
+  const left = await get(() => { const g = window.__game, { x, y, z } = g.world.you; for (let i = 0; i < 1200; i++) { g.world.step(g.mind.act(g.world)); g.world.events.length = 0; } return { away: g.world.dist({ x, y, z }, g.world.you), doing: g.mind.doing.what }; });
+  say(left.away < 14, 'let go, it stays where it is', JSON.stringify(left));
 
   // The bar, the free camera and the strip on the right.
   await p.get(() => document.querySelector('.bar [data-id="rest"]').click());
@@ -195,6 +219,17 @@ async function controls() {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   say(await get(() => window.__game.mode === 'play'), 'and closes it again');
+
+  await p.end();
+}
+
+/** Settings, wide screens, a generation, and the way on to the next stage. */
+async function screens() {
+  const p = await open('screens');
+  const { get, until, page } = p;
+  await get(() => [...document.querySelectorAll('button')].find((b) => /Begin/.test(b.textContent)).click());
+  await until(() => window.__game.mode === 'play');
+  await page.waitForTimeout(400);
 
   // Settings: chosen by the player, applied at once, and kept.
   await page.keyboard.press('o');
@@ -287,6 +322,18 @@ async function controls() {
   // A real click, which fails when something covers the button.
   await page.locator('button.go:visible').first().click({ timeout: 8000, force: false }).catch((e) => say(false, 'the button can be clicked', e.message.split('\n')[0]));
   say(await until(() => window.__game.mode === 'play' && window.__game.run.generation === 1, null, 40000), 'the daughter lives on with a new gene', await get(() => window.__game.run.genome.join()));
+
+  // Nothing is left to take, and the way on is open: it says so, and one click takes it.
+  await get(() => void window.__game.skipTo('luca', ['etherLipids', 'skeleton', 'granules']));
+  await until(() => window.__game.mode === 'play' && document.querySelector('.aim.ready'));
+  await page.waitForTimeout(400);
+  const next = await get(() => { const a = document.querySelector('.way').getBoundingClientRect(); return { says: document.querySelector('.aim').innerText.replace(/\n+/g, ', '), marked: !document.querySelector('.way').hidden && a.top > 0 && a.top < innerHeight }; });
+  say(/Next step: leave the vent/.test(next.says) && next.marked, 'the next step is spelled out and marked in the water', JSON.stringify(next));
+  await get(() => { const g = window.__game; g.run.offered = []; g.openEvolve(); });
+  await page.waitForTimeout(300);
+  await page.locator('.side .go').click({ timeout: 8000 });
+  say(await get(() => window.__game.mode === 'play' && window.__game.mind.order?.kind === 'deed'), 'with nothing left to choose, the tree leads on to the next step');
+  say(await get(() => { const g = window.__game, y0 = g.world.you.y; for (let i = 0; i < 300; i++) g.world.step(g.mind.act(g.world)); return g.world.you.y - y0; }) > 6, 'and the body sets out');
   await p.end();
 }
 
@@ -322,7 +369,7 @@ async function stages(list) {
 }
 
 const only = process.argv[2];
-const jobs = [['controls', controls], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['land', () => stages(['tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
+const jobs = [['controls', controls], ['screens', screens], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['land', () => stages(['tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
 // Two at a time: every page draws in software, and more of them only slow each other down.
 const lane = async () => {
   for (let j; (j = jobs.shift()); ) await j[1]().catch((e) => say(false, j[0], e.message.split('\n')[0]));

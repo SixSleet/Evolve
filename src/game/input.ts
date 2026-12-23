@@ -22,6 +22,8 @@ const LETTERS: Record<string, Key> = {
 const CODES: Record<string, Key> = { Digit1: 'speed1', Digit2: 'speed2', Digit3: 'speed3', Numpad1: 'speed1', Numpad2: 'speed2', Numpad3: 'speed3' };
 const ARROWS: Record<string, [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 const CLICK = 6;
+/** Seconds after which a press is no longer a click but a hand that leads. */
+const HOLD = 0.17;
 
 export class Controls {
   /** The world listens. */
@@ -32,15 +34,24 @@ export class Controls {
   over = false;
   /** Which button is dragging the view, if any. */
   dragging: 'turn' | 'move' | null = null;
-  private down: { button: number; x: number; y: number } | null = null;
+  /** The left button is held: the body follows the pointer, as fast as it can when `hurry` is set. */
+  leading = false;
+  hurry = false;
+  private down: { button: number; x: number; y: number; t: number } | null = null;
   private last = { t: -1e9, x: 0, y: 0 };
   private readonly arrows = new Set<string>();
 
   constructor(private readonly surface: HTMLElement, hands: Hands) {
     surface.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
-      this.down = { button: e.button, x: e.clientX, y: e.clientY };
-      if (e.button !== 0) surface.setPointerCapture(e.pointerId);
+      this.x = e.clientX;
+      this.y = e.clientY;
+      this.over = true;
+      const now = performance.now(), l = this.last;
+      this.down = { button: e.button, x: e.clientX, y: e.clientY, t: now };
+      if (e.button === 0) this.hurry = e.shiftKey || (now - l.t < 420 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 9);
+      // The hand keeps leading when it moves across a button.
+      surface.setPointerCapture(e.pointerId);
       e.preventDefault();
     });
     surface.addEventListener('pointermove', (e) => {
@@ -49,7 +60,11 @@ export class Controls {
       this.y = e.clientY;
       this.over = true;
       const d = this.down;
-      if (!this.active || !d || d.button === 0) return;
+      if (!this.active || !d) return;
+      if (d.button === 0) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK * 2) this.lead();
+        return;
+      }
       if (!this.dragging && Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK) {
         this.dragging = d.button === 2 ? 'turn' : 'move';
         surface.style.cursor = 'grabbing';
@@ -58,8 +73,9 @@ export class Controls {
       else if (this.dragging) hands.drag(dx, dy);
     });
     const up = (e: PointerEvent) => {
-      const d = this.down, was = this.dragging;
+      const d = this.down, was = this.dragging || this.leading;
       this.down = this.dragging = null;
+      this.leading = false;
       if (was) surface.style.cursor = '';
       if (!this.active || !d || was || e.type === 'pointercancel' || Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK * 2) return;
       if (d.button === 2) return hands.ask(e.clientX, e.clientY);
@@ -69,6 +85,11 @@ export class Controls {
       this.last = { t: again ? -1e9 : now, x: e.clientX, y: e.clientY };
       hands.click(e.clientX, e.clientY, { again, later: e.shiftKey });
     };
+    const shift = (e: KeyboardEvent) => {
+      if (e.key === 'Shift' && this.leading) this.hurry = e.type === 'keydown';
+    };
+    addEventListener('keydown', shift);
+    addEventListener('keyup', shift);
     surface.addEventListener('pointerup', up);
     surface.addEventListener('pointercancel', up);
     surface.addEventListener('pointerleave', () => (this.over = false));
@@ -99,6 +120,15 @@ export class Controls {
     addEventListener('blur', () => this.release());
   }
 
+  private lead(): void {
+    this.leading = true;
+    this.surface.style.cursor = 'crosshair';
+  }
+  /** Once per picture: a button that stays down without moving leads as well. */
+  tick(): void {
+    if (this.active && !this.leading && this.down?.button === 0 && performance.now() - this.down.t > HOLD * 1000) this.lead();
+  }
+
   /** Arrow keys held down: right, ahead. */
   get pan(): [number, number] {
     let x = 0, y = 0;
@@ -112,6 +142,7 @@ export class Controls {
   release(): void {
     this.arrows.clear();
     this.down = this.dragging = null;
+    this.leading = false;
     this.surface.style.cursor = '';
   }
 }
