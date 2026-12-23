@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-const base = `${import.meta.env.BASE_URL}assets/`;
+/** Where the scans live. GitHub Pages serves them straight from the repository. */
+export const ASSETS = import.meta.env.MODE === 'pages' ? './public/assets/' : './assets/';
 const cache = new Map<string, Promise<THREE.Texture>>();
 const loader = new THREE.TextureLoader();
 
@@ -8,7 +9,7 @@ const loader = new THREE.TextureLoader();
 export function texture(file: string, repeat = true): Promise<THREE.Texture> {
   let p = cache.get(file);
   if (!p) {
-    p = loader.loadAsync(`${base}${file}`).then((t) => {
+    p = loader.loadAsync(`${ASSETS}${file}`).then((t) => {
       t.colorSpace = THREE.NoColorSpace;
       if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = 4;

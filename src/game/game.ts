@@ -21,6 +21,8 @@ import { Controls } from './input';
 type Mode = 'title' | 'play' | 'evolve' | 'birth' | 'dead' | 'screen';
 const SETTINGS = 'evolve.settings.v1';
 const NEVER = new THREE.Color(1, 1, 1);
+/** Automatic graphics start at the top and climb down until the frame rate holds. */
+const AUTO = ['high', 'medium', 'low'] as const;
 
 /** Storage can be missing or forbidden, for example inside a sandboxed frame. The game then runs without saving. */
 const store: Store = (() => {
@@ -61,6 +63,7 @@ export class Game {
   private deathDelay = 0;
   private lastDeath: { cause: Cause; by?: string } | null = null;
   private pace = { sum: 0, n: 0, scale: 1, good: 0 };
+  private rung = 0;
   private busy = false;
   private returnTo: (() => void) | null = null;
 
@@ -70,11 +73,15 @@ export class Game {
     this.controls = new Controls(canvas, this.cam);
     this.controls.onConfirm = () => this.confirm();
     this.controls.onPause = () => this.pause();
-    this.hud.onPrompt = () => this.confirm();
+    this.controls.onGenome = () => this.pause(true);
     this.evolve = new EvolveScreen({ preview: (g) => this.preview(g), choose: (id) => this.choose(id), tick: () => this.sound.tick() });
     this.overlay.className = 'overlay';
-    root.append(this.hud.column.el, this.hud.el, this.controls.pad, this.touchButtons(), this.overlay);
-    addEventListener('resize', () => this.resize());
+    root.append(this.hud.column.el, this.hud.el, this.overlay);
+    addEventListener('resize', () => {
+      this.resize();
+      this.evolve.fit();
+      if (this.previewing) this.frameSubject(...this.besidePanel());
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         if (this.mode === 'play') this.pause();
@@ -102,8 +109,7 @@ export class Game {
   private preset(): keyof typeof QUALITY {
     const q = this.settings.quality;
     if (q !== 'auto') return q;
-    const small = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency ?? 8) <= 4;
-    return small ? 'low' : 'medium';
+    return AUTO[this.rung]!;
   }
   private applySettings = (): void => {
     this.controls.sensitivity = this.settings.sensitivity;
@@ -126,7 +132,6 @@ export class Game {
     const most = this.preset() === 'ultra' ? 4.2e6 : this.preset() === 'high' ? 2.4e6 : 1.6e6;
     const dpr = Math.min(devicePixelRatio || 1, Math.sqrt(most / (w * hgt)));
     this.camera.aspect = w / hgt;
-    this.camera.fov = w < hgt ? 56 : 42;
     this.camera.updateProjectionMatrix();
     this.pipeline.resize(w, hgt, dpr * this.pace.scale);
   }
@@ -140,9 +145,15 @@ export class Game {
     if (p.n < 40 && p.sum < 1800) return;
     const avg = p.sum / p.n;
     p.sum = p.n = 0;
-    if (avg > 23 && p.scale > 0.42) {
-      p.scale = Math.max(0.42, p.scale * (avg > 90 ? 0.5 : avg > 40 ? 0.72 : 0.87));
+    if (avg > 23) {
       p.good = 0;
+      // Cheaper effects first, then fewer pixels: a soft picture is the last resort.
+      if (this.settings.quality === 'auto' && this.rung < AUTO.length - 1 && (p.scale < 0.8 || avg > 34)) {
+        this.rung = avg > 60 ? AUTO.length - 1 : this.rung + 1;
+        p.scale = 1;
+        this.pipeline.setQuality(QUALITY[this.preset()]);
+      } else if (p.scale > 0.42) p.scale = Math.max(0.42, p.scale * (avg > 90 ? 0.5 : avg > 40 ? 0.72 : 0.87));
+      else return;
       this.resize();
     } else if (avg < 17.6 && p.scale < 1 && ++p.good > 10) {
       p.scale = Math.min(1, p.scale * 1.12);
@@ -157,12 +168,11 @@ export class Game {
     this.cam.aside = right;
     this.cam.above = up;
   }
+  /** Puts the body in the part of the window the mutation tree leaves free. */
   private besidePanel(): [number, number] {
-    // In the space above the details on a wide screen, above everything on a narrow one.
-    if (innerWidth <= 900) return [0, 0.5];
-    const free = this.evolve.clear || innerHeight * 0.3;
-    this.cam.zoom = Math.min(1.9, Math.max(1, (innerHeight / Math.max(150, free)) * 0.42));
-    return [1 - (this.evolve.panel || 400) / innerWidth, Math.min(0.76, 1 - free / innerHeight)];
+    const r = this.evolve.stage();
+    this.cam.zoom = Math.min(2.4, Math.max(0.9, (innerHeight / Math.min(r.h, r.w * 0.95)) * 0.46));
+    return [((r.x + r.w / 2) / innerWidth) * 2 - 1, 1 - ((r.y + r.h / 2) / innerHeight) * 2];
   }
 
   // --- worlds -----------------------------------------------------------------
@@ -213,10 +223,10 @@ export class Game {
     this.controls.letGo();
     this.run = null;
     const saved = load(store);
-    this.frameSubject(innerWidth > innerHeight ? 0.36 : 0, innerWidth > innerHeight ? 0 : 0.4);
+    this.frameSubject(0.36, 0);
     this.hud.column.set(4200);
     this.show(screens.title({
-      saved, settings: this.settings, touch: this.controls.touch, changed: this.applySettings,
+      saved, settings: this.settings, changed: this.applySettings,
       play: () => void this.begin(saved!), fresh: () => { forget(store); void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1)); },
     }), false);
     // Something lives behind the title: the bot, as a cell at the vent.
@@ -263,7 +273,7 @@ export class Game {
     this.hud.begin(w, w.lineage.name, yearOf(run), run.generation);
     this.refreshPrompt();
     if (run.generation === 0) {
-      if (run.path.length === 0) this.hud.note(this.controls.touch ? 'Left thumb swims, right thumb looks around.' : 'W swims where you look. Move the mouse to look around. Shift sprints.', 'plain', 11);
+      if (run.path.length === 0) this.hud.note('W swims where you look. Move the mouse to look around. Shift sprints.', 'plain', 11);
     }
     if (w.deeds.length) this.hud.note(`Your genome is ready for something new: ${w.deeds[0]!.t.name.toLowerCase()}.`, 'good', 9);
   }
@@ -276,7 +286,7 @@ export class Game {
     else this.hud.ask(null);
   }
 
-  /** E, Enter, or a tap on the prompt. */
+  /** E or Enter. */
   private confirm(): void {
     if (this.mode !== 'play' || !this.world.you.alive) return;
     const w = this.world;
@@ -309,8 +319,6 @@ export class Game {
     this.controls.letGo();
     this.hud.ask(null);
     this.world.you.biomass = 1;
-    this.frameSubject(...this.besidePanel());
-    this.cam.zoom = 1;
     this.fadeTo = 0;
     this.sound.ready();
     this.evolve.open(this.run!, (g) => this.world.phenotype(g), true);
@@ -318,9 +326,8 @@ export class Game {
   }
 
   private preview(genome: readonly string[]): void {
-    if (this.previewing && this.previewing.join() === genome.join()) return;
+    if (this.previewing?.join() !== genome.join()) this.view?.adopt(this.world, genome);
     this.previewing = genome;
-    this.view?.adopt(this.world, genome);
     requestAnimationFrame(() => {
       if (this.previewing) this.frameSubject(...this.besidePanel());
     });
@@ -423,7 +430,8 @@ export class Game {
     void this.begin(this.run!);
   }
 
-  pause(): void {
+  /** Stops the world. With `genome`, goes straight to the mutation tree and back to the game from there. */
+  pause(genome = false): void {
     if (this.mode !== 'play') return;
     this.mode = 'screen';
     this.controls.active = false;
@@ -437,21 +445,22 @@ export class Game {
       this.controls.active = true;
       this.controls.capture();
     };
+    const look = (back: () => void) => {
+      this.returnTo = back;
+      this.evolve.open(run, (g) => this.world.phenotype(g), false);
+      this.show(this.evolve.el, false);
+    };
     const menu = () => {
       this.mode = 'screen';
       this.frameSubject(0, 0);
       this.show(screens.paused({
-        run, settings: this.settings, touch: this.controls.touch, changed: this.applySettings, resume, quit: () => void this.showTitle(),
-        genome: () => {
-          this.returnTo = menu;
-          this.frameSubject(...this.besidePanel());
-          this.evolve.open(run, (g) => this.world.phenotype(g), false);
-          this.show(this.evolve.el, false);
-        },
+        run, settings: this.settings, changed: this.applySettings, resume, quit: () => void this.showTitle(),
+        genome: () => look(menu),
         stay: () => { stay(run); save(run, store); this.finish(); },
       }));
     };
-    menu();
+    if (genome) look(resume);
+    else menu();
   }
 
   // --- events -----------------------------------------------------------------------
@@ -561,29 +570,6 @@ export class Game {
       this.hud.hit(this.pain > 0 ? this.painTint : NEVER, this.pain * 0.8 + (y.health < w.body.maxHealth * 0.3 && y.alive ? 0.18 + 0.1 * Math.sin(this.time * 5) : 0));
     }
     this.pipeline.render(frameOf(view, this.camera, this.time, this.cam.focus, this.fade));
-  }
-
-  private touchButtons(): HTMLElement {
-    const el = document.createElement('div');
-    el.className = 'thumbs';
-    const make = (text: string, what: string) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = text;
-      const on = (e: Event) => { e.preventDefault(); this.controls.hold(what, true); };
-      const off = (e: Event) => { e.preventDefault(); this.controls.hold(what, false); };
-      b.addEventListener('touchstart', on, { passive: false });
-      b.addEventListener('touchend', off, { passive: false });
-      b.addEventListener('touchcancel', off, { passive: false });
-      return b;
-    };
-    const stop = document.createElement('button');
-    stop.type = 'button';
-    stop.className = 'stop';
-    stop.textContent = 'Pause';
-    stop.addEventListener('click', () => this.pause());
-    el.append(make('Up', 'up'), make('Sprint', 'burst'), stop);
-    return el;
   }
 
   /** For tests. */

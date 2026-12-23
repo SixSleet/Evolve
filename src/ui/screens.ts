@@ -14,10 +14,18 @@ export const DEFAULTS: Settings = { quality: 'auto', volume: 0.7, sensitivity: 1
 
 const button = (text: string, onclick: () => void, cls = '') => h('button', { type: 'button', class: cls, onclick }, text);
 
-export const controls = (touch: boolean): [string, string][] =>
-  touch
-    ? [['Left thumb', 'move'], ['Right thumb', 'look around'], ['Tap', 'bite'], ['Sprint button', 'hold to sprint']]
-    : [['Mouse', 'look around'], ['W A S D', 'move, W goes where you look'], ['Space and C', 'up and down'], ['Shift', 'sprint'], ['Click or F', 'bite'], ['E', 'reproduce'], ['P or Esc', 'pause and genome']];
+const CONTROLS: [string, string][] = [
+  ['Mouse', 'look around, wheel to zoom'], ['W A S D', 'move, W goes where you look'], ['Space and C', 'up and down'], ['Shift or right mouse button', 'sprint'],
+  ['Click or F', 'bite'], ['E', 'reproduce'], ['G', 'look at your genome'], ['P or Esc', 'pause'],
+];
+const controlList = () => h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
+
+function fullScreen(): HTMLElement | null {
+  if (!document.fullscreenEnabled) return null;
+  const text = () => (document.fullscreenElement ? 'Leave full screen' : 'Full screen');
+  const b = button(text(), () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(() => (b.textContent = text()), () => {}), 'quiet');
+  return b;
+}
 
 function settingsForm(s: Settings, changed: () => void): HTMLElement {
   const pick = h('select', { onchange: (e: Event) => { s.quality = (e.target as HTMLSelectElement).value as Settings['quality']; changed(); } },
@@ -26,11 +34,11 @@ function settingsForm(s: Settings, changed: () => void): HTMLElement {
   return h('form', { class: 'settings', onsubmit: (e: Event) => e.preventDefault() },
     h('label', {}, h('span', {}, 'Graphics'), pick),
     h('label', {}, h('span', {}, 'Sound'), range(s.volume, 1, (v) => (s.volume = v))),
-    h('label', {}, h('span', {}, 'Mouse and touch speed'), range(s.sensitivity, 2.5, (v) => (s.sensitivity = Math.max(0.1, v)))),
+    h('label', {}, h('span', {}, 'Mouse speed'), range(s.sensitivity, 2.5, (v) => (s.sensitivity = Math.max(0.1, v)))),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.gentle, onchange: (e: Event) => { s.gentle = (e.target as HTMLInputElement).checked; changed(); } }), h('span', {}, 'Gentler world: half the damage')));
 }
 
-export function title(o: { saved: Run | null; settings: Settings; touch: boolean; play: () => void; fresh: () => void; changed: () => void }): HTMLElement {
+export function title(o: { saved: Run | null; settings: Settings; play: () => void; fresh: () => void; changed: () => void }): HTMLElement {
   const s = o.saved;
   return h('div', { class: 'title' },
     h('div', { class: 'lead' },
@@ -38,20 +46,20 @@ export function title(o: { saved: Run | null; settings: Settings; touch: boolean
       h('p', {}, 'You begin as one cell, 4.2 billion years ago. Your DNA copies itself, and never perfectly. You decide which mistakes to keep, and live with what they cost.'),
       h('div', { class: 'choices' },
         s ? button(s.ending ? 'See where your line ended' : `Continue as ${LINEAGES[s.lineage].name}`, o.play, 'go') : button('Begin', o.fresh, 'go'),
-        s ? button('Start a new life', o.fresh, 'quiet') : null),
+        s ? button('Start a new life', o.fresh, 'quiet') : null, fullScreen()),
       s && !s.ending ? h('p', { class: 'dim' }, `${ago(yearOf(s))}, ${s.genome.length} ${s.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage`) : null,
-      h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, controls(o.touch).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
+      controlList(),
       h('details', {}, h('summary', {}, 'Settings'), settingsForm(o.settings, o.changed))));
 }
 
-export function paused(o: { run: Run; settings: Settings; touch: boolean; resume: () => void; genome: () => void; quit: () => void; stay: () => void; changed: () => void }): HTMLElement {
+export function paused(o: { run: Run; settings: Settings; resume: () => void; genome: () => void; quit: () => void; stay: () => void; changed: () => void }): HTMLElement {
   const L = LINEAGES[o.run.lineage], st = STAGES[L.stage];
   return h('div', { class: 'sheetpage' },
     h('div', { class: 'card' },
       h('h1', {}, 'Paused'),
       h('p', {}, L.what), h('p', { class: 'dim' }, `${st.place}, ${ago(yearOf(o.run))}. ${st.crisis}`),
-      h('div', { class: 'choices' }, button('Resume', o.resume, 'go'), button('Look at your genome', o.genome, 'quiet')),
-      h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, controls(o.touch).map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
+      h('div', { class: 'choices' }, button('Resume', o.resume, 'go'), button('Look at your genome', o.genome, 'quiet'), fullScreen()),
+      controlList(),
       h('details', {}, h('summary', {}, 'Settings'), settingsForm(o.settings, o.changed)),
       h('details', {}, h('summary', {}, 'Stop evolving here'), h('p', {}, 'Your line stays as it is, for good, and you see what became of it.'), button('Stay as you are', o.stay, 'quiet')),
       button('Save and go to the title', o.quit, 'quiet')));

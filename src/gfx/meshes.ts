@@ -1,3 +1,4 @@
+import { ASSETS } from './assets';
 import * as THREE from 'three';
 
 /** Photogrammetry packed by tools/fetch-models.mjs. */
@@ -47,7 +48,7 @@ function decode(buf: ArrayBuffer): ScanPart[] {
 export function scanMesh(name: string): Promise<ScanPart[]> {
   let p = cache.get(name);
   if (!p) {
-    p = fetch(`${import.meta.env.BASE_URL}assets/mesh/${name}.bin`)
+    p = fetch(`${ASSETS}mesh/${name}.bin`)
       .then((r) => {
         if (!r.ok) throw new Error(`Could not load ${name}: ${r.status}`);
         return r.arrayBuffer();

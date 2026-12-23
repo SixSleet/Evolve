@@ -42,3 +42,12 @@ export class Column {
     this.mark.style.bottom = `${(1 - ma / TOTAL) * 100}%`;
   }
 }
+
+/** The colour of the current age becomes the accent, with whichever ink reads on it. */
+export function tintEra(ma: number): void {
+  const { color } = eraAt(ma);
+  const [r, g, b] = [1, 3, 5].map((i) => (parseInt(color.slice(i, i + 2), 16) / 255) ** 2.2) as [number, number, number];
+  const root = document.documentElement.style;
+  root.setProperty('--era', color);
+  root.setProperty('--on-era', 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.22 ? '#0d2227' : '#fff');
+}

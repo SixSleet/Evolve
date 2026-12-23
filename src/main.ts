@@ -14,7 +14,9 @@ declare global {
   interface Window { __game?: Game }
 }
 
-if (!document.createElement('canvas').getContext('webgl2')) sorry('Evolve needs WebGL 2. Any recent version of Chrome, Edge, Firefox or Safari has it. If yours is recent, turn on hardware acceleration in its settings.');
+// Made for a PC. A phone would only get a game it cannot steer.
+if (!matchMedia('(any-pointer: fine)').matches) sorry('Evolve is made for a PC. It needs a keyboard, a mouse and a larger screen.');
+else if (!document.createElement('canvas').getContext('webgl2')) sorry('Evolve needs WebGL 2. Any recent version of Chrome, Edge, Firefox or Safari has it. If yours is recent, turn on hardware acceleration in its settings.');
 else {
   try {
     const game = new Game(root, canvas);

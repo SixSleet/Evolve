@@ -3,7 +3,7 @@ import type { LineageId } from '../sim/trees';
 import type { World } from '../sim/world';
 import { fill, h } from './dom';
 import { metres } from './text';
-import { ago, Column, eraAt } from './time';
+import { ago, Column, tintEra } from './time';
 
 interface Gauge { row: HTMLElement; bar: HTMLElement; limit: HTMLElement; label: HTMLElement; value: HTMLElement }
 
@@ -32,16 +32,14 @@ export class Hud {
   private readonly moist = gauge('Moisture');
   private readonly virus = gauge('Virus copies');
   private readonly notes = h('div', { class: 'notes', role: 'status', 'aria-live': 'polite' });
-  private readonly prompt = h('button', { class: 'prompt', type: 'button' });
+  private readonly prompt = h('p', { class: 'prompt' });
   private readonly scale = h('div', { class: 'scale' }, h('span'));
   private readonly ring = h('div', { class: 'ring', 'aria-hidden': 'true' });
   private readonly marks: HTMLElement[] = [];
   private readonly flash = h('div', { class: 'flash' });
   private shown = new Map<HTMLElement, boolean>();
-  onPrompt: () => void = () => {};
 
   constructor() {
-    this.prompt.addEventListener('click', () => this.onPrompt());
     this.prompt.hidden = true;
     for (let i = 0; i < 9; i++) {
       const m = h('i');
@@ -62,7 +60,7 @@ export class Hud {
     fill(this.who, name);
     fill(this.when, `Generation ${generation + 1}, ${ago(year)}`);
     this.column.set(year);
-    document.documentElement.style.setProperty('--era', eraAt(year).color);
+    tintEra(year);
     const deed = w.deeds[0]?.t;
     fill(this.goal, deed ? deed.how : w.lineage.goal);
     this.road.hidden = !deed;
