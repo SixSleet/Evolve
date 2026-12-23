@@ -12,9 +12,10 @@ import { wrapped } from '../env/scatter';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
 import type { StageId } from '../sim/stages';
 import type { LineageId } from '../sim/trees';
-import type { Creature as Animal, Trace, World } from '../sim/world';
+import type { Creature as Animal, Find, Trace, World } from '../sim/world';
 import { gesture, slacken } from './gesture';
 import { earlyScorpion, macroBody, type Gait, type MacroBody } from './macro-body';
+import { SPRING } from '../bio/relics';
 import { Puffs } from './puffs';
 import { aim, Anchor, type Mood, type StageView } from './stage-view';
 
@@ -88,6 +89,7 @@ const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 /** Haemoglobin is red with or without oxygen. Haemocyanin, the blood of arthropods and molluscs, is faintly blue. The first animals had neither. */
 const RED = C(0.4, 0.035, 0.03), BLUE = C(0.34, 0.46, 0.55), PALE = C(0.6, 0.56, 0.46);
 const HAEMOGLOBIN = new Set(['haikouichthys', 'dunkleosteus', 'cladoselache', 'acanthodian', 'rayfin', 'bothriolepis', 'hyneria', 'smallfish']);
+const STEAM = new THREE.Color(0.95, 0.97, 1);
 const HAEMOCYANIN = new Set(['anomalocaris', 'marrella', 'trilobite', 'opabinia', 'ammonoid', 'eurypterid', 'millipede', 'trigonotarbid', 'mite', 'landScorpion']);
 const BLEEDS: Partial<Record<LineageId, THREE.Color>> = { chordate: RED, fish: RED, tetrapod: RED, arthropod: BLUE, scorpion: BLUE, arachnid: BLUE };
 const SLIME = C(0.82, 0.86, 0.84), SILT = C(0.5, 0.48, 0.42);
@@ -165,6 +167,8 @@ export class MacroView implements StageView {
   private readonly kinds = new Map<string, Kind>();
   private readonly motes: Motes[] = [];
   private readonly puffs: Puffs;
+  /** Hot springs large enough to steam. */
+  private readonly springs: World['layout']['rocks'];
   private readonly pose = restPose();
   private readonly young = restPose();
   private body: MacroBody | null = null;
@@ -176,6 +180,7 @@ export class MacroView implements StageView {
   private constructor(private readonly pipeline: Pipeline, readonly scene: THREE.Scene, readonly env: Marine, w: World) {
     const looks = LOOKS[w.stage.id as keyof typeof LOOKS];
     this.puffs = new Puffs(pipeline, env.lamp!);
+    this.springs = w.layout.rocks.filter((r) => r.kind === 'sinter' && r.size > 12);
     scene.add(this.puffs.mesh);
     const count = new Map<string, number>();
     for (const c of w.creatures) count.set(c.sp.id, (count.get(c.sp.id) ?? 0) + 1);
@@ -203,7 +208,7 @@ export class MacroView implements StageView {
     this.self?.mesh.removeFromParent();
     this.self?.dispose();
     this.body = macroBody(w.lineage.id, genome);
-    this.self = new Creature(this.pipeline, this.body.make(0), 6, this.env.light, 1024);
+    this.self = new Creature(this.pipeline, this.body.make(0), 9, this.env.light, 1024);
     this.scene.add(this.self.mesh);
     this.framing.distance = this.body.distance;
     this.framing.lift = this.body.gait === 'stand' ? 0.42 : this.body.gait === 'pulse' ? 0 : 0.1;
@@ -249,6 +254,15 @@ export class MacroView implements StageView {
 
     this.puffs.begin();
     for (const t of w.traces) if (t.kind !== 'dart' && t.kind !== 'reel') this.puffs.trace(t, anchor.at(t, tv), this.tone(w, t), t.kind === 'cloud' ? 0.6 : 1);
+    for (const [n, r] of this.springs.entries()) {
+      anchor.at(r, tv);
+      if (tv.distanceToSquared(camera.position) > 95 * 95) continue;
+      for (let i = 0; i < 22; i++) {
+        const s = ((i * 0.618 + n * 0.37) % 1), t = (mood.time * (0.075 + 0.03 * s) + s + i / 22) % 1, a = i * 2.4;
+        const wide = r.size * (0.09 + 0.1 * s) * (1 - 0.5 * t);
+        this.puffs.add(tv.x + Math.cos(a) * wide + t * t * r.size * 0.55, tv.y + r.size * (SPRING - 0.02 + 0.85 * t), tv.z + Math.sin(a) * wide + t * t * r.size * 0.3, r.size * (0.07 + 0.24 * t), 0.2 * Math.sin(Math.PI * Math.min(1, t * 1.02)) ** 0.8, STEAM, s);
+      }
+    }
     this.puffs.end(camera);
   }
 
@@ -320,7 +334,27 @@ export class MacroView implements StageView {
     self.begin();
     self.add(pose);
     if (mood.divide > 0) this.hatch(pose, mood);
+    for (const f of w.finds) this.stranger(w, f, mood);
     self.end();
+  }
+
+  /** Another of the player's kind, from a line that went its own way: the same body in other colours. */
+  private stranger(w: World, f: Find, mood: Mood): void {
+    const { young: p, body, self } = this, size = w.traits.size, swims = body!.gait === 'swim' || body!.gait === 'pulse';
+    this.anchor.at(f, p.pos);
+    if (this.env.sight.lod(p.pos, size) < 0) return;
+    const k = 0.55 + 0.9 * f.part, t = mood.time + f.seed * 9;
+    Object.assign(p, { size: size * (0.9 + 0.18 * f.seed), phase: t * 5 * k, amp: swims ? 0.35 + 0.3 * f.part : 0.3, yaw: f.part > 0 ? 0.15 * Math.sin(t * 3) : 0.22, pitch: 0, jaw: 0.03, grab: 0.15, legPhase: t * 5 * k, legAmp: swims ? 0.2 : 0.45, tuck: 0 });
+    p.tint.setRGB(1.28 + 0.2 * f.seed, 0.92, 0.66 + 0.2 * f.seed);
+    if (body!.gait === 'stand' || body!.gait === 'pulse') p.quat.setFromAxisAngle(UP, f.seed * 6);
+    else if (swims) aim(f.hx, 0, f.hz, p.quat);
+    else {
+      const g = this.rest(w, f.x, f.z, f.hx, f.hz, size, tw, body!.gait === 'creep' ? 1 : 0.4);
+      p.pos.y = g.y + body!.ride * p.size;
+      p.pitch = g.arch;
+      aim(f.hx, g.climb, f.hz, p.quat, tw);
+    }
+    self!.add(p);
   }
 
   /** Reproduction: small copies leave the parent. */

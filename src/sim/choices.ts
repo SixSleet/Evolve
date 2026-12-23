@@ -2,21 +2,25 @@
 import type { Ability, AbilityIcon } from './abilities';
 import { aim, type Behaviour, type Doing, type Order } from './behaviour';
 import type { Conditions } from './conditions';
+import { blankSpot, nextStop } from './explore';
 import { type Plume, type Rock } from './layout';
 import type { Particle } from './lineages';
 import { NOTES } from './notes';
-import type { Creature, Grain, World } from './world';
+import { PART } from './sites';
+import { TREES } from './trees';
+import type { Creature, Find, Grain, World } from './world';
 
 export type Thing =
   | { kind: 'creature'; c: Creature; id: number }
   | { kind: 'grain'; grain: Grain; what: Particle }
   | { kind: 'rock'; rock: Rock }
   | { kind: 'plume'; plume: Plume; x: number; y: number; z: number }
+  | { kind: 'find'; find: Find; id: number }
   | { kind: 'place'; x: number; y: number; z: number; ground: boolean }
   | { kind: 'self' };
 
 export type Icon =
-  | 'go' | 'hurry' | 'eat' | 'bite' | 'join' | 'follow' | 'away' | 'hide' | 'rest' | 'feed' | 'air' | 'divide' | 'genome' | 'about' | 'down' | 'up' | 'stay' | 'wait' | 'deed' | 'instinct' | 'swap' | AbilityIcon;
+  | 'go' | 'hurry' | 'eat' | 'bite' | 'join' | 'follow' | 'away' | 'hide' | 'rest' | 'feed' | 'air' | 'divide' | 'genome' | 'about' | 'down' | 'up' | 'stay' | 'wait' | 'deed' | 'instinct' | 'swap' | 'explore' | 'map' | AbilityIcon;
 
 export interface Choice {
   id: string;
@@ -31,7 +35,7 @@ export interface Choice {
   ability?: Ability;
 }
 
-export type Tone = 'food' | 'danger' | 'deed' | 'plain';
+export type Tone = 'food' | 'danger' | 'deed' | 'gene' | 'plain';
 export interface Label { name: string; latin: boolean; text: string; tone: Tone }
 
 const low = (s: string) => s[0]!.toLowerCase() + s.slice(1);
@@ -40,6 +44,7 @@ export const speciesName = (w: World, id: string): string => {
   return sp ? (sp.latin ? sp.name : low(sp.name)) : 'animal';
 };
 const percent = (v: number) => `${Math.round(v * 100)}%`;
+export const geneName = (w: World, id: string): string => TREES[w.lineage.id].nodes.find((n) => n.id === id)?.name ?? id;
 
 /** Can it be swallowed or bitten to death, and how many bites would that take? */
 export function prey(w: World, c: Creature): { whole: boolean; bites: number } | null {
@@ -59,7 +64,11 @@ export function labelOf(w: World, thing: Thing): Label {
     case 'grain': return { name: thing.what.name, latin: false, text: thing.what.energy > 0 ? 'Food' : 'You need these to grow', tone: 'food' };
     case 'rock': {
       const kind = rockKind(w, thing.rock.kind);
-      return { name: ROCK[kind] ?? 'Rock', latin: kind === 'column', text: NOTES[kind]?.role ?? '', tone: 'plain' };
+      return { name: ROCK[kind] ?? PART[kind]?.name ?? 'Rock', latin: kind === 'column' || kind === 'rope' || kind === 'stalk', text: NOTES[kind]?.role ?? PART[kind]?.role ?? '', tone: 'plain' };
+    }
+    case 'find': {
+      const f = thing.find;
+      return { name: f.kind === 'dna' ? 'Loose DNA' : 'A stranger of your kind', latin: false, text: `Carries a gene you lack: ${geneName(w, f.gene)}`, tone: 'gene' };
     }
     case 'plume': return { name: 'Warm plume', latin: false, text: NOTES['plume']!.role, tone: 'food' };
     case 'place': {
@@ -122,6 +131,7 @@ export function choices(w: World, thing: Thing): Choice[] {
   switch (thing.kind) {
     case 'self': return [...skills(w).slice(0, 5), ...actions(w).filter((a) => a.id !== 'feed' && a.id !== 'avoid')].filter((a) => !a.why);
     case 'grain': return [{ id: 'take', label: 'Collect it', icon: 'eat', order: { kind: 'take', grain: thing.grain } }];
+    case 'find': return [{ id: 'gather', label: thing.find.kind === 'dna' ? 'Take it up' : 'Mate with it', icon: 'swap', order: { kind: 'gather', id: thing.id } }, about];
     case 'plume': return [
       { id: 'feed', label: 'Feed in it', icon: 'feed', order: { kind: 'feed' } },
       { id: 'go', label: 'Go here', icon: 'go', order: { kind: 'go', x: thing.x, y: thing.y, z: thing.z } }, about];
@@ -192,6 +202,7 @@ export function actions(w: World, b?: Behaviour): Choice[] {
   const danger = b ? b.threat(w) : null;
   const near = danger ?? nearest(w);
   out.push({ id: 'feed', label: w.lineage.light ? 'Find light' : 'Feed', icon: 'feed', order: { kind: 'feed' } });
+  out.push(explore(w));
   out.push({ id: 'hide', label: 'Hide', icon: 'hide', order: { kind: 'hide' } });
   out.push({ id: 'rest', label: 'Rest', icon: 'rest', order: { kind: 'rest' } });
   out.push(near ? { id: 'avoid', label: 'Get away', icon: 'away', order: { kind: 'avoid', id: near.id } } : { id: 'avoid', label: 'Get away', icon: 'away', why: 'Nothing dangerous near you' });
@@ -203,6 +214,14 @@ export function actions(w: World, b?: Behaviour): Choice[] {
   }
   out.push({ id: 'genome', label: 'Genome', icon: 'genome', act: 'genome' });
   return out;
+}
+/** Sets out for whatever is nearest that this line has not seen yet. */
+export function explore(w: World): Choice {
+  const base = { id: 'explore', label: 'Explore', icon: 'explore' } as const, s = nextStop(w);
+  if (s && !s.hard) return { ...base, order: 'find' in s ? { kind: 'gather', id: s.find.id } : { kind: 'travel', x: s.site.x, z: s.site.z, site: s.site.id } };
+  const b = blankSpot(w);
+  if (b) return { ...base, order: { kind: 'travel', ...b } };
+  return { ...base, why: !s ? 'Your line knows every corner of this place' : w.traits.gills < 0.3 ? 'What is left lies in deep water, too deep for this body' : 'What is left lies on dry land. This body cannot live there yet' };
 }
 /** Where the next step in evolution is waiting, if that is a place and you are not there yet. */
 export function wayOn(w: World): { x: number; y: number; z: number } | null {
@@ -262,10 +281,13 @@ export function doingText(w: World, d: Doing): string {
     case 'rest': return d.by === 'order' ? 'Resting' : 'Catching its breath';
     case 'breathe': return 'Going up for air';
     case 'deed': return 'Working on the next step';
+    case 'travel': return 'Exploring';
+    case 'gather': return w.finds.some((f) => f.part > 0 && w.reaches(f)) ? (w.stage.micro ? 'Taking up DNA' : 'Mating') : w.stage.micro ? 'On the way to loose DNA' : 'On the way to a stranger';
     case 'use': return d.ability!.doing;
     case 'swap': return w.linked > 0 ? `Swapping genes with ${of}` : `Approaching ${of}`;
     case 'flee': return `Fleeing from ${of}`;
     case 'leave': return 'Leaving harmful water';
+    case 'soak': return 'Back to the water before it dries out';
     case 'digest': return `Digesting ${of}`;
     case 'wait': return d.by === 'instinct' ? 'Resting between meals' : 'Waiting for you';
   }
@@ -285,6 +307,8 @@ export function orderText(w: World, o: Order): { text: string; icon: Icon } {
     case 'rest': return { text: 'Rest', icon: 'rest' };
     case 'breathe': return { text: 'Get air', icon: 'air' };
     case 'use': return { text: o.ability.label, icon: o.ability.icon };
+    case 'travel': return { text: 'Explore', icon: 'explore' };
+    case 'gather': return { text: w.stage.micro ? 'Take up DNA' : 'Mate', icon: 'swap' };
     case 'swap': return { text: `Swap genes with ${who}`, icon: 'swap' };
     case 'deed': return { text: 'Next step', icon: 'deed' };
   }

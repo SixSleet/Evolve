@@ -1,9 +1,11 @@
 /** One generation in one place. Pure TypeScript, fixed step, deterministic for a seed. */
 import { Rng } from '../core/rng';
 import { abilitiesOf, type Ability } from './abilities';
+import { blankChart, see } from './chart';
 import { blank, clockAt, sample, type Clock, type Conditions } from './conditions';
 import { layoutOf, wrap, type Layout, type Rock } from './layout';
 import { LINEAGES, type Lineage, type Particle, type Transition } from './lineages';
+import type { Site } from './sites';
 import { SPECIES, type Species } from './species';
 import { STAGES, type Stage } from './stages';
 import { applyFx, type Fx, type Traits } from './traits';
@@ -29,6 +31,20 @@ export interface Input {
 }
 export const idle = (): Input => ({ mx: 0, my: 0, mz: 0, burst: false, act: false, hold: null, use: null, target: -2, link: -2 });
 
+/** Genes to be had from outside: DNA from a burst cell, or a stranger of your own kind. */
+export interface Find {
+  id: number;
+  kind: 'dna' | 'mate';
+  /** The mutation it carries. */
+  gene: string;
+  x: number; y: number; z: number;
+  vx: number; vz: number;
+  hx: number; hz: number;
+  seed: number;
+  /** How much of it has passed across, 0..1. */
+  part: number;
+}
+
 export type Cause = 'heat' | 'starved' | 'virus' | 'oxygen' | 'uv' | 'eaten' | 'stung' | 'suffocated' | 'dried' | 'digested';
 
 export type GameEvent =
@@ -49,7 +65,11 @@ export type GameEvent =
   | { type: 'use'; id: string; hits: number }
   /** A bite that found nothing to hold on to. */
   | { type: 'spared'; by: string }
-  | { type: 'swap'; species: string };
+  | { type: 'swap'; species: string }
+  /** First of the line to set foot, fin or flagellum here. */
+  | { type: 'place'; id: string }
+  /** Took up a mutation from outside. */
+  | { type: 'gene'; id: string; from: Find['kind'] };
 
 /** Something that happened a moment ago and can still be seen in the water. */
 export interface Trace {
@@ -169,6 +189,8 @@ const FAR = 54;
 const cl = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const smooth = (a: number, b: number, x: number) => { const k = cl((x - a) / (b - a)); return k * k * (3 - 2 * k); };
 
+/** Share of the food that turns up at a landmark where food gathers. */
+const GATHER = 0.34;
 /** Share of the prey a filtering body has eaten that the current replaces from close by. */
 const BROUGHT = 0.4;
 /** Strength of a feeding current far from the body, relative to close by. */
@@ -189,6 +211,14 @@ export interface WorldOptions {
   harm?: number;
   /** Start of day, 0..1. */
   start?: number;
+  /** Which of the ways to lay out the landmarks. */
+  map?: number;
+  /** Landmarks that the line has already found. */
+  found?: readonly string[];
+  /** What the line has seen of this stage. Goes on being filled in. */
+  chart?: Uint8Array;
+  /** Mutations that are out there for the taking. */
+  strays?: readonly string[];
 }
 
 export class World {
@@ -231,6 +261,13 @@ export class World {
   partner: Creature | null = null;
   /** How many of its own kind swim close by. */
   company = 0;
+  readonly found: Set<string>;
+  readonly chart: Uint8Array;
+  /** Changes whenever there is more to see on the chart. */
+  charted = 0;
+  readonly finds: Find[] = [];
+  /** Mutations taken up in this life. The next generation is born with them. */
+  readonly carried: string[] = [];
   private readonly mixed = new Set<number>();
   private readonly rush = { t: 0, x: 0, y: 0, z: 0 };
   private readonly reeling = { t: 0, r: 0 };
@@ -252,8 +289,10 @@ export class World {
   constructor(readonly opts: WorldOptions) {
     this.lineage = LINEAGES[opts.lineage];
     this.stage = STAGES[this.lineage.stage];
-    this.layout = layoutOf(this.stage.id);
+    this.layout = layoutOf(this.stage.id, opts.map);
     this.tile = this.layout.field.size;
+    this.found = new Set(opts.found);
+    this.chart = opts.chart ?? blankChart();
     this.rng = new Rng(opts.seed);
     this.start = opts.start ?? 0.3;
     this.harm = opts.harm ?? 1;
@@ -276,6 +315,8 @@ export class World {
     for (const p of this.lineage.particles) for (let i = 0; i < p.count; i++) this.particles.push(this.scatter(p, 0));
     sample(this.stage, this.layout, this.clock, this.you.x, this.you.y, this.you.z, this.here);
     this.smell();
+    for (const gene of opts.strays ?? []) this.finds.push(this.lay(gene));
+    this.look();
   }
 
   phenotype(genome: readonly string[]): Traits {
@@ -295,6 +336,81 @@ export class World {
     };
   }
 
+  // --- what there is to find -----------------------------------------------------
+
+  /** A find lies a fair way off, on ground that this body can live on. */
+  private lay(gene: string): Find {
+    const { layout, stage, tile, you } = this, rng = new Rng(this.opts.seed * 31 + 17 * (this.finds.length + 1)), F = layout.field;
+    let best = { x: 0, z: 0 }, score = -1e9;
+    for (let k = 0; k < 60; k++) {
+      const a = rng.range(0, 6.283), d = rng.range(38, 84), x = wrap(you.x + Math.cos(a) * d, tile), z = wrap(you.z + Math.sin(a) * d, tile), y = F.height(x, z);
+      let s = rng.range(0, 12) - y * (stage.micro ? 0.5 : 0.1);
+      if (stage.id === 'delta') s -= (this.lineage.id === 'tetrapod' ? Math.max(0, y + 2.2) + Math.max(0, -9 - y) : Math.max(0, -1.5 - y) + Math.max(0, y - 5)) * 20;
+      for (const p of layout.plumes) s -= Math.max(0, 20 - Math.hypot(wrap(p.x - x, tile), wrap(p.z - z, tile))) * 3;
+      for (const q of this.finds) s -= Math.max(0, 50 - Math.hypot(wrap(q.x - x, tile), wrap(q.z - z, tile)));
+      if (!this.free(x, y + 1.5, z, stage.micro ? 4 : this.traits.size)) s -= 100;
+      if (s > score) [score, best] = [s, { x, z }];
+    }
+    const a = rng.range(0, 6.283), rise = stage.micro ? 2.6 : this.traits.swim > 0.5 ? this.traits.size * 0.8 : this.clearance();
+    const top = stage.id === 'delta' && this.traits.swim > 0.5 ? -this.traits.size * 0.3 : stage.ceiling - 2;
+    return { id: this.nextId++, kind: stage.micro ? 'dna' : 'mate', gene, ...best, y: Math.min(top, F.height(best.x, best.z) + rise), vx: 0, vz: 0, hx: Math.cos(a), hz: Math.sin(a), seed: rng.next(), part: 0 };
+  }
+  /** Close enough for genes to pass across. */
+  reaches(f: Find): boolean {
+    return this.dist(f, this.you) < (f.kind === 'dna' ? 3.2 + this.traits.size : this.traits.size * 1.5);
+  }
+  private gather(dt: number): void {
+    for (const f of this.finds) {
+      if (this.reaches(f)) {
+        f.part += dt / 2.6;
+        // They turn towards each other.
+        const dx = wrap(this.you.x - f.x, this.tile), dz = wrap(this.you.z - f.z, this.tile), n = Math.hypot(dx, dz) || 1, k = Math.min(1, dt * 2);
+        const hx = f.hx + (dx / n - f.hx) * k, hz = f.hz + (dz / n - f.hz) * k, m = Math.hypot(hx, hz) || 1;
+        [f.hx, f.hz] = [hx / m, hz / m];
+        f.vx = f.vz = 0;
+      } else {
+        f.part = Math.max(0, f.part - dt * 0.5);
+        if (f.kind === 'mate') this.court(f, dt);
+      }
+      if (f.part < 1) continue;
+      this.finds.splice(this.finds.indexOf(f), 1);
+      this.carried.push(f.gene);
+      this.events.push({ type: 'gene', id: f.gene, from: f.kind });
+      return;
+    }
+  }
+
+  /** A stranger goes round in circles until one of its kind comes near. Then it comes closer. */
+  private court(f: Find, dt: number): void {
+    const { size } = this.traits, F = this.layout.field, dx = wrap(this.you.x - f.x, this.tile), dz = wrap(this.you.z - f.z, this.tile), d = Math.hypot(dx, dz) || 1;
+    const near = d < size * 7, a = Math.atan2(f.hz, f.hx), off = near ? Math.atan2(dz, dx) - a : 1, turn = Math.max(-1, Math.min(1, Math.atan2(Math.sin(off), Math.cos(off)) * 2)) * (near ? 1.2 : 0.24) * dt;
+    const v = size * (near ? 0.4 : 0.22);
+    f.hx = Math.cos(a + turn);
+    f.hz = Math.sin(a + turn);
+    f.vx = f.hx * v;
+    f.vz = f.hz * v;
+    f.x = wrap(f.x + f.vx * dt, this.tile);
+    f.z = wrap(f.z + f.vz * dt, this.tile);
+    const low = F.height(f.x, f.z) + (this.traits.swim > 0.5 ? size * 0.5 : this.clearance());
+    f.y = this.traits.swim > 0.5 ? Math.max(low, near ? f.y + (this.you.y - f.y) * Math.min(1, dt * 0.6) : f.y) : low;
+    if (this.stage.id === 'delta' && this.traits.swim > 0.5) f.y = Math.min(f.y, -size * 0.3);
+  }
+
+  /** How far around the body the ground gets onto the chart. */
+  get outlook(): number {
+    return this.stage.micro ? 24 : 27 + Math.min(12, this.traits.vision * 0.4);
+  }
+  /** Fills in the chart, and notices landmarks. */
+  private look(): void {
+    const p = this.you;
+    if (see(this.chart, this.tile, p.x, p.z, this.outlook)) this.charted++;
+    for (const s of this.layout.sites) {
+      if (this.found.has(s.id) || Math.hypot(wrap(s.x - p.x, this.tile), wrap(s.z - p.z, this.tile)) > s.r + this.body.radius + 2 || p.y > s.y + 34) continue;
+      this.found.add(s.id);
+      this.events.push({ type: 'place', id: s.id });
+    }
+  }
+
   private birth(): Player {
     const { stage, layout, rng, traits } = this;
     let x = 0, z = 0;
@@ -309,6 +425,8 @@ export class World {
         x = rng.range(-r, r);
         z = rng.range(-r, r);
         const f = layout.field.height(x, z);
+        // Landmarks are for finding.
+        if (layout.sites.some((s) => Math.hypot(wrap(s.x - x, this.tile), wrap(s.z - z, this.tile)) < s.r + 8)) continue;
         // On the delta a swimmer begins in the channel, a walker where the water ends.
         if (stage.id === 'delta' ? (traits.swim > 0.5 ? f < -3.5 && f > -9 : f > -0.4 && f < 0.5) : this.free(x, f + traits.size, z, traits.size)) break;
       }
@@ -575,13 +693,22 @@ export class World {
 
   // --- population of others -------------------------------------------------
 
+  /** Landmarks where food gathers. */
+  private get larders(): readonly Site[] {
+    return (this.tables ??= this.layout.sites.filter((s) => s.place.larder));
+  }
+  private tables: Site[] | null = null;
+
   private spawn(sp: Species, i: number, parent: Creature | null, away: number): Creature {
     const { rng, layout } = this;
     const half = this.tile / 2;
     let x = 0, z = 0, f = 0;
+    // Small prey gathers where there is something to eat.
+    const table = sp.energy > 0 && !sp.hunts && !sp.shoal && rng.chance(GATHER) ? rng.pick(this.larders) : undefined;
     for (let k = 0; k < 50; k++) {
-      x = rng.range(-half, half);
-      z = rng.range(-half, half);
+      const by = table && k < 12;
+      x = by ? wrap(table.x + rng.gauss() * table.r * 0.6, this.tile) : rng.range(-half, half);
+      z = by ? wrap(table.z + rng.gauss() * table.r * 0.6, this.tile) : rng.range(-half, half);
       f = layout.field.height(x, z);
       if (Math.hypot(wrap(x - this.you.x, this.tile), wrap(z - this.you.z, this.tile)) < away + sp.size[1] * (sp.hunts ? 1.2 : 0.6)) continue;
       if (!this.suits(sp, f)) continue;
@@ -647,7 +774,12 @@ export class World {
     const { rng, layout } = this;
     const ox = this.you?.x ?? 0, oz = this.you?.z ?? 0;
     let x = 0, z = 0;
-    for (let k = 0; k < 8; k++) {
+    // Close to a landmark where food gathers, more of it drifts in there.
+    const table = this.larders.find((s) => { const d = Math.hypot(wrap(s.x - ox, this.tile), wrap(s.z - oz, this.tile)); return d < FAR && d > away * 0.6; });
+    if (table && rng.chance(GATHER)) {
+      x = table.x + rng.gauss() * table.r * 0.55;
+      z = table.z + rng.gauss() * table.r * 0.55;
+    } else for (let k = 0; k < 8; k++) {
       const a = rng.range(0, 6.28), d = Math.sqrt(rng.range((away / FAR) ** 2, 0.98)) * FAR;
       x = ox + Math.cos(a) * d;
       z = oz + Math.sin(a) * d;
@@ -691,10 +823,12 @@ export class World {
     this.live(dt);
     this.others(dt);
     this.advance(dt);
+    if (this.finds.length) this.gather(dt);
     this.scentTimer -= dt;
     if (this.scentTimer <= 0) {
       this.scentTimer = 0.25;
       this.smell();
+      this.look();
     }
   }
 

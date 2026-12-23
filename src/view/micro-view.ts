@@ -13,6 +13,7 @@ import type { MicroWorld } from '../gfx/micro';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
 import type { Creature, World } from '../sim/world';
 import { microBody, neighbour, type MicroBody } from './micro-body';
+import { LooseDna } from './loose-dna';
 import { Puffs } from './puffs';
 import { aim, Anchor, type Mood, type StageView } from './stage-view';
 
@@ -188,6 +189,8 @@ export class MicroView implements StageView {
   private readonly swarm: MicrobeSwarm;
   private readonly phages: THREE.InstancedMesh;
   private readonly puffs: Puffs;
+  private readonly dna = new LooseDna();
+  private readonly purple: World['layout']['rocks'];
   private readonly pool = new Map<string, Actor[]>();
   /** Animation time that each paralysed neighbour has missed. */
   private readonly missed = new WeakMap<Creature, number>();
@@ -208,7 +211,8 @@ export class MicroView implements StageView {
     this.phages.frustumCulled = false;
     this.phages.layers.set(LAYER.opaque);
     this.puffs = new Puffs(pipeline, env.lamp!);
-    scene.add(this.fil.mesh, this.heroFil.mesh, this.swarm.mesh, this.phages, this.puffs.mesh);
+    this.purple = w.layout.rocks.filter((r) => r.kind === 'purple');
+    scene.add(this.fil.mesh, this.heroFil.mesh, this.swarm.mesh, this.phages, this.puffs.mesh, this.dna.mesh);
     for (const [id, n] of Object.entries(HEROES)) {
       if (!w.creatures.some((c) => c.sp.id === id)) continue;
       this.pool.set(id, Array.from({ length: n }, (_, i) => {
@@ -272,6 +276,22 @@ export class MicroView implements StageView {
         swarm.push({ pos: tv.clone(), quat: tq.identity().clone(), radius: p.r * 1.25, half: kind.id === 'mineral' ? 0 : p.seed * 0.9, color: col, core: col, density: 1.5, seed: p.seed, glow: 0.35 });
       }
     }
+    for (const [i, r] of this.purple.entries()) {
+      anchor.at(r, tv);
+      if (tv.distanceToSquared(camera.position) > 62 * 62) continue;
+      const t = mood.time * 0.3 + i;
+      tv.add(tw.set(Math.sin(t), Math.sin(t * 0.7 + 2) * 0.6, Math.cos(t * 0.8)).multiplyScalar(0.5));
+      swarm.push({ pos: tv.clone(), quat: aim(Math.cos(r.spin + t * 0.2), Math.sin(t * 0.5) * 0.6, Math.sin(r.spin + t * 0.2), tq).clone(), radius: r.size * 0.24, half: 0.75, color: C(0.78, 0.2, 0.62), core: C(1, 0.94, 0.62), density: 1.5, seed: (r.variant % 97) / 97, glow: 0.12 });
+    }
+    this.dna.begin();
+    for (const f of w.finds) {
+      anchor.at(f, tv);
+      if (tv.distanceToSquared(camera.position) > 90 * 90) continue;
+      this.dna.add(tv, 3.6, f.seed, f.part, mood.time);
+      // What is left of its owner.
+      swarm.push({ pos: tv.clone(), quat: aim(f.hx, 0.3, f.hz, tq).clone(), radius: 0.62, half: 0.9, color: C(0.6, 0.68, 0.72), core: C(0.7, 0.78, 0.8), density: 0.3, seed: f.seed, glow: 0.15 });
+    }
+    this.dna.end();
     this.swarm.update(swarm, camera.position);
     fil.end();
     heroFil.end();
@@ -304,6 +324,7 @@ export class MicroView implements StageView {
       if (t.kind === 'dart') for (let i = 0; i < 9; i++) pull(t.to, i, smooth(0, 0.1, k) * (1 - smooth(0.7, 1, k)), { radius: 0.03, amp: 0.02, fan: 0.5, color: C(1.3, 1.3, 1.1) });
       else if (t.kind === 'reel') pull(t.to, t.seed * 40, smooth(0, 0.16, k) * (1 - smooth(0.85, 1, k)), { radius: 0.026, amp: 0.5 * (1 - k), fan: 0.3, color: C(1.1, 1, 0.8) });
     }
+    for (const f of w.finds) if (f.part > 0) for (let i = 0; i < 3; i++) pull(f, i * 2.1 + 1, smooth(0, 0.3, f.part), { radius: 0.022, amp: 0.16, fan: 0.25, color: C(0.8, 1.15, 1.5) });
     if (w.partner && w.linked > 0) for (let i = 0; i < 2; i++) pull(w.partner, i * 3, smooth(0, 0.2, w.linked), { radius: 0.055 - i * 0.02, amp: 0.12, fan: 0.12, color: C(0.8, 1.05, 1.4) });
   }
 
@@ -425,6 +446,7 @@ export class MicroView implements StageView {
     this.fil.dispose();
     this.heroFil.dispose();
     this.puffs.dispose();
+    this.dna.dispose();
     this.swarm.mesh.geometry.dispose();
     this.swarm.mesh.material.dispose();
     this.phages.geometry.dispose();

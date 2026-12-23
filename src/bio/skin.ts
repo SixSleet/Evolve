@@ -424,6 +424,16 @@ Skin eye(vec2 e) {
     k.thin = 0.15;
     return k;
   }
+  if (uEye.y < -0.5) {
+    // Not an eye: a hot spring. Blue where the water is too hot for anything, then a ring for each kind of microbe.
+    float w = r + 0.09 * (fbm(vec2(a * 2.0, 3.0) + uSeed) - 0.5) + 0.05 * (fbm(d * 7.0) - 0.5);
+    k.col = mix(vec3(0.006, 0.09, 0.2), vec3(0.02, 0.34, 0.4), smoothstep(0.1, 0.52, w));
+    k.col = mix(k.col, vec3(0.2, 0.42, 0.12), smoothstep(0.52, 0.64, w));
+    k.col = mix(k.col, vec3(0.8, 0.5, 0.05), smoothstep(0.64, 0.74, w));
+    k.col = mix(k.col, vec3(0.5, 0.13, 0.02) * (0.6 + 0.8 * fbm(d * 26.0)), smoothstep(0.76, 0.88, w));
+    k.rough = mix(0.04, 0.3, smoothstep(0.8, 0.97, w));
+    return k;
+  }
   float pupil = uEye.x, iris = pupil * 1.75;
   float fib = fbm(vec2(a * 7.0, r * 9.0)), ring = fbm(vec2(a * 22.0, r * 30.0));
   vec3 ic = uIris * (0.45 + 1.0 * fib) * (0.75 + 0.5 * ring);

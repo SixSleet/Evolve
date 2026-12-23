@@ -5,6 +5,7 @@ import { lit, translucency } from '../gfx/lit';
 import type { Pipeline } from '../gfx/pipeline';
 import type { Layout } from '../sim/layout';
 import type { Environment } from './environment';
+import { landmarks, outside, threadHooks } from './landmarks';
 import { ceiling, MicroKit } from './microkit';
 import { instances, wrapped, type Placement } from './scatter';
 import { Terrain } from './terrain';
@@ -99,6 +100,7 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
     const out: Placement[] = [];
     for (let i = 0; i < count; i++) {
       const x = rng.range(-half, half), z = rng.range(-half, half);
+      if (!outside(layout, x, z)) continue;
       field.normal(x, z, n);
       n.lerp(up, 0.35).normalize();
       const s = rng.range(...scale);
@@ -113,32 +115,13 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
     return out;
   };
 
-  /** Cyanobacterial threads: discs of cells stacked like coins, each lit from within. */
-  const threadHooks = (cell: number, glow: number) => wrapped({
-    vertexPars: 'attribute float aH; varying float vH;',
-    vertexLocal: 'vH = aH;',
-    // Living threads glide and sway.
-    vertexWorld: `{ float sw = smoothstep(6.0, 60.0, aH); wpos.x += sin(uTime * 0.35 + ibase.x + aH * 0.05) * sw * 2.2; wpos.z += cos(uTime * 0.28 + ibase.z + aH * 0.06) * sw * 2.2; }`,
-    fragmentPars: 'varying float vH;',
-    albedo: `float dc = fract(vH / ${cell.toFixed(2)});
-      float septum = smoothstep(0.0, 0.13, dc) * smoothstep(1.0, 0.87, dc);
-      float cid = floor(vH / ${cell.toFixed(2)});
-      float cr = fract(sin(cid * 12.9898) * 43758.5453);
-      diffuseColor.rgb *= mix(1.7, 0.8 + 0.4 * cr, septum);
-      if (cr > 0.965) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.52, 0.3), 0.7);`,
-    normal: `normal = normalize(normal + 0.0 * vViewPosition);`,
-    surface: 'roughnessFactor = 0.22;',
-    // A clear sheath around a pigmented core: pale at the edge, saturated in the middle.
-    final: `float edge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-      outgoingLight = outgoingLight * (1.15 - 0.45 * edge) + reflectedLight.indirectDiffuse * vec3(0.8, 0.95, 0.8) * pow(edge, 2.5) * 1.6;
-      ${translucency(`${glow.toFixed(2)}`, 'diffuseColor.rgb * vec3(1.1, 1.25, 0.85)', 1.6)}`,
-  });
   const cyan = (h: number) => {
     const k = rng.next();
     const c = h < -5 ? new THREE.Color(0.26, 0.09, 0.15) : k < 0.58 ? new THREE.Color(0.07, 0.27, 0.17) : k < 0.84 ? new THREE.Color(0.2, 0.27, 0.06) : new THREE.Color(0.36, 0.23, 0.08);
     return c.multiplyScalar(rng.range(0.7, 1.35));
   };
-  const add = (geo: THREE.BufferGeometry, hooks: ReturnType<typeof threadHooks>, items: Placement[]) => {
+  const add = (geo: THREE.BufferGeometry, look: ReturnType<typeof threadHooks>, items: Placement[]) => {
+    const hooks = { ...look, cut: true };
     const mat = lit(new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0 }), hooks);
     const mesh = instances(geo, mat, items, { hooks });
     scene.add(mesh);
@@ -170,6 +153,7 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
   const bubbleMat = lit(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.03, metalness: 1 }), bubbleHooks);
   scene.add(instances(bubbleGeo, bubbleMat, bubbles, { cast: false, receive: false }));
   kit.own(bubbleGeo, bubbleMat);
+  landmarks({ pipeline, scene, layout, noise: kit.world.uniforms.tNoise, own: (d) => kit.own(d) });
   scene.add(ceiling(kit, 78, new THREE.Color(1, 1, 0.85)));
 
   return kit.finish({

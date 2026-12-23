@@ -6,14 +6,14 @@ import { ATLAS, MeshBuilder, PART, spineX, spline, vec, type Rig, type Vec } fro
 import { defaultSkin, GIRTH_SAMPLES, PATTERN, rgb, type Skin } from './skin';
 import { Rng } from '../core/rng';
 
-const still = (): Motion => ({ ...defaultMotion(), wave: [1, 0, 0, 1], flap: [0, 0, 0, 0], ripple: [0, 1], sway: [0.22, 0.4] });
-const softSkin = (o: Partial<Skin>): Skin => ({ ...defaultSkin(), scale: 0, finRays: 0, rough: [0.3, 0.5], thin: 0.35, bands: [0.35, 0.75], ...o });
+export const still = (): Motion => ({ ...defaultMotion(), wave: [1, 0, 0, 1], flap: [0, 0, 0, 0], ripple: [0, 1], sway: [0.22, 0.4] });
+export const softSkin = (o: Partial<Skin>): Skin => ({ ...defaultSkin(), scale: 0, finRays: 0, rough: [0.3, 0.5], thin: 0.35, bands: [0.35, 0.75], ...o });
 /** Sessile bodies stand on y = 0 and are one unit tall. Their hinge is a fixed point of the spine. */
-const ROOT = 0.4;
+export const ROOT = 0.4;
 const TAU = Math.PI * 2;
 
 /** Surface of revolution about y. knots: [t, radius, y]. Uses the body part of the atlas. */
-function lathe(mb: MeshBuilder, knots: [number, number, number][], o: { nu?: number; nv?: number; rig?: Rig; weight?: (t: number) => number; shape?: (t: number, th: number, r: number, y: number) => [number, number]; at?: Vec; range?: [number, number]; flip?: boolean } = {}): void {
+export function lathe(mb: MeshBuilder, knots: [number, number, number][], o: { nu?: number; nv?: number; rig?: Rig; weight?: (t: number) => number; shape?: (t: number, th: number, r: number, y: number) => [number, number]; at?: Vec; range?: [number, number]; flip?: boolean } = {}): void {
   const f = spline(knots);
   const at = o.at ?? vec();
   const [u0, u1] = o.range ?? [0, 1];
@@ -28,7 +28,7 @@ function lathe(mb: MeshBuilder, knots: [number, number, number][], o: { nu?: num
   );
 }
 
-const flatGirth = (g: number) => new Array<number>(GIRTH_SAMPLES).fill(g);
+export const flatGirth = (g: number) => new Array<number>(GIRTH_SAMPLES).fill(g);
 
 /** Worm-like bodies built on the same trunk as fish: *Ikaria*, *Kimberella*'s foot, priapulids. */
 export interface WormForm {
@@ -195,7 +195,7 @@ export function spriggina(): CreatureModel {
 export function frond(seed = 1, pinnate = 17): CreatureModel {
   const mb = new MeshBuilder();
   const rig: Rig = { s: ROOT, kind: PART.soft, pivot: vec(0, 0.02, 0), axis: vec(0, 0, 1), phase: seed };
-  lathe(mb, [[0, 0.16, 0.0], [0.3, 0.13, 0.016], [0.65, 0.05, 0.03], [1, 0.016, 0.07]], { nu: 12, nv: 36, range: [0, 0.1] });
+  lathe(mb, [[0, 0.1, -0.012], [0.35, 0.078, 0.005], [0.7, 0.036, 0.017], [1, 0.016, 0.06]], { nu: 16, nv: 40, range: [0, 0.1], shape: (_, th, r, y) => [r * (1 + 0.05 * Math.sin(th * 3 + seed) + 0.03 * Math.sin(th * 7 + seed * 2)), y + 0.0015 * Math.sin(r * 420)] });
   const axis = (t: number) => vec(0.02 * Math.sin(t * 3), 0.05 + 0.95 * t, 0.03 * t * t);
   mb.tube({ path: axis, radius: (t) => { const r = 0.016 * (1 - 0.8 * t) + 0.002; return [r, r]; }, side: vec(1, 0, 0), nu: 40, nv: 10, rect: ATLAS.limb, rig });
   // Side branches: soft overlapping leaves, each ribbed.
@@ -219,7 +219,7 @@ export function frond(seed = 1, pinnate = 17): CreatureModel {
     }
   return {
     geometry: mb.build(), girth: flatGirth(0.12), motion: still(),
-    skin: softSkin({ back: rgb(0.42, 0.27, 0.22), flank: rgb(0.5, 0.33, 0.27), belly: rgb(0.45, 0.3, 0.24), limbColor: rgb(0.5, 0.32, 0.26), limbThin: 0.4, finRays: 9, finColor: rgb(0.62, 0.38, 0.32), finEdge: rgb(0.74, 0.55, 0.45), finThin: 0.75, seed }),
+    skin: softSkin({ back: rgb(0.1, 0.075, 0.04), flank: rgb(0.12, 0.085, 0.045), belly: rgb(0.1, 0.075, 0.04), limbColor: rgb(0.5, 0.32, 0.26), limbThin: 0.4, finRays: 9, finColor: rgb(0.62, 0.38, 0.32), finEdge: rgb(0.74, 0.55, 0.45), finThin: 0.75, seed }),
   };
 }
 
@@ -321,7 +321,7 @@ export function sponge(seed: number, o: { tubes?: number; tint?: [number, number
     });
   }
   const [r, g, b] = o.tint ?? [0.55, 0.32, 0.12];
-  return { geometry: mb.build(), girth: flatGirth(0.32), motion: still(), skin: softSkin({ back: rgb(r, g, b), flank: rgb(r * 0.9, g * 0.9, b * 0.9), belly: rgb(r * 0.8, g * 0.8, b * 0.85), accent: rgb(r * 0.4, g * 0.35, b * 0.4), pattern: PATTERN.mottle, patternScale: 5, patternAmount: 0.4, pores: [0.0135, -0.8], thin: 0.24, rough: [0.62, 0.86], mouth: rgb(r * 0.4, g * 0.32, b * 0.34) }) };
+  return { geometry: mb.build(), girth: flatGirth(0.32 / slim), motion: still(), skin: softSkin({ back: rgb(r, g, b), flank: rgb(r * 0.9, g * 0.9, b * 0.9), belly: rgb(r * 0.8, g * 0.8, b * 0.85), accent: rgb(r * 0.4, g * 0.35, b * 0.4), pattern: PATTERN.mottle, patternScale: 5, patternAmount: 0.4, pores: [0.0135, -0.8], thin: 0.24, rough: [0.62, 0.86], mouth: rgb(r * 0.4, g * 0.32, b * 0.34) }) };
 }
 
 /** Rugose "horn" corals: solitary cones with a polyp on top. */
@@ -358,20 +358,21 @@ export function hornCorals(seed: number): CreatureModel {
 }
 
 /** Tabulate coral (*Favosites*) or stromatoporoid: a dome of honeycomb or layered skeleton. */
-export function domeCoral(seed: number, honeycomb: boolean): CreatureModel {
+export function domeCoral(seed: number, honeycomb: boolean, old = false): CreatureModel {
   const mb = new MeshBuilder();
   const rng = new Rng(seed);
   const p1 = rng.range(0, 6), p2 = rng.range(0, 6);
   lathe(mb, [[0, 0.52, -0.05], [0.12, 0.56, 0.06], [0.4, 0.5, 0.26], [0.7, 0.32, 0.4], [0.9, 0.12, 0.45], [1, 0, 0.455]], {
-    nu: 46, nv: 78,
+    nu: old ? 110 : 46, nv: old ? 190 : 78,
     shape: (t, th, r, y) => {
-      const lob = 1 + 0.1 * Math.sin(th * 3 + p1) + 0.07 * Math.sin(th * 5 + p2) + 0.05 * Math.sin(th * 9 + y * 9);
+      // An old head has died back in places and grown on in others.
+      const lob = 1 + 0.1 * Math.sin(th * 3 + p1) + 0.07 * Math.sin(th * 5 + p2) + 0.05 * Math.sin(th * 9 + y * 9) + (old ? 0.045 * Math.sin(th * 14 + y * 22 + p2) * Math.sin(y * 17 + p1) + 0.02 * Math.sin(th * 31 + y * 40) : 0);
       const layer = honeycomb ? 0 : 0.012 * Math.abs(Math.sin(y * 46 + Math.sin(th * 4) * 0.8));
       const knob = honeycomb ? 0.02 * Math.sin(th * 7 + y * 14 + p1) : 0.03 * Math.max(0, Math.sin(th * 11 + p2) * Math.sin(y * 25 + p1));
       return [r * lob + layer * smooth(0.95, 0.6, t), y + knob * smooth(0.02, 0.3, t)];
     },
   });
-  return { geometry: mb.build(), girth: flatGirth(1.5), motion: still(), skin: softSkin({ back: honeycomb ? rgb(0.36, 0.42, 0.2) : rgb(0.42, 0.3, 0.24), flank: honeycomb ? rgb(0.46, 0.46, 0.24) : rgb(0.5, 0.36, 0.3), belly: honeycomb ? rgb(0.3, 0.32, 0.16) : rgb(0.36, 0.26, 0.2), accent: honeycomb ? rgb(0.2, 0.28, 0.1) : rgb(0.24, 0.13, 0.13), pattern: PATTERN.mottle, patternScale: 4, patternAmount: 0.5, pores: honeycomb ? [0.02, 1] : [0.011, 0.45], tubercle: honeycomb ? 0 : 0.05, rough: [0.55, 0.85], thin: 0.06 }) };
+  return { geometry: mb.build(), girth: flatGirth(1.5), motion: still(), skin: softSkin({ back: honeycomb ? rgb(0.36, 0.42, 0.2) : rgb(0.42, 0.3, 0.24), flank: honeycomb ? rgb(0.46, 0.46, 0.24) : rgb(0.5, 0.36, 0.3), belly: honeycomb ? rgb(0.3, 0.32, 0.16) : rgb(0.36, 0.26, 0.2), accent: honeycomb ? rgb(0.2, 0.28, 0.1) : rgb(0.24, 0.13, 0.13), pattern: PATTERN.mottle, patternScale: 4, patternAmount: 0.5, pores: old ? [0.0085, 0.8] : honeycomb ? [0.02, 1] : [0.011, 0.45], tubercle: honeycomb ? 0 : 0.05, rough: [0.55, 0.85], thin: 0.06 }) };
 }
 
 /** Crinoid: a jointed stalk and a crown of feathered arms that strain the current. */

@@ -2,6 +2,8 @@
  * Field notes: what a thing is in real life. `role` completes a hover label, `text` answers
  * "What is it?". Where the fossils leave a gap, the note says so.
  */
+import { PART, PLACES } from './sites';
+
 export interface Note {
   role: string;
   text: string;
@@ -68,3 +70,6 @@ export const NOTES: Record<string, Note> = {
   log: { role: 'Good cover', text: 'A trunk of Archaeopteris, among the first real trees: wood like a conifer, leaves like a fern. Its forests changed the rivers, the soil and the air.' },
   plume: { role: 'Hydrogen, and heat', text: 'Water reacts with rock below the sea floor and rises again, warm, alkaline and full of hydrogen. Vents of this kind, such as Lost City in the Atlantic, are a favourite candidate for the place where life began.' },
 };
+
+// What stands at a landmark tells the story of the place.
+for (const p of Object.values(PLACES).flat()) for (const [kind] of p.parts) NOTES[kind] ??= { role: PART[kind]!.role, text: p.text };

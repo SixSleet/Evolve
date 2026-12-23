@@ -3,8 +3,10 @@ import { Rng } from '../core/rng';
 import { isClosed, offer, pathTo, reachable, type Mutation } from './genome';
 import { CLASSES, classOf } from './classes';
 import { included, inherited, treeOf, worth, type Line } from './heritage';
+import { MAPS } from './layout';
 import { ENDINGS, LINEAGES, type EndingId, type Transition } from './lineages';
-import { STAGES } from './stages';
+import { PLACES, placeOf } from './sites';
+import { STAGE_LIST, STAGES } from './stages';
 import type { Fx } from './traits';
 import { TREES, type LineageId } from './trees';
 
@@ -40,10 +42,19 @@ export interface Run {
   ending: EndingId | 'stayed' | null;
   met: string[];
   seconds: number;
+  /** Landmarks found so far, in every stage. */
+  places: string[];
+  /** What the line has seen of the present stage, packed. */
+  chart: string;
+  /** Mutations that the next offspring can take on top of the usual one. */
+  extra: number;
 }
 
+/** More than this many do not come together in one generation. */
+export const MOST_EXTRA = 3;
+
 export function newRun(seed: number): Run {
-  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, population: 60, generation: 0, deaths: 0, extinctions: 0, offered: null, path: [], genes: {}, ending: null, met: [], seconds: 0 };
+  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, population: 60, generation: 0, deaths: 0, extinctions: 0, offered: null, path: [], genes: {}, ending: null, met: [], seconds: 0, places: [], chart: '', extra: 0 };
 }
 
 export const nodesOf = (id: LineageId): Mutation[] => TREES[id].nodes;
@@ -111,14 +122,71 @@ export function conceive(run: Run, mutability: number): string[] {
   return run.offered;
 }
 
+/** Adds a mutation to the genome. Returns the step that came with it because it runs in the family. */
+export function take(run: Run, pick: string): string | null {
+  if (!reachable(treeOf(run), run.genome).some((m) => m.id === pick)) throw new Error(`${pick} is not one step away`);
+  const more = included(run, pick);
+  run.genome.push(pick, ...(more ? [more] : []));
+  run.offered = null;
+  return more;
+}
+/** Takes one of several mutations. Returns false once it was the last: then it is time to reproduce. */
+export function takeOneOf(run: Run, pick: string, mutability: number): boolean {
+  if (run.extra < 1) return false;
+  const before = run.genome.slice(), offered = run.offered;
+  take(run, pick);
+  if (spent(run)) {
+    // Nothing would be left to choose from.
+    run.genome = before;
+    run.offered = offered;
+    return false;
+  }
+  run.extra--;
+  conceive(run, mutability);
+  return true;
+}
+/** Genes from outside go into the genome before the offspring are counted. Returns the ones that fitted. */
+export function absorb(run: Run, genes: readonly string[]): string[] {
+  const got = genes.filter((id) => {
+    if (!reachable(treeOf(run), run.genome).some((m) => m.id === id)) return false;
+    take(run, id);
+    return true;
+  });
+  return got;
+}
+/** The first of a line at a landmark: there is room for more of its kind. */
+export function settle(run: Run, place: string): void {
+  if (run.places.includes(place)) return;
+  run.places.push(place);
+  run.population = Math.min(100, run.population + 8);
+  run.extra = Math.min(MOST_EXTRA, run.extra + 1);
+}
+
+/**
+ * Mutations that turned up in other lines and can be picked up out there. Never one that decides
+ * the class, closes a road or rules something else out: those are for the player to choose.
+ */
+export function strays(run: Run, most = 2): string[] {
+  const rng = new Rng(run.seed * 613 + run.path.length * 7757 + run.generation * 90001 + run.extinctions * 131071);
+  const out: string[] = [], line = { ...run, genome: run.genome.slice() }, signs = CLASSES[run.lineage]!.map((c) => c.sign);
+  while (out.length < most) {
+    const tree = treeOf(line), all = reachable(tree, line.genome).filter((m) =>
+      !out.includes(m.id) && !signs.includes(m.id) && !m.excludes?.length && !tree.nodes.some((x) => x.excludes?.includes(m.id)) && !roadsClosedBy(line, m.id).length);
+    if (!all.length) break;
+    // The first leads towards the way on, if one does.
+    const keys = keyMutations(line), onward = out.length ? [] : all.filter((m) => keys.includes(m.id));
+    const m = rng.pick(onward.length ? onward : all);
+    out.push(m.id);
+    line.genome.push(m.id);
+  }
+  return out;
+}
+/** Which way of laying out the landmarks this line lives with. */
+export const mapOf = (run: Run): number => Math.abs(Math.floor(run.seed)) % MAPS;
+
 /** Hands the genome on, with at most one change. Returns the step that came with it because it runs in the family. */
 export function reproduce(run: Run, pick: string | null): string | null {
-  let more: string | null = null;
-  if (pick) {
-    if (!reachable(treeOf(run), run.genome).some((m) => m.id === pick)) throw new Error(`${pick} is not one step away`);
-    more = included(run, pick);
-    run.genome.push(pick, ...(more ? [more] : []));
-  }
+  const more = pick ? take(run, pick) : null;
   run.offered = null;
   run.generation++;
   run.population = Math.min(100, run.population + 12 + (100 - run.population) * 0.2);
@@ -155,6 +223,7 @@ export function cross(run: Run, t: Transition): void {
   run.deaths = 0;
   run.offered = null;
   run.genes = {};
+  run.chart = '';
   if (t.ending) {
     run.ending = t.ending;
     return;
@@ -170,7 +239,10 @@ export function rewind(run: Run, chapter: number): void {
   const c = run.path[chapter];
   if (!c) throw new Error(`no chapter ${chapter}`);
   run.path = run.path.slice(0, chapter);
-  Object.assign(run, { lineage: c.lineage, population: 72, generation: 0, deaths: 0, offered: null, genes: {}, ending: null });
+  Object.assign(run, { lineage: c.lineage, population: 72, generation: 0, deaths: 0, offered: null, genes: {}, ending: null, chart: '', extra: 0 });
+  // What was found from here on is there to be found again.
+  const from = STAGES[LINEAGES[c.lineage].stage].index, later = STAGE_LIST.filter((s) => s.index >= from).flatMap((s) => PLACES[s.id].map((p) => p.id));
+  run.places = run.places.filter((id) => !later.includes(id));
   beBorn(run);
 }
 
@@ -248,7 +320,10 @@ export function parse(raw: string): Run | null {
     if (kept.length !== r.genome.length) r.offered = null;
     r.genome = kept;
     const base = newRun(Number(r.seed) || 1);
-    return { ...base, ...r, born, population: Math.min(100, Math.max(1, Number(r.population) || 60)), met: Array.isArray(r.met) ? r.met : [], genes: r.genes ?? {} };
+    return {
+      ...base, ...r, born, population: Math.min(100, Math.max(1, Number(r.population) || 60)), met: Array.isArray(r.met) ? r.met : [], genes: r.genes ?? {},
+      places: Array.isArray(r.places) ? r.places.filter((id) => !!placeOf(id)) : [], chart: typeof r.chart === 'string' ? r.chart : '', extra: Math.min(MOST_EXTRA, Math.max(0, Math.floor(Number(r.extra) || 0))),
+    };
   } catch {
     return null;
   }

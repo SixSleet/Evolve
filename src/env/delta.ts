@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { fishAt } from '../bio/flock';
+import { sinter } from '../bio/relics';
 import { prototaxites, rhyniophyte } from '../bio/soft';
+import { youngLobefin } from '../bio/species-fish';
 import { scan } from '../gfx/assets';
 import { passMaterial } from '../gfx/fullscreen';
 import { globals } from '../gfx/globals';
@@ -161,11 +164,11 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
   const V = THREE.Vector3;
   const shade = (a: number, b: number) => new THREE.Color().setScalar(a + b * rng.next());
   const jobs: Promise<void>[] = [
-    yard.stone('boulder_01', 16, { tint: C(1.25, 1.2, 1.1), desaturate: 0.4 }, (s) => layout.rocks.filter((r) => r.kind === 'boulder').map((r) => {
+    yard.stone('namaqualand_boulder_04', 32, { tint: C(1.25, 1.2, 1.1), desaturate: 0.4 }, (s) => layout.rocks.filter((r) => r.kind === 'boulder').map((r) => {
       const [a, , b] = s.sizes[0]!, k = r.size / Math.max(a, b);
       return { pos: new V(r.x, r.y, r.z), quat: yard.stand(r.x, r.z, 0.3, r.spin), scale: new V(k, k * 0.95, k), size: r.size, part: 0, tint: shade(0.7, 0.4) };
     })),
-    yard.stone('dead_tree_trunk_02', 12, { tint: C(0.95, 0.85, 0.72), desaturate: 0.15 }, (s) => layout.rocks.filter((r) => r.kind === 'log').map((r) => {
+    yard.stone('dead_tree_trunk_02', 22, { tint: C(0.95, 0.85, 0.72), desaturate: 0.15 }, (s) => layout.rocks.filter((r) => r.kind === 'log').map((r) => {
       const k = r.size / s.sizes[0]![0];
       return { pos: new V(r.x, r.y, r.z), quat: new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), r.spin), scale: new V(k, k * 0.6, k * 0.6), size: r.size, part: 0, tint: shade(0.6, 0.4) };
     })),
@@ -178,7 +181,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
   if (!small) {
     // Archaeopteris and its neighbours: woody trunks with crowns like tree ferns, and more fern-like plants below.
     const breeze: LitHooks = { vertexWorld: 'wpos.xz += vec2(0.05, 0.03) * length(wpos - ibase) * sin(uTime * 0.8 + ibase.x * 0.2 + ibase.z * 0.13 + length(wpos.xz - ibase.xz) * 0.3);', final: translucency('0.6', 'diffuseColor.rgb * vec3(1.1, 1.25, 0.5)') };
-    jobs.push(yard.stone('fern_02', 150, { tint: C(1.0, 1.1, 0.62), cutout: true, extra: breeze }, (s) => {
+    jobs.push(yard.stone('fern_02', 230, { tint: C(1.0, 1.1, 0.62), cutout: true, extra: breeze }, (s) => {
       const items: Prop[] = [];
       const leaf = (x: number, y: number, z: number, wide: number, quat: THREE.Quaternion, part: number, tall = 1) => {
         const [a, , b] = s.sizes[part]!, k = wide / Math.max(a, b);
@@ -198,7 +201,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
   }
   if (!small)
     // Standing trunks from the same scan as the fallen ones, in three lengths that narrow upwards.
-    jobs.push(yard.stone('dead_tree_trunk_02', 120, { tint: C(0.72, 0.62, 0.52), desaturate: 0.25 }, (s) => trees.flatMap((r) => {
+    jobs.push(yard.stone('dead_tree_trunk_02', 160, { tint: C(0.72, 0.62, 0.52), desaturate: 0.25 }, (s) => trees.flatMap((r) => {
       const [long, high] = s.sizes[0]!, tint = shade(0.65, 0.4);
       return [0, 1, 2].map((i) => {
         const len = r.size * 0.42, k = len / long, w = (r.r * 2.1 * (1 - 0.24 * i)) / high;
@@ -209,6 +212,24 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
     })));
   await Promise.all(jobs);
   if (small) for (let i = 0; i < 3; i++) yard.grow(() => prototaxites(71 + i), yard.planted('trunk', 3, i), 1024, 0);
+  for (let i = 0; i < 2; i++) yard.grow(() => sinter(91 + i), yard.planted('sinter', 2, i), 1024, 0.6);
+  for (let i = 0; i < 3; i++) yard.grow(() => rhyniophyte(84 + i), yard.planted('stalk', 3, i), 256, 0.2);
+  // They still gasp, and now and then one of them flaps.
+  const side = new THREE.Quaternion(), nose = new V(1, 0, 0);
+  yard.lay(fishAt(youngLobefin), yard.planted('stranded', 1, 0), {
+    lean: 1,
+    set: (pose, q, i) => {
+      pose.quat.multiply(side.setFromAxisAngle(nose, (i % 2 ? 1 : -1) * 1.45));
+      pose.yaw = 0.35 * Math.sin(i * 1.7);
+      q.y += q.size * 0.05;
+    },
+    stir: (pose, time, i) => {
+      const fit = Math.max(0, Math.sin(time * 0.55 + i * 2.3) - 0.93) * 14;
+      pose.jaw = 0.12 + 0.14 * Math.sin(time * 2.1 + i);
+      pose.amp = fit;
+      pose.phase = time * 14 + i;
+    },
+  });
   // Knee-high stems without leaves, all there was on land before the forests.
   const thicket: [number, number] = small ? [4, 11] : [1, 2.6];
   for (let i = 0; i < 3; i++) yard.grow(() => rhyniophyte(81 + i), yard.strewn(small ? 70 : 52, thicket, small ? 7 : 4, small ? 0.3 : -0.3, small ? 20 : 3), 256, 0.2);

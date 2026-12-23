@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { litDepth, WORLD_WRAP, type LitHooks } from '../gfx/lit';
+import { litDepth, translucency, WORLD_WRAP, type LitHooks } from '../gfx/lit';
 
 export interface Placement {
   pos: THREE.Vector3;
@@ -40,6 +40,21 @@ export function instances(
   if (mesh.castShadow && opts.hooks) mesh.customDepthMaterial = litDepth(opts.hooks);
   return mesh;
 }
+
+/** Clear mineral, darker towards the root where its neighbours stand close. */
+export const crystalHooks = (thin: string, tint: string): LitHooks =>
+  wrapped({
+    cut: true,
+    vertexPars: 'attribute float aH; varying float vH;',
+    vertexLocal: 'vH = aH;',
+    fragmentPars: `varying float vH;
+      float cnoise(vec3 p) { return fract(sin(dot(floor(p), vec3(12.9, 78.2, 37.7))) * 43758.5); }`,
+    albedo: `diffuseColor.rgb *= mix(0.35, 1.0, smoothstep(0.0, 0.45, vH));
+      diffuseColor.rgb *= 0.85 + 0.3 * cnoise(vWPos * vec3(3.0, 0.7, 3.0));`,
+    surface: 'roughnessFactor = clamp(roughnessFactor + 0.18 * cnoise(vWPos * 5.0) - 0.05, 0.05, 1.0);',
+    occlusion: 'mix(0.18, 1.0, smoothstep(0.0, 0.5, vH))',
+    final: translucency(thin, tint, 2.4),
+  });
 
 /** Prism with a pointed end. y runs 0..1; `aH` carries height for ambient falloff at the root. */
 export function crystalGeometry(sides: number, tip: number, taper: number): THREE.BufferGeometry {

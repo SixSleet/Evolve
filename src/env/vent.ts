@@ -3,15 +3,16 @@ import type { Heightfield } from '../core/heightfield';
 import { Rng } from '../core/rng';
 import { scan } from '../gfx/assets';
 import { globals } from '../gfx/globals';
-import { lit, translucency, type LitHooks } from '../gfx/lit';
+import { lit } from '../gfx/lit';
 import { MicroWorld } from '../gfx/micro';
 import { defaultLook, LAYER, type Pipeline } from '../gfx/pipeline';
 import { plumeStrength } from '../sim/conditions';
 import type { Layout } from '../sim/layout';
 import { Dust } from './dust';
 import type { Environment } from './environment';
+import { landmarks, outside } from './landmarks';
 import { MicroLamp } from './microkit';
-import { alignUp, crystalGeometry, framboidGeometry, instances, wrapped, type Placement } from './scatter';
+import { alignUp, crystalGeometry, crystalHooks, framboidGeometry, instances, wrapped, type Placement } from './scatter';
 import { Terrain } from './terrain';
 
 /** Stage 1: inside a pore of an alkaline hydrothermal vent. One unit is one micrometre. */
@@ -74,21 +75,10 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
     return new THREE.Vector3(x, field.height(x, z) - sink, z);
   };
   const half = field.size / 2;
-  const spot = () => [rng.range(-half, half), rng.range(-half, half)] as const;
-
-  const crystalHooks = (thin: string, tint: string): LitHooks =>
-    wrapped({
-      cut: true,
-      vertexPars: 'attribute float aH; varying float vH;',
-      vertexLocal: 'vH = aH;',
-      fragmentPars: `varying float vH;
-        float cnoise(vec3 p) { return fract(sin(dot(floor(p), vec3(12.9, 78.2, 37.7))) * 43758.5); }`,
-      albedo: `diffuseColor.rgb *= mix(0.35, 1.0, smoothstep(0.0, 0.45, vH));
-        diffuseColor.rgb *= 0.85 + 0.3 * cnoise(vWPos * vec3(3.0, 0.7, 3.0));`,
-      surface: 'roughnessFactor = clamp(roughnessFactor + 0.18 * cnoise(vWPos * 5.0) - 0.05, 0.05, 1.0);',
-      occlusion: 'mix(0.18, 1.0, smoothstep(0.0, 0.5, vH))',
-      final: translucency(thin, tint, 2.4),
-    });
+  const spot = (): readonly [number, number] => {
+    const x = rng.range(-half, half), z = rng.range(-half, half);
+    return outside(layout, x, z, 1.1) ? [x, z] : spot();
+  };
 
   // Aragonite: sprays of needles.
   const needles: Placement[] = [];
@@ -172,6 +162,9 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
     ),
   );
 
+  const owned: { dispose(): void }[] = [];
+  landmarks({ pipeline, scene, layout, noise: world.uniforms.tNoise, own: (d) => owned.push(d) });
+
   const dust = new Dust(pipeline, {
     count: 1500,
     range: 34,
@@ -227,6 +220,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
       world.dispose();
       terrain.dispose();
       dust.dispose();
+      for (const d of owned) d.dispose();
     },
   };
 }

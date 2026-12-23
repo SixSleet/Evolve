@@ -6,6 +6,7 @@
  */
 import type { Ability } from './abilities';
 import { Bot } from './bot';
+import { seenAt } from './chart';
 import { wrap, type Rock } from './layout';
 import { idle, STEP, type Creature, type Grain, type Input, type World } from './world';
 
@@ -27,18 +28,22 @@ export type Order =
   | { kind: 'use'; ability: Ability; id?: number }
   /** Stay in touch with a neighbour until genes have passed across. */
   | { kind: 'swap'; id: number }
+  /** Across the map: around hunters, eating on the way, and on again afterwards. Ends at the landmark, if it is for one. */
+  | { kind: 'travel'; x: number; z: number; site?: string }
+  /** Go to a find and stay until its genes have passed across. */
+  | { kind: 'gather'; id: number }
   /** Work on the next step in evolution. */
   | { kind: 'deed'; id: string };
 
 export interface Doing {
-  what: Order['kind'] | 'steer' | 'flee' | 'leave' | 'wait' | 'digest' | 'stay';
+  what: Order['kind'] | 'steer' | 'flee' | 'leave' | 'wait' | 'digest' | 'stay' | 'soak';
   /** Species it is about. */
   of?: string;
   ability?: Ability;
   by: 'order' | 'instinct';
 }
 
-const CALM = new Set<Order['kind']>(['feed', 'rest', 'follow', 'level', 'take', 'swap']);
+const CALM = new Set<Order['kind']>(['feed', 'rest', 'follow', 'level', 'take', 'swap', 'travel', 'gather']);
 /** Orders that a hunter interrupts while instinct is on. The others are carried out whatever happens. */
 const calm = (o: Order): boolean => CALM.has(o.kind) || (o.kind === 'use' && !o.ability.strike && !o.ability.posture?.guard && !((o.ability.posture?.hide ?? 0) > 0.8));
 /** Over in a moment and needs no target: done on the way, without giving up the present order. */
@@ -305,6 +310,10 @@ export class Behaviour {
       return i;
     }
     this.doing.what = 'feed';
+    if (this.starving) {
+      this.forage(w, i);
+      return i;
+    }
     return this.copy(this.bot.act(w), hungry ? 1 : THRIFTY, hungry);
   }
 
@@ -568,6 +577,18 @@ export class Behaviour {
         else this.steer(w, i, p.x + p.hx * 6, top, p.z + p.hz * 6, { k: 0.3 });
         return p.oxygen > 0.97 && d < t.size * 0.35;
       }
+      case 'travel': return this.travel(w, o, i);
+      case 'gather': {
+        const f = w.finds.find((q) => q.id === o.id);
+        if (!f) return true;
+        const d = Math.hypot(wrap(f.x - p.x, w.tile), wrap(f.z - p.z, w.tile));
+        if (d > 16 && !w.reaches(f)) {
+          this.travel(w, f, i);
+          return this.lost;
+        }
+        this.steer(w, i, f.x, f.y, f.z, { slow: t.size * (micro ? 2 : 1.2) });
+        return !w.reaches(f) && this.stuck(w.dist(f, p));
+      }
       case 'deed': {
         const d = w.deeds.find((q) => q.t.id === o.id);
         if (!d || d.progress >= 1) return true;
@@ -578,6 +599,105 @@ export class Behaviour {
       }
     }
   }
+
+  /** A long way: over the hills rather than into them. Hunger, breath and harmful water come first. */
+  private travel(w: World, o: { x: number; z: number; site?: string }, i: Input): boolean {
+    const p = w.you, t = w.traits, F = w.layout.field, micro = w.stage.micro, crawls = t.swim < 0.3 || p.onLand;
+    const site = o.site === undefined ? null : w.layout.sites.find((s) => s.id === o.site) ?? null;
+    if (site && w.found.has(site.id)) return true;
+    const dx = wrap(o.x - p.x, w.tile), dz = wrap(o.z - p.z, w.tile), d = Math.hypot(dx, dz);
+    if (d < (site ? site.r * 0.4 : t.size * 1.2 + 1)) return true;
+    if (d < this.best - 0.5) [this.best, this.stall] = [d, 0];
+    else this.stall += STEP;
+    // Something keeps it from getting there: water it cannot live in, or no way round.
+    this.lost = this.stall > 26;
+    if (this.lost) return true;
+    if ((this.sniff -= STEP) <= 0) {
+      this.sniff = 0.25;
+      this.harm = this.risk(w, p.x, p.y, p.z, false) - this.risk(w, p.x, p.y, p.z, true);
+    }
+    if (this.harm > 0.3) {
+      this.doing.what = 'leave';
+      this.escape(w, i);
+      return false;
+    }
+    this.starving = p.energy < w.body.storage * (this.starving ? 0.45 : 0.25);
+    const breath = w.here.water ? 0.098 * t.gills * w.here.oxygen > 0.0265 * w.body.scale ** 0.35 : false;
+    this.winded = w.lineage.oxygen === 'need' && p.oxygen < (this.winded ? 0.8 : 0.35);
+    if (w.stage.id === 'delta') {
+      this.parched = p.moisture < (this.parched ? 0.95 : 0.42) || (!w.here.water && p.oxygen < 0.35);
+      if (this.parched && this.soak(w, i)) return false;
+    }
+    if (this.winded || this.starving) {
+      this.stall = 0;
+      this.doing.what = this.winded && breath ? 'rest' : 'feed';
+      if (this.winded && breath) this.hold(w, i);
+      else this.forage(w, i);
+      return false;
+    }
+    // The highest ground ahead decides how high to go.
+    const ux = dx / d, uz = dz / d;
+    let top = F.height(p.x, p.z);
+    for (const l of [5, 10, 15, 20]) if (l < d + 5) top = Math.max(top, F.height(p.x + ux * l, p.z + uz * l));
+    let y = top + (micro ? 5 + t.size : t.size * 1.4 + 1);
+    // What lives on light keeps up in the light until it is nearly there.
+    if (w.lineage.light && d > 26) y = Math.max(y, Math.min(p.y, w.stage.ceiling * 0.5));
+    y = Math.min(y, w.stage.id === 'delta' ? -t.size * 0.35 : w.stage.ceiling - 2);
+    const l = Math.min(d, 22);
+    this.steer(w, i, p.x + ux * l, crawls ? p.y : y, p.z + uz * l);
+    if (!micro && p.bite <= 0 && p.handling <= 0) {
+      const reach = t.size * (0.45 + 0.2 * t.reach);
+      i.act = w.creatures.some((q) => w.edible(q) && w.fits(q) && !q.sp.sting && w.dist(q, p) - w.radius(q) < reach);
+    }
+    return false;
+  }
+  /** The last trip came to nothing. */
+  lost = false;
+
+  /** Looks for food. What lives on hydrogen goes back to the nearest plume its line knows, and stays where the water is not too hot. */
+  private forage(w: World, i: Input): void {
+    if (!w.lineage.fuel) {
+      this.copy(this.bot.act(w), 1, false);
+      return;
+    }
+    if ((this.wind -= STEP) <= 0) {
+      this.wind = 0.7;
+      const p = w.you, near = w.layout.plumes.filter((q) => seenAt(w.chart, w.tile, q.x, q.z)).map((q) => ({ q, d: Math.hypot(wrap(q.x - p.x, w.tile), wrap(q.z - p.z, w.tile)) })).sort((x, y) => x.d - y.d)[0];
+      this.vent = null;
+      let most = 0;
+      if (near)
+        for (let k = 0; k < 20; k++)
+          for (const r of [1.1, 1.5, 2]) {
+            const x = near.q.x + Math.cos(k * 0.314) * near.q.width * r, z = near.q.z + Math.sin(k * 0.314) * near.q.width * r, y = w.layout.field.height(x, z) + 4;
+            if (this.risk(w, x, y, z, false) > 0.05) continue;
+            const good = w.at(x, y, z).fuel - w.dist({ x, y, z }, p) * 0.002;
+            if (!this.vent || good > most) [most, this.vent] = [good, { x, y, z }];
+          }
+    }
+    if (this.vent) this.steer(w, i, this.vent.x, this.vent.y, this.vent.z, { slow: 3 });
+    else this.copy(this.bot.act(w), 1, false);
+  }
+  private parched = false;
+  /** Back to the nearest water before the skin dries out. */
+  private soak(w: World, i: Input): boolean {
+    const p = w.you, F = w.layout.field, deep = -w.traits.size * 0.12 - 0.1;
+    if ((this.wind -= STEP) <= 0) {
+      this.wind = 1;
+      this.vent = null;
+      for (let r = 0; r <= 90 && !this.vent; r += 5)
+        for (let k = 0; k < 20 && !this.vent; k++) {
+          const x = p.x + Math.cos(k * 0.314) * r, z = p.z + Math.sin(k * 0.314) * r, y = F.height(x, z);
+          if (y < deep) this.vent = { x, y: y + w.clearance(), z };
+        }
+    }
+    if (!this.vent) return false;
+    this.stall = 0;
+    this.doing.what = 'soak';
+    this.steer(w, i, this.vent.x, this.vent.y, this.vent.z, { slow: 2 });
+    return true;
+  }
+  private wind = 0;
+  private vent: { x: number; y: number; z: number } | null = null;
 
   /** Keeps up with another animal, a little behind it or alongside. Returns the distance. */
   private along(w: World, c: Creature, i: Input): number {

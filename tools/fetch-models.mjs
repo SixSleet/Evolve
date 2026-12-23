@@ -26,7 +26,7 @@ void Document;
 const MODELS = {
   rock_moss_set_01: { near: 2400, far: 260, tex: 1024 },
   rock_moss_set_02: { near: 1800, far: 220, tex: 1024 },
-  boulder_01: { near: 5000, far: 500, tex: 1024 },
+  namaqualand_boulder_04: { near: 5000, far: 500, tex: 1024 },
   namaqualand_stones_01: { near: 900, far: 120, tex: 512 },
   dead_tree_trunk_02: { near: 6000, far: 700, tex: 1024 },
   root_cluster_01: { near: 9000, far: 900, tex: 1024 },
@@ -88,14 +88,18 @@ async function one(name, o) {
       for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) P[i * 3 + k] -= mid[k];
       const size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
       const lods = [];
-      for (const target of [o.near, o.far]) {
+      for (const [level, target] of [o.near, o.far].entries()) {
         let idx = I;
         const want = Math.min(I.length, Math.floor(target) * 3);
         if (want < I.length) {
           const attr = new Float32Array(n * 5);
           for (let i = 0; i < n; i++) attr.set([N[i * 3], N[i * 3 + 1], N[i * 3 + 2], T[i * 2], T[i * 2 + 1]], i * 5);
           idx = MeshoptSimplifier.simplifyWithAttributes(I, P, 3, attr, 5, [0.3, 0.3, 0.3, 0.6, 0.6], null, want, 0.2, [])[0];
-          if (idx.length > want * 1.3) idx = MeshoptSimplifier.simplifySloppy(I, P, 3, null, want, 0.4)[0];
+          if (idx.length > want * 1.3) {
+            // The fallback ignores the borders between patches of texture. From afar nobody sees that, up close it smears.
+            if (!level) throw new Error(`texture cut into too many patches: ${idx.length / 3} triangles at least`);
+            idx = MeshoptSimplifier.simplifySloppy(I, P, 3, null, want, 0.4)[0];
+          }
         }
         const map = new Map();
         const pos = [], nor = [], uv = [], out = [];

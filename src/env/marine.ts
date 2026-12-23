@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import type { Sight } from '../bio/flock';
-import { crinoid, domeCoral, hornCorals, seaweed, sponge } from '../bio/soft';
+import { arthropodAt, fishAt } from '../bio/flock';
+import { archaeocyath, funisia, helmet, orthocone, stromatolite } from '../bio/relics';
+import { crinoid, dickinsonia, domeCoral, frond, hornCorals, seaweed, sponge } from '../bio/soft';
+import { anomalocaris, trilobite } from '../bio/species-arthropod';
+import { dunkleosteus } from '../bio/species-fish';
 import { Rng } from '../core/rng';
 import { scan } from '../gfx/assets';
+import { scanMesh } from '../gfx/meshes';
 import { globals } from '../gfx/globals';
 import type { LitHooks } from '../gfx/lit';
 import { mergeHooks } from '../gfx/lit';
@@ -121,6 +126,37 @@ export async function layered(g: Ground['under'], light: LitHooks, mat: THREE.Te
   });
 }
 
+/** Where something flat has lain on the mat and digested it: the shape of its body, ribs and all. */
+function prints(marks: Layout['rocks']): LitHooks {
+  return {
+    uniforms: { uPrint: { value: marks.map((r) => new THREE.Vector4(r.x, r.z, r.spin, r.size)) } },
+    fragmentPars: `uniform vec4 uPrint[${marks.length}];`,
+    albedo: /* glsl */ `
+      for (int i = 0; i < ${marks.length}; i++) {
+        vec2 d = vWPos.xz - uPrint[i].xy;
+        d -= uTile * floor(d / uTile + 0.5);
+        float L = uPrint[i].w;
+        if (dot(d, d) > L * L * 0.4) continue;
+        float c = cos(uPrint[i].z), s = sin(uPrint[i].z);
+        vec2 q = vec2(c * d.x - s * d.y, s * d.x + c * d.y) / L;
+        q += 0.012 * (vec2(vnoise(vWPos.xz * 1.7), vnoise(vWPos.zx * 1.9)) - 0.5);
+        float half_ = 0.4 * sqrt(max(0.0, 1.0 - pow(abs(q.x * 2.0), 2.5))) * (1.0 + 0.24 * q.x);
+        float e = half_ - abs(q.y), in_ = smoothstep(-0.004, 0.03, e), lip = smoothstep(-0.05, -0.012, e) * smoothstep(0.022, -0.006, e);
+        // Older prints are already growing over.
+        float fresh = 0.35 + 0.65 * float(i + 1) / ${marks.length}.0;
+        float rib = (q.x - 0.5 * abs(q.y) * (0.4 - q.x)) * 34.0 * 6.2832;
+        vec2 px = fwidth(q);
+        float seen = in_ * fresh * smoothstep(0.02, 0.006, max(px.x, px.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4, 0.5, 0.1))) * vec3(1.55, 1.24, 0.86) * (0.86 + 0.2 * sin(rib) * seen), in_ * 0.82 * fresh);
+        diffuseColor.rgb *= 1.0 - 0.42 * lip * fresh;
+        vec3 ax = vec3(c, 0.0, -s), ay = vec3(s, 0.0, c);
+        gN = normalize(gN + ax * cos(rib) * 0.42 * seen + ay * sign(q.y) * (lip * 0.7 + exp(-abs(q.y) * 60.0) * in_ * 0.5) * fresh);
+      }`,
+  };
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
 export interface Marine extends Environment {
   readonly light: LitHooks;
   readonly sight: Sight;
@@ -155,7 +191,9 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   matTex.wrapS = matTex.wrapT = THREE.RepeatWrapping;
   matTex.magFilter = matTex.minFilter = THREE.LinearFilter;
   matTex.needsUpdate = true;
-  const [top, hooks] = await Promise.all([scan(p.ground.scan), layered(p.ground.under, uw, matTex, stage === 'seafloor')]);
+  const [top, ground] = await Promise.all([scan(p.ground.scan), layered(p.ground.under, uw, matTex, stage === 'seafloor')]);
+  const marks = layout.rocks.filter((r) => r.kind === 'print');
+  const hooks = marks.length ? mergeHooks(ground, prints(marks)) : ground;
   const terrain = new Terrain({ field, color: top.color, detail: top.detail, repeat: p.ground.repeat, tint: p.ground.tint, desaturate: p.ground.desaturate, relief: p.ground.relief, roughness: p.ground.roughness, far: 190, close: 0.85, hooks });
   terrain.mesh.layers.set(LAYER.opaque);
   water.surface.layers.set(LAYER.opaque);
@@ -169,7 +207,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   const rocks = layout.rocks.filter((r) => r.kind === 'rock');
   const jobs: Promise<void>[] = [];
   if (rocks.length)
-    jobs.push(yard.stone('rock_moss_set_01', 16, { tint: stage === 'reef' ? C(3.1, 2.8, 2.4) : C(2.6, 2.6, 2.5), desaturate: 0.5, relief: 1.1 }, (s) => rocks.map((r) => {
+    jobs.push(yard.stone('rock_moss_set_01', 32, { tint: stage === 'reef' ? C(3.1, 2.8, 2.4) : C(2.6, 2.6, 2.5), desaturate: 0.5, relief: 1.1 }, (s) => rocks.map((r) => {
       const part = r.variant % s.sizes.length, [a, h, b] = s.sizes[part]!;
       const k = (r.size * 0.98) / Math.max(a, b);
       return { pos: new THREE.Vector3(r.x, r.y, r.z), quat: yard.stand(r.x, r.z, 0.3, r.spin), scale: new THREE.Vector3(k, (r.size * 0.62) / h, k), size: r.size, part, tint: new THREE.Color().setScalar(0.8 + 0.4 * rng.next()) };
@@ -182,14 +220,56 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
     const k = size / Math.max(...s.sizes[part]!);
     return { pos: new THREE.Vector3(x, field.height(x, z) - size * 0.12, z), quat: yard.stand(x, z, 1, rng.range(0, 6.28)), scale: new THREE.Vector3(k, k, k), size, part, tint: new THREE.Color().setScalar(0.6 + 0.6 * rng.next()) };
   })));
+  const shade = (a: number, b: number) => new THREE.Color().setScalar(a + b * rng.next());
+  const strange = layout.rocks.filter((r) => r.kind === 'dropstone');
+  if (strange.length)
+    jobs.push(yard.stone('namaqualand_boulder_04', 8, { tint: C(1.5, 1.32, 1.26), desaturate: 0.35, relief: 1.1 }, (s) => strange.map((r) => {
+      const [a, , b] = s.sizes[0]!, k = r.size / Math.max(a, b);
+      return { pos: new THREE.Vector3(r.x, r.y, r.z), quat: yard.stand(r.x, r.z, 0.3, r.spin), scale: new THREE.Vector3(k, k * 0.95, k), size: r.size, part: 0, tint: shade(0.7, 0.4) };
+    })));
+  const sunk = layout.rocks.filter((r) => r.kind === 'driftwood');
+  if (sunk.length)
+    jobs.push(yard.stone('dead_tree_trunk_02', 8, { tint: C(0.8, 0.72, 0.6), desaturate: 0.25 }, (s) => sunk.map((r) => {
+      const k = r.size / s.sizes[0]![0];
+      return { pos: new THREE.Vector3(r.x, r.y, r.z), quat: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r.spin), scale: new THREE.Vector3(k, k * 0.7, k * 0.7), size: r.size, part: 0, tint: shade(0.6, 0.4) };
+    })));
   await Promise.all(jobs);
 
   // --- what grows ---
+  const over = new THREE.Quaternion(), ahead = new THREE.Vector3(1, 0, 0);
   if (stage === 'seafloor') {
+    for (const [i, n] of [17, 13, 21].entries()) yard.grow(() => frond(61 + i, n), yard.planted('grove', 3, i));
+    for (let i = 0; i < 2; i++) yard.grow(() => funisia(64 + i), yard.planted('rope', 2, i), 256);
+    for (let i = 0; i < 2; i++) yard.grow(() => stromatolite(66 + i), yard.planted('stromatolite', 2, i), 1024, 0.2);
+    // Whoever left the prints is still lying on the last one.
+    yard.grow(dickinsonia, marks.slice(-1).map((r) => ({ ...r, y: r.y + r.size * 0.02 })), 1024, 1);
     // Funisia: thickets of upright ropes, 30 cm tall in life, here still young.
     yard.grow(() => seaweed(21, { blades: 13, width: 0.022, tint: [0.42, 0.3, 0.2] }), yard.strewn(46, [6, 15], 9), 256);
     yard.grow(() => seaweed(22, { blades: 26, width: 0.012, fork: true, tint: [0.16, 0.22, 0.07] }), yard.strewn(40, [2.4, 6], 7), 256);
   } else if (stage === 'cambrian') {
+    for (let i = 0; i < 2; i++) yard.grow(() => archaeocyath(71 + i), yard.planted('cup', 2, i), 1024, 0.3);
+    yard.grow(() => sponge(73, { tubes: 3, slim: 2.3, tint: [0.56, 0.46, 0.3] }), yard.planted('spire', 2, 0), 512, 0.15);
+    yard.grow(() => sponge(74, { tubes: 5, slim: 3, tint: [0.62, 0.34, 0.16] }), yard.planted('spire', 2, 1), 512, 0.15);
+    // Shed shells: pale and empty, some of them upside down.
+    yard.lay(arthropodAt(trilobite), yard.planted('moult', 1, 0), {
+      lean: 1,
+      set: (pose, q, i) => {
+        if (i % 3 === 0) pose.quat.multiply(over.setFromAxisAngle(ahead, Math.PI * 0.93));
+        pose.pitch = 0.25 * Math.sin(i * 2.1);
+        pose.tuck = 1;
+        pose.tint.setRGB(2.1, 1.85, 1.5).multiplyScalar(0.8 + 0.35 * rng.next());
+        q.y += q.size * (i % 3 === 0 ? 0.12 : 0.05);
+      },
+    });
+    yard.lay(arthropodAt(anomalocaris), yard.planted('carcass', 1, 0), {
+      texture: 2048, lean: 0.8,
+      set: (pose, q) => {
+        pose.quat.multiply(over.setFromAxisAngle(ahead, 0.85));
+        Object.assign(pose, { yaw: 0.35, pitch: -0.12, grab: 0.15, jaw: 0.3 });
+        pose.tint.setRGB(1.08, 0.98, 0.94);
+        q.y += q.size * 0.1;
+      },
+    });
     yard.grow(() => sponge(31, { tubes: 6, slim: 1.35, tint: [0.62, 0.4, 0.13] }), yard.planted('sponge', 3, 0));
     yard.grow(() => sponge(32, { tubes: 2, slim: 1.1, tint: [0.5, 0.42, 0.3] }), yard.planted('sponge', 3, 1));
     yard.grow(() => sponge(34, { tubes: 9, slim: 2.3, tint: [0.5, 0.2, 0.12] }), yard.planted('sponge', 3, 2));
@@ -197,8 +277,34 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
     yard.grow(() => seaweed(36, { blades: 15, width: 0.045, tint: [0.18, 0.24, 0.07] }), yard.planted('tube', 2, 1), 256);
     yard.grow(() => seaweed(37, { blades: 22, width: 0.018, fork: true, tint: [0.2, 0.2, 0.06] }), yard.strewn(80, [1.2, 3.4], 6), 256);
   } else {
-    yard.grow(() => domeCoral(41, true), yard.planted('dome', 2, 0));
-    yard.grow(() => domeCoral(42, true), yard.planted('dome', 2, 1));
+    for (let i = 0; i < 2; i++) yard.grow(() => orthocone(81 + i), yard.planted('orthocone', 2, i), 512, 0.9);
+    yard.lay((lod) => helmet(fishAt(dunkleosteus)(lod), 0.355), yard.planted('skull', 1, 0), {
+      texture: 2048, lean: 0.8,
+      set: (pose, q) => {
+        pose.quat.multiply(over.setFromAxisAngle(ahead, 0.42));
+        pose.jaw = 0.34;
+        pose.tint.setRGB(1.1, 1.05, 1);
+        q.y += q.size * 0.095;
+      },
+    });
+    // Sea lilies that hung from the trunks while they drifted, each where the bent trunk really is.
+    if (sunk.length) {
+      const trunk = (await scanMesh('dead_tree_trunk_02'))[0]!, bark = trunk.near.getAttribute('position'), at = new THREE.Vector3(), turn = new THREE.Quaternion();
+      const top = (u: number) => {
+        let y = -1, z = 0;
+        for (let i = 0; i < bark.count; i++) if (Math.abs(bark.getX(i) / trunk.size[0] - u) < 0.015 && bark.getY(i) > y) [y, z] = [bark.getY(i), bark.getZ(i)];
+        return [Math.max(0, y), z] as const;
+      };
+      const seats = [-0.36, -0.14, 0.12, 0.3].map((u) => [u * trunk.size[0], ...top(u)] as const);
+      yard.grow(() => crinoid(49, 14), sunk.flatMap((r) => seats.map(([x, y, z], i) => {
+        const k = r.size / trunk.size[0];
+        at.set(x * k, y * k * 0.7 - 0.25, z * k * 0.7).applyQuaternion(turn.setFromAxisAngle(UP, r.spin));
+        return { x: r.x + at.x, y: r.y + at.y, z: r.z + at.z, size: r.size * (0.2 + 0.05 * ((i * 7 + r.variant) % 4)), spin: i * 2 };
+      })), 256, 0);
+    }
+    const old = (r: { size: number }) => r.size > 24;
+    yard.grow(() => domeCoral(45, true, true), layout.rocks.filter((r) => r.kind === 'dome' && old(r)), 2048);
+    for (let i = 0; i < 2; i++) yard.grow(() => domeCoral(41 + i, true), yard.planted('dome', 2, i).filter((r) => !old(r)));
     yard.grow(() => domeCoral(43, false), yard.planted('stromatoporoid', 2, 0));
     yard.grow(() => domeCoral(44, false), yard.planted('stromatoporoid', 2, 1));
     yard.grow(() => hornCorals(45), yard.planted('horn', 2, 0));

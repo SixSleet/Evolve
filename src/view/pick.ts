@@ -15,6 +15,10 @@ export interface Hit {
 /** How far around a small thing a click still counts, pixels. */
 const SLACK = 13;
 const TALL = new Set(['frond', 'auroralumina']), FLAT = new Set(['dickinsonia', 'tribrachidium']);
+/** Long things that lie on the ground: which part of their length is solid, and how thick they are. */
+const LYING: Record<string, [number, number]> = { log: [0.45, 0.05], driftwood: [0.45, 0.06], orthocone: [0.44, 0.07], carcass: [0.36, 0.11], skull: [0.22, 0.13], stranded: [0.4, 0.16] };
+/** Things so flat that only the ground under the pointer tells whether it is on them. */
+const PRESSED: Record<string, [number, number]> = { moult: [0.18, 0.3], print: [0.18, 0.34] };
 const O = new THREE.Vector3(), D = new THREE.Vector3(), P = new THREE.Vector3(), F = new THREE.Vector3(), N = new THREE.Vector3();
 
 /** Closest approach of the ray O + tD to the segment P ± h·k. Returns [distance along the ray, gap]. */
@@ -104,11 +108,17 @@ export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vect
       const [t, gap] = approach(body.x, body.y, body.z, you.hx, you.hy, you.hz, micro ? 0 : size * 0.4);
       offer({ kind: 'self' }, body.x, body.y, body.z, t, gap, micro ? size * 1.1 : size * 0.15, micro ? size * 1.5 : size * 0.6, 5, 12);
     }
+    for (const find of w.finds) {
+      const px = vx(find), pz = vz(find), loose = find.kind === 'dna';
+      const [t, gap] = approach(px, find.y, pz, find.hx, 0, find.hz, loose ? 0 : size * 0.36);
+      offer({ kind: 'find', find, id: find.id }, px, find.y, pz, t, gap, loose ? 3 : size * 0.17, loose ? 4.4 : size * 0.6, SLACK + 6);
+    }
     for (const rock of w.layout.rocks) {
-      const px = vx(rock), pz = vz(rock);
-      if (rock.kind === 'log') {
-        const [t, gap] = approach(px, rock.y, pz, Math.cos(rock.spin), 0, -Math.sin(rock.spin), rock.size * 0.45);
-        offer({ kind: 'rock', rock }, px, rock.y, pz, t, gap, rock.size * 0.05, rock.size * 0.3, 3, 60);
+      const px = vx(rock), pz = vz(rock), lies = LYING[rock.kind] ?? PRESSED[rock.kind];
+      if (lies) {
+        const [long, thick] = lies, flat = rock.kind in PRESSED, y = rock.y + (flat ? 0 : rock.size * thick * 0.7);
+        const [t, gap] = approach(px, y, pz, Math.cos(rock.spin), 0, -Math.sin(rock.spin), rock.size * long);
+        offer({ kind: 'rock', rock }, px, y, pz, t, gap, rock.size * (flat ? thick * Math.min(1, Math.abs(D.y) * 1.6 + 0.2) : thick), rock.size * (long * 0.7), 3, 60);
       } else if (rock.r < rock.size * 0.3) {
         // Tall and thin: sponges, corals on stalks, sea lilies.
         const k = rock.size * 0.4;
