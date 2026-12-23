@@ -199,6 +199,7 @@ async function controls() {
   // Settings: chosen by the player, applied at once, and kept.
   await page.keyboard.press('o');
   say(await until(() => window.__game.mode === 'screen' && document.querySelector('.choosing')), 'O opens the settings');
+  say(await get(() => [...document.querySelectorAll('.choosing, .choosing section, .choosing label')].every((e) => e.scrollWidth <= e.clientWidth + 1)), 'and they fit their page');
   const drawn = () => get(() => { const c = document.getElementById('c'), q = window.__game.pipeline; return { canvas: [c.width, c.height].join(), drawn: q.width / c.width, shadows: q.quality.shadowSize }; });
   await page.locator('.choosing select').first().selectOption('0.5');
   await page.locator('.choosing select').nth(2).selectOption('1536');
@@ -271,6 +272,12 @@ async function controls() {
   say(helix.painted > 3 && helix.pictures === helix.nodes && helix.inside === helix.nodes, 'the mutations sit on a double helix, each with its picture', JSON.stringify(helix));
   await get(() => document.querySelector('.node.offer').click());
   await page.waitForTimeout(300);
+  // The built styles are not quite the ones of the development server, so this has to be looked at here.
+  const side = await get(() => {
+    const el = document.querySelector('.side'), r = el.getBoundingClientRect(), letter = getComputedStyle(el.querySelector('.strand i'));
+    return { over: el.scrollWidth - el.clientWidth, beyond: Math.round(r.right - innerWidth), letter: parseFloat(letter.fontSize), style: letter.fontStyle };
+  });
+  say(side.over <= 1 && side.beyond <= 1 && side.letter < 12 && side.style === 'normal', 'the details of a mutation fit their panel', JSON.stringify(side));
   await p.shot('tree');
   // A real click, which fails when something covers the button.
   await page.locator('button.go:visible').first().click({ timeout: 8000, force: false }).catch((e) => say(false, 'the button can be clicked', e.message.split('\n')[0]));
