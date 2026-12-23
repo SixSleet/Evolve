@@ -1,0 +1,207 @@
+/** A line of descent: what persists between generations. */
+import { Rng } from '../core/rng';
+import { isClosed, offer, pathTo, reachable, type Mutation } from './genome';
+import { ENDINGS, LINEAGES, type EndingId, type Transition } from './lineages';
+import { STAGES } from './stages';
+import type { Fx } from './traits';
+import { TREES, type LineageId } from './trees';
+
+/** Mutations a stage is paced for. The world keeps getting harder up to this point. */
+export const PACE = 7;
+
+export interface Chapter {
+  lineage: LineageId;
+  genome: string[];
+  deaths: number;
+}
+
+export interface Run {
+  v: 1;
+  seed: number;
+  lineage: LineageId;
+  genome: string[];
+  /** 0..100. Decides how many mutants there are to choose from. */
+  population: number;
+  /** Generations played in this stage. */
+  generation: number;
+  deaths: number;
+  extinctions: number;
+  /** Mutations that occurred this generation, while the player is choosing. */
+  offered: string[] | null;
+  path: Chapter[];
+  /** Gene pools of the other species in this stage. */
+  genes: Record<string, { speed: number; wary: number }>;
+  ending: EndingId | 'stayed' | null;
+  met: string[];
+  seconds: number;
+}
+
+export function newRun(seed: number): Run {
+  return { v: 1, seed, lineage: 'luca', genome: [], population: 60, generation: 0, deaths: 0, extinctions: 0, offered: null, path: [], genes: {}, ending: null, met: [], seconds: 0 };
+}
+
+export const nodesOf = (id: LineageId): Mutation[] => TREES[id].nodes;
+export const mutation = (id: LineageId, m: string): Mutation => nodesOf(id).find((n) => n.id === m)!;
+
+/** What earlier stages left in the genome for good. */
+export function legacyOf(run: Run): Fx[] {
+  return run.path.flatMap((c) => c.genome.map((g) => mutation(c.lineage, g).legacy).filter((x): x is Fx => !!x));
+}
+
+export const ageOf = (run: Run): number => Math.min(1, run.genome.length / PACE);
+
+/** Million years ago. */
+export function yearOf(run: Run): number {
+  const s = STAGES[LINEAGES[run.lineage].stage];
+  return s.from + (s.to - s.from) * ageOf(run) * 0.92;
+}
+
+/** Major transitions that this genome has not yet ruled out. */
+export function openRoads(run: Pick<Run, 'lineage' | 'genome'>): Transition[] {
+  const tree = TREES[run.lineage];
+  return LINEAGES[run.lineage].transitions.filter((t) => t.needs.every((n) => run.genome.includes(n) || !isClosed(tree, run.genome, tree.nodes.find((m) => m.id === n)!)));
+}
+export function readyRoads(run: Pick<Run, 'lineage' | 'genome'>): Transition[] {
+  return LINEAGES[run.lineage].transitions.filter((t) => t.needs.every((n) => run.genome.includes(n)));
+}
+
+/** Mutations that lead towards a transition that is still possible. */
+export function keyMutations(run: Pick<Run, 'lineage' | 'genome'>): string[] {
+  const tree = TREES[run.lineage];
+  return [...new Set(openRoads(run).flatMap((t) => pathTo(tree, t.needs)))];
+}
+
+/** Which roads would close if this mutation were taken. */
+export function roadsClosedBy(run: Pick<Run, 'lineage' | 'genome'>, id: string): Transition[] {
+  const after = openRoads({ lineage: run.lineage, genome: [...run.genome, id] });
+  return openRoads(run).filter((t) => !after.includes(t));
+}
+
+/** Decides which mutations turned up among the offspring. Calling it twice gives the same answer. */
+export function conceive(run: Run, mutability: number): string[] {
+  if (run.offered) return run.offered;
+  const rng = new Rng(run.seed * 7919 + run.path.length * 104729 + run.generation * 1299709 + run.extinctions * 15485863);
+  run.offered = offer(TREES[run.lineage], run.genome, keyMutations(run), run.population, mutability, rng);
+  return run.offered;
+}
+
+export function reproduce(run: Run, pick: string | null): void {
+  if (pick) {
+    if (!reachable(TREES[run.lineage], run.genome).some((m) => m.id === pick)) throw new Error(`${pick} is not one step away`);
+    run.genome.push(pick);
+  }
+  run.offered = null;
+  run.generation++;
+  run.population = Math.min(100, run.population + 12 + (100 - run.population) * 0.2);
+}
+
+export interface Loss {
+  extinct: boolean;
+  /** Mutations lost because a cousin that branched off earlier takes over. */
+  lost: string[];
+}
+
+export function die(run: Run): Loss {
+  run.deaths++;
+  run.generation++;
+  run.population -= 22;
+  if (run.population > 0) return { extinct: false, lost: [] };
+  run.extinctions++;
+  const keep = Math.floor(run.genome.length / 2);
+  const lost = run.genome.splice(keep);
+  run.population = 48;
+  run.offered = null;
+  return { extinct: true, lost };
+}
+
+export function cross(run: Run, t: Transition): void {
+  run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths });
+  run.deaths = 0;
+  run.offered = null;
+  run.genes = {};
+  if (t.ending) {
+    run.ending = t.ending;
+    return;
+  }
+  run.lineage = t.to!;
+  run.genome = [];
+  run.generation = 0;
+  run.population = 72;
+}
+
+/** The line stops changing, and is still here today. */
+export function stay(run: Run): void {
+  run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths });
+  run.offered = null;
+  run.ending = 'stayed';
+}
+
+const STAYED: Record<LineageId, string> = {
+  luca: 'the bacteria and archaea, still the most numerous living things there are',
+  archaeon: 'the Asgard archaea, still living slowly in the mud of the deep sea',
+  cyano: 'the cyanobacteria, which still make a large share of the oxygen you breathe',
+  protist: 'the choanoflagellates and other single-celled hunters in every drop of pond water',
+  alga: 'the green algae, from pond scum to sea lettuce',
+  animal: 'the simple bottom-dwelling animals, such as sponges and flatworms',
+  chordate: 'the lampreys and hagfish, which have done without jaws for half a billion years',
+  arthropod: 'the arthropods of the sea floor',
+  fish: 'the armoured fish of the Devonian, which left many bones and no descendants',
+  scorpion: 'the sea scorpions, which held on until the greatest extinction of all, 252 million years ago',
+  tetrapod: 'the lobe-finned fish, with coelacanths and lungfish as the last of them',
+  arachnid: 'the horseshoe crabs, which still come ashore only to breed',
+};
+
+/** What a line became that stopped here: the group named by the choice that closed the last road. */
+export function stayedAs(lineage: LineageId, genome: readonly string[]): string {
+  for (const id of [...genome].reverse()) {
+    const m = mutation(lineage, id);
+    if (m.becomes) return m.becomes;
+  }
+  return STAYED[lineage];
+}
+
+const KEY = 'evolve.run.v1';
+export interface Store {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+  removeItem(k: string): void;
+}
+
+export function save(run: Run, store: Store): void {
+  try {
+    store.setItem(KEY, JSON.stringify(run));
+  } catch {
+    /* Private mode or a full disk: play on without saving. */
+  }
+}
+
+/** Returns null for anything that is not a run this version understands. */
+export function load(store: Store): Run | null {
+  let raw: string | null = null;
+  try {
+    raw = store.getItem(KEY);
+  } catch {
+    return null;
+  }
+  return raw ? parse(raw) : null;
+}
+export function parse(raw: string): Run | null {
+  try {
+    const r = JSON.parse(raw) as Run;
+    if (r?.v !== 1 || !(r.lineage in TREES) || !Array.isArray(r.genome) || !Array.isArray(r.path)) return null;
+    const ok = (l: LineageId, g: string[]) => l in TREES && Array.isArray(g) && g.every((id) => nodesOf(l).some((n) => n.id === id));
+    if (!ok(r.lineage, r.genome) || !r.path.every((c) => ok(c.lineage, c.genome))) return null;
+    if (r.ending && r.ending !== 'stayed' && !(r.ending in ENDINGS)) return null;
+    const base = newRun(Number(r.seed) || 1);
+    return { ...base, ...r, population: Math.min(100, Math.max(1, Number(r.population) || 60)), met: Array.isArray(r.met) ? r.met : [], genes: r.genes ?? {} };
+  } catch {
+    return null;
+  }
+}
+export function forget(store: Store): void {
+  try {
+    store.removeItem(KEY);
+  } catch {
+    /* Nothing to forget. */
+  }
+}
