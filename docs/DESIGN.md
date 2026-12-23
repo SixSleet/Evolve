@@ -219,7 +219,14 @@ mutation tree: time runs upward, your line is the bright one, and closed branche
 names of what they became. A scale bar, as on any micrograph, always shows the true size of
 what you are looking at.
 
-**The mutation tree is a DNA double helix.** Each of its four branches fills half a turn, from one
+**Three classes in every stage.** `src/sim/classes.ts` names them, the mutation that decides each (its
+sign) and the steps of its path. `src/sim/trees/index.ts` sorts each tree by them: signs rule each other
+out, and the steps after a sign need it. A road onward or an ending needs the sign of its class. Until a
+class is chosen, every sign within reach is among the offspring. A save from before there were classes
+keeps the mutations that still fit together.
+
+**The mutation tree is a DNA double helix.** Its first half turn holds what serves every class, the other
+three hold one class each. They run from one
 crossing to the next, and each mutation is a bead on one of the two strands. What needs something
 else sits below it. Two mutations that rule each other out face each other on one base pair with an
 "or" between them. The helix turns to the right, the strands run in opposite directions (5′ to 3′),

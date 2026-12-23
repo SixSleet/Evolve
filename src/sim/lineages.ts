@@ -1,3 +1,4 @@
+import { CLASSES } from './classes';
 import type { StageId } from './stages';
 import { BASE, type Traits } from './traits';
 import type { LineageId } from './trees';
@@ -13,9 +14,11 @@ export type Deed =
   | { kind: 'hunt'; count: number; ratio: number }
   | { kind: 'evade'; seconds: number }
   | { kind: 'gulp'; count: number }
-  | { kind: 'walk'; distance: number };
+  | { kind: 'walk'; distance: number }
+  | { kind: 'settle'; seconds: number };
 
-export type EndingId = 'plants' | 'jellies' | 'sharks' | 'rayfins' | 'tetrapods' | 'landArthropods';
+export type EndingId = 'plants' | 'jellies' | 'sharks' | 'rayfins' | 'tetrapods' | 'landArthropods'
+  | 'vents' | 'mud' | 'salt' | 'drifters' | 'mats' | 'ciliates' | 'diatoms' | 'volvox' | 'lichens' | 'squirts' | 'lampreys' | 'insects' | 'trilobites' | 'giants' | 'sweepers' | 'amphibians' | 'rivers' | 'scorpions' | 'harvestmen';
 
 export interface Transition {
   id: string;
@@ -281,7 +284,59 @@ const list: Lineage[] = [
   },
 ];
 
-export const LINEAGES = Object.fromEntries(list.map((l) => [l.id, l])) as Record<LineageId, Lineage>;
+const road = (id: string, ending: EndingId, name: string, needs: string, deed: Deed, how: string, story: string): Transition => ({ id, ending, name, needs: needs.split(' '), deed, how, story });
+
+/** The roads of the classes that end here: each leads to a group that is really out there, or was. */
+const ROADS: Record<LineageId, Transition[]> = {
+  luca: [road('toVents', 'vents', 'Stay where it is hot', 'sulfur', { kind: 'settle', seconds: 40 }, 'Go down to the floor of the vent and stay there, among the plumes.', 'Others leave for the open sea. You stay in the oldest home there is.')],
+  archaeon: [
+    road('toMud', 'mud', 'Sink into the mud', 'syntrophy', { kind: 'settle', seconds: 40 }, 'Sink to the sea floor, stay down and let the mud cover you.', 'Mud settles on you, a millimetre in a thousand years. You are in no hurry.'),
+    road('toSalt', 'salt', 'Dry up with the lagoon', 'purple', { kind: 'float', seconds: 30 }, 'Leave the mud and stay in open water while the sun turns it into brine.', 'The lagoon shrinks, salt falls out of the water, and everything around you dies. You turn it pink.'),
+  ],
+  cyano: [
+    road('toDrifters', 'drifters', 'Drift out to sea', 'thrifty', { kind: 'float', seconds: 30 }, 'Leave the mat behind and stay in open water.', 'The current takes you out to where there is almost nothing to live on. Almost nothing is enough.'),
+    road('toMats', 'mats', 'Build a reef', 'slime', { kind: 'settle', seconds: 40 }, 'Sink to the mat, stay down and let sand and slime build up around you.', 'Sand sticks to your slime. You climb through it to the light, and the next layer begins.'),
+  ],
+  protist: [
+    road('toCiliates', 'ciliates', 'Hunt as one cell', 'mouth', { kind: 'hunt', count: 3, ratio: 0.3 }, 'Swallow three others at least a third of your size.', 'Others join up into bodies. You stay one cell and become as good as a cell can be.'),
+    road('toDiatoms', 'diatoms', 'Live on light alone', 'glass', { kind: 'float', seconds: 30 }, 'Leave the sand and stay in open water, in the light.', 'You close your glass box and stop hunting. From now on the sun comes to you.'),
+  ],
+  alga: [
+    road('toVolvox', 'volvox', 'Roll into open water', 'inversion', { kind: 'float', seconds: 30 }, 'Leave the ground and stay in open water.', 'You turn, and turn, and steer towards the light: one body made of many.'),
+    road('toLichens', 'lichens', 'Settle on bare rock', 'dryOut', { kind: 'strand', seconds: 24 }, 'Rise to the very surface and let the tide leave you behind on the rock.', 'The rock is bare, dry and hot. The two of you take it anyway.'),
+  ],
+  animal: [],
+  chordate: [
+    road('toSquirts', 'squirts', 'Choose a rock', 'settle', { kind: 'settle', seconds: 30 }, 'Swim down to the sea floor and stay on it.', 'You glue your head to the rock. The tail goes first, then most of the brain. You will not need them.'),
+    road('toLampreys', 'lampreys', 'Hold on and rasp', 'toothTongue', { kind: 'hunt', count: 3, ratio: 0.3 }, 'Catch three animals at least a third of your size.', 'The others grow jaws. You hold on with your lips and take what you need.'),
+  ],
+  arthropod: [
+    road('toInsects', 'insects', 'Eat everything', 'larva', { kind: 'walk', distance: 150 }, 'Set out on foot. Cover 150 body lengths of sea floor.', 'Leaf, wood, blood, dust: there is a pair of jaws for everything, and they are all made of legs.'),
+    road('toTrilobites', 'trilobites', 'Outlast the hunters', 'enroll', { kind: 'settle', seconds: 40 }, 'Stay down on the sea floor and trust your shell.', 'Something large turns you over, finds only stone, and gives up.'),
+  ],
+  fish: [],
+  scorpion: [
+    road('toGiants', 'giants', 'Rule the lagoon', 'colossus', { kind: 'hunt', count: 3, ratio: 0.4 }, 'Take three animals at least 40% of your own size.', 'You are longer than a human is tall. Nothing on legs in the sea will ever be larger.'),
+    road('toSweepers', 'sweepers', 'Go up the river', 'combs', { kind: 'walk', distance: 120 }, 'Walk. Cover 120 body lengths of ground.', 'You leave the reef to the hunters and comb your way up the river, one slow step after the other.'),
+  ],
+  tetrapod: [
+    road('toAmphibians', 'amphibians', 'Climb out, and come back', 'digits metamorph', { kind: 'walk', distance: 8 }, 'Leave the water and walk over the mud on your own legs.', 'You sit in the wet grass and breathe through your skin. In spring you will go back to lay your eggs.'),
+    road('toRivers', 'rivers', 'Breathe, and stay', 'cocoon', { kind: 'gulp', count: 4 }, 'Rise to the surface and breathe air four times.', 'The river falls. The others lie on their sides and gasp. You take a breath and dig in.'),
+  ],
+  arachnid: [
+    road('toScorpions', 'scorpions', 'Hunt at night', 'stance sealedLungs', { kind: 'walk', distance: 20 }, 'Leave the water behind and walk inland, tail over your back.', 'You go from stone to stone in the dark. Whatever you touch stops moving.'),
+    road('toHarvestmen', 'harvestmen', 'Stride away', 'stance dropLeg', { kind: 'walk', distance: 20 }, 'Leave the water behind and walk inland, high above the ground.', 'Eight long legs carry you over moss and mud. You will never need another plan.'),
+  ],
+};
+
+/** Three classes for each line. A road is open only to the class it belongs to. */
+export const LINEAGES = Object.fromEntries(list.map((l) => [l.id, {
+  ...l,
+  transitions: CLASSES[l.id]!.map((c) => {
+    const t = [...l.transitions, ...ROADS[l.id]].find((q) => q.id === c.road)!;
+    return { ...t, needs: [...new Set([c.sign, ...t.needs])] };
+  }),
+}])) as Record<LineageId, Lineage>;
 export const LINEAGE_LIST: readonly Lineage[] = list;
 
 export interface Ending {
@@ -315,11 +370,106 @@ export const ENDINGS: Record<EndingId, Ending> = {
   tetrapods: {
     id: 'tetrapods', title: 'You walked out of the water',
     text: 'It is 365 million years ago. In your body are the bones of every arm, wing, hoof and hand to come. The neck you use to look around, the lungs you breathe with, the ear that hears the wind: all of it was made by a fish that needed it for something else.',
-    living: 'Frogs, turtles, birds, whales, and the one animal that would work out this story and tell it.',
+    living: 'Turtles, lizards, birds, whales, and the one animal that would work out this story and tell it.',
   },
   landArthropods: {
     id: 'landArthropods', title: 'You were first on land',
     text: 'Your line hunts among plants no taller than a finger, long before any fish looks over the edge of the water. Whatever comes ashore later will find you already there.',
-    living: 'Spiders, scorpions, mites and harvestmen: over 100,000 named species, and one within a few metres of you right now.',
+    living: 'Spiders: over 50,000 named species, and one within a few metres of you right now.',
+  },
+  vents: {
+    id: 'vents', title: 'You never left home',
+    text: 'The air fills with oxygen, ice covers the seas, animals come and go, and none of it reaches you. Four billion years later you still live on hydrogen and sulphur in the hottest water there is.',
+    living: 'Aquifex, Thermotoga, Pyrolobus and the other heat lovers of hot springs and black smokers.',
+  },
+  mud: {
+    id: 'mud', title: 'You became the quiet half of life',
+    text: 'Far below the sea floor your descendants wait in the mud. They live so slowly that a cell may divide only once in centuries. Nothing on the surface matters down there.',
+    living: 'The archaea of deep sediment, among them Lokiarchaeota. A large share of all microbes on Earth lives below the sea floor.',
+  },
+  salt: {
+    id: 'salt', title: 'You turned the lakes pink',
+    text: 'Where sea water dries up everything else dies, and you begin. Your purple membrane turns sunlight into energy without chlorophyll, using the same pigment as your eyes, the ones reading this.',
+    living: 'Halobacterium and its kin, in the Dead Sea, in salt pans and now and then in a grain of salt.',
+  },
+  drifters: {
+    id: 'drifters', title: 'You became the most common cell that lives on light',
+    text: 'Too small to see and too many to count: some three octillion of you drift in the warm oceans. Every breath anyone takes holds oxygen that you made.',
+    living: 'Prochlorococcus and Synechococcus. They do about a quarter of all photosynthesis in the sea.',
+  },
+  mats: {
+    id: 'mats', title: 'You became stone',
+    text: 'Layer by layer you build reefs before there are animals to live in them. For two billion years nothing alive on Earth is larger than what you build.',
+    living: 'Stromatolites. They still grow in Shark Bay in Australia, where the water is too salty for the snails that would eat them.',
+  },
+  ciliates: {
+    id: 'ciliates', title: 'You stayed one cell, and became a masterpiece',
+    text: 'You have a mouth, a throat, thousands of oars that beat in waves, and harpoons under the skin. No single cell is more complicated.',
+    living: 'Paramecium, Stentor, Vorticella: about 8,000 named species. Some live in the stomachs of cows.',
+  },
+  diatoms: {
+    id: 'diatoms', title: 'You became the glass forests of the sea',
+    text: 'You live on light inside a box of glass. When you die you sink, and in millions of years your oil and your glass turn into rock.',
+    living: 'Diatoms, which make about a fifth of the oxygen you breathe, and their cousins the brown algae, giant kelp among them.',
+  },
+  volvox: {
+    id: 'volvox', title: 'You became a ball of light',
+    text: 'Hundreds of cells in one hollow sphere. Most of them swim and then die, a few make the next generation. You invented the body, and dying of old age, all on your own.',
+    living: 'Volvox, in ponds and ditches all over the world, every spring.',
+  },
+  lichens: {
+    id: 'lichens', title: 'You became two lives in one',
+    text: 'Bare rock, desert, ice, gravestones: where neither of you could live alone, the two of you can. Slowly you turn the stone into soil.',
+    living: 'Lichens, about 20,000 species. They cover some 7% of the land.',
+  },
+  squirts: {
+    id: 'squirts', title: 'You became sea squirts',
+    text: 'As a child you have a rod along the back, a nerve cord and a tail, like every fish. Then you glue your head to a rock, digest most of your brain and filter water for the rest of your life.',
+    living: 'Sea squirts and salps, about 3,000 species. No other animals without a backbone are closer relatives of people.',
+  },
+  lampreys: {
+    id: 'lampreys', title: 'You became lampreys and hagfish',
+    text: 'Jaws have been in fashion for 420 million years, and you never followed. You watch the armoured fish go, and the dinosaurs, holding on with your lips.',
+    living: 'About 40 species of lamprey and 80 of hagfish, in rivers and on the deep sea floor.',
+  },
+  insects: {
+    id: 'insects', title: 'You became most of the animals there are',
+    text: 'Some of you stay in the sea as crabs, shrimps and krill. Others go ashore, keep only six legs, and become the first animals ever to fly.',
+    living: 'Crabs, barnacles, beetles, bees, butterflies: over a million named species, and many more without a name.',
+  },
+  trilobites: {
+    id: 'trilobites', title: 'You became trilobites',
+    text: 'For 270 million years there is no sea without you. You come in more than 20,000 kinds, from the size of a grain of rice to longer than an arm. Then, 252 million years ago, comes the greatest extinction of all.',
+    living: 'None. But your shells lie in rock on every continent, and people have worn them as jewellery since the Stone Age.',
+  },
+  giants: {
+    id: 'giants', title: 'You became the largest arthropod of the sea',
+    text: 'Two and a half metres long, with claws to match. For a while nothing with a backbone dares to pass. Then the fish grow larger and faster, and you are too big to hide.',
+    living: 'None. A single claw found in Germany, 46 centimetres long, tells how large you were.',
+  },
+  sweepers: {
+    id: 'sweepers', title: 'You became the last of the sea scorpions',
+    text: 'The giants are gone, and you are still combing the mud of rivers and swamps, over a hundred million years later. The greatest extinction of all ends it, 252 million years ago.',
+    living: 'None. A track in Scotland, six metres long and almost a metre wide, shows where one of you hauled itself across wet sand.',
+  },
+  amphibians: {
+    id: 'amphibians', title: 'You became frogs, newts and salamanders',
+    text: 'Half your life in water, half on land, and you breathe through your skin in both. You see the dinosaurs come, and you see them go.',
+    living: 'Frogs, toads, newts, salamanders and caecilians: more than 8,000 species. No other animals with backbones are in greater danger today.',
+  },
+  rivers: {
+    id: 'rivers', title: 'You became lungfish',
+    text: 'The river dries up, and you sleep. The rain comes back, and so do you. In 400 million years you never see a reason to walk.',
+    living: 'Six species of lungfish, in Africa, South America and Australia. No fish is a closer relative of people.',
+  },
+  scorpions: {
+    id: 'scorpions', title: 'You became scorpions',
+    text: 'Claws in front, a sting behind, the young on your back. The plan is ready more than 430 million years ago, and hardly anything about it ever has to change.',
+    living: 'More than 2,500 species, on every continent except Antarctica.',
+  },
+  harvestmen: {
+    id: 'harvestmen', title: 'You became harvestmen',
+    text: 'Spiders spin and scorpions sting. You walk, on eight long legs, and look the same today as 400 million years ago.',
+    living: 'More than 6,500 species, in almost every garden and forest. Many people know them as daddy longlegs.',
   },
 };

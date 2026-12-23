@@ -161,6 +161,10 @@ function prokaryote(lineage: 'luca' | 'archaeon' | 'cyano', has: (id: string) =>
     if (has('murein')) { f.halfAxis += 0.42; f.wobble = 0.02; f.taperFront = f.taperRear = 0.02; f.gloss = 0.75; }
     if (has('skeleton')) { f.halfAxis += 0.3; f.taperFront = 0.16; }
     if (has('photosystem')) { f.tint = C(0.5, 0.86, 0.45); f.absorb = C(0.42, 0.12, 0.4); b.organelles.push(org(ORGANELLE.thylakoid, V(0, 0, 0), 0.86, C(0.3, 0.75, 0.32), X.clone(), 1 + f.halfAxis)); }
+    if (has('gyrase')) { f.tint = C(1.15, 0.4, 0.2); f.absorb = C(0.1, 0.52, 0.8); f.nucleoid = 3.4; f.nucleoidColor = C(1.35, 0.8, 0.35); }
+    if (has('sulfur')) for (let i = 0; i < 7; i++) b.organelles.push(org(ORGANELLE.granule, V((i / 3 - 1) * (0.5 + f.halfAxis), Math.cos(i * 2.4) * 0.5, Math.sin(i * 2.4) * 0.5), 0.15, C(1.3, 1.1, 0.25)));
+    if (has('clasps')) { f.lattice = Math.max(f.lattice ?? 0, 0.5); f.gloss = 0.95; }
+    if (has('lamp')) f.tint.lerp(C(0.45, 0.62, 0.3), 0.5);
     // A coat of fine hairs all round, with which it clings and crawls. Nothing about it is a tail.
     pili(b, rng, 92, { radius: 0.013, amp: 0.1 }, 0.22, 0.62);
     if (has('pili')) pili(b, rng, 22, { radius: 0.022, amp: 0.3 }, 1.1, 2);

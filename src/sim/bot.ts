@@ -99,6 +99,7 @@ export class Bot {
     else if (deed?.kind === 'walk') { x *= 1.5; y = -1; z *= 1.5; }
     if (deed?.kind === 'rise') { y += 6; }
     if (deed?.kind === 'strand') { y += 6; }
+    if (deed?.kind === 'settle') { y = h > t.size * 1.6 ? -4 : -0.6; }
     if (deed?.kind === 'float') { y += h < t.size * 4 ? 3 : 0.2; }
 
     // Danger beats everything else.

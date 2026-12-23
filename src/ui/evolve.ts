@@ -1,4 +1,5 @@
 import { ABILITIES } from '../sim/abilities';
+import { CLASSES, classOf, classTo } from '../sim/classes';
 import { blockedBy, isClosed, type Mutation, type Tree } from '../sim/genome';
 import { LINEAGES, type Transition } from '../sim/lineages';
 import { mutation, openRoads, roadsClosedBy, type Run } from '../sim/run';
@@ -105,17 +106,19 @@ export class EvolveScreen {
     return 'far';
   }
 
+  /** The three classes: what each becomes, how far you are, and what a choice does to them. */
   private drawRoads(): void {
-    const L = LINEAGES[this.run.lineage];
+    const { lineage, genome } = this.run, L = LINEAGES[lineage], mine = classOf(lineage, genome);
     const open = openRoads(this.run);
     const losing = this.picked ? roadsClosedBy(this.run, this.picked) : [];
-    const has = (id: string) => this.run.genome.includes(id) || this.picked === id;
-    fill(this.roads, h('h2', {}, `Where this line can go`), L.transitions.map((t: Transition) => {
-      const shut = !open.includes(t), risk = losing.includes(t);
-      return h('div', { class: `goalroad ${shut ? 'shut' : ''} ${risk ? 'risk' : ''}` },
-        h('b', {}, t.name),
-        shut ? h('span', {}, 'Closed for this line') : risk ? h('span', {}, 'This choice closes it') :
-          h('span', {}, t.needs.map((n) => h('em', { class: has(n) ? 'done' : '' }, mutation(this.run.lineage, n).name))));
+    const has = (id: string) => genome.includes(id) || this.picked === id;
+    fill(this.roads, h('h2', {}, mine ? `Your class: ${mine.name}` : 'Three classes, and you can only be one'), L.transitions.map((t: Transition) => {
+      const c = classTo(lineage, t.id)!, shut = !open.includes(t), risk = losing.includes(t);
+      return h('button', { type: 'button', class: `class ${shut ? 'shut' : ''} ${risk ? 'risk' : ''} ${mine === c ? 'mine' : ''}`, 'data-class': c.road, 'aria-label': `${c.name}, becomes ${c.becomes}${shut ? ', closed' : ''}`, onclick: () => this.pick(c.sign, true) },
+        h('i', { class: 'bead' }, glyph(lineage, c.sign)),
+        h('span', {}, h('b', {}, c.name), h('span', { class: 'into' }, c.becomes),
+          shut ? h('small', {}, 'Closed for this line') : risk ? h('small', {}, 'This choice closes it') :
+            h('small', {}, 'Needs ', t.needs.map((n) => h('em', { class: has(n) ? 'done' : '' }, mutation(lineage, n).name)))));
     }));
   }
 
@@ -141,7 +144,11 @@ export class EvolveScreen {
     const ends = ['5′', '3′', ...(q.turns.length % 2 ? ['3′', '5′'] : ['5′', '3′'])].map((t, i) =>
       h('span', { class: 'end', style: { left: `${q.axis + (i % 2 ? 44 : -44)}px`, top: `${i < 2 ? 1 : q.height - 19}px` } }, t));
     fill(this.map, h('div', { class: `sheet ${q.label < 120 || q.row < 44 ? 'tight' : ''}`, style: { width: `${q.width}px`, height: `${q.height}px`, '--r': `${q.r}px`, '--label': `${q.label}px` } }, canvas,
-      q.turns.map((u) => h('span', { class: 'branch', style: { right: `${q.width - q.axis + 50}px`, top: `${u.top + q.row * 0.06}px` } }, u.name)), nodes, ends));
+      q.turns.flatMap((u) => {
+        const c = classTo(lineage, u.id), mine = classOf(lineage, genome), look = !c ? '' : mine === c ? 'mine' : mine || isClosed(tree, genome, mutation(lineage, c.sign)) ? 'shut' : '';
+        const top = `${u.top + q.row * 0.06}px`;
+        return [h('span', { class: `branch ${look}`, style: { right: `${q.width - q.axis + 62}px`, top } }, u.name), c ? h('span', { class: `branch into ${look}`, style: { left: `${q.axis + 56}px`, top } }, c.becomes) : null];
+      }), nodes, ends));
     this.animate(canvas, q, tree);
   }
 
@@ -165,7 +172,7 @@ export class EvolveScreen {
     requestAnimationFrame(draw);
   }
 
-  private pick(id: string): void {
+  private pick(id: string, show = false): void {
     this.hooks.tick();
     this.picked = id;
     this.drawRoads();
@@ -173,6 +180,7 @@ export class EvolveScreen {
       const on = n.dataset.id === id;
       n.classList.toggle('picked', on);
       n.setAttribute('aria-pressed', String(on));
+      if (on && show) n.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
     this.drawSide();
     const st = this.state(TREES[this.run.lineage], mutation(this.run.lineage, id));
@@ -187,6 +195,7 @@ export class EvolveScreen {
         this.choosing
           ? [h('h1', {}, 'Your offspring are not all alike'),
             h('p', {}, `Copying DNA is never perfect. Among ${this.crowd()} daughters, ${n} ${n === 1 ? 'mutation' : 'mutations'} turned up that ${n === 1 ? 'does' : 'do'} something useful. Pick the one your line will carry.`),
+            h('p', {}, classOf(run.lineage, run.genome) ? 'Your class decides what your line becomes. Its own mutations are on its part of the helix.' : `Three of them decide your class, and with it what you become: ${CLASSES[run.lineage]!.map((c) => c.name.toLowerCase()).join(', ')}. Taking one closes the other two.`),
             h('p', { class: 'dim' }, 'Every choice has a price, and some rule out others for good.')]
           : [h('h1', {}, 'Your genome so far'), h('p', {}, run.genome.length ? `${run.genome.length} ${run.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage. Select any of them to read what it does.` : 'No mutations in this lineage yet. The first choice comes when you reproduce.')],
         this.choosing ? h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.choose(null) }, 'Pass on an unchanged genome') : h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(null) }, 'Back'));
@@ -200,17 +209,19 @@ export class EvolveScreen {
     const rivals = st === 'have' || st === 'closed' ? [] : tree.nodes.filter((x) => (m.excludes?.includes(x.id) || x.excludes?.includes(m.id)) && !isClosed(tree, run.genome, x));
     const blocker = blockedBy(tree, run.genome, m) ?? isClosed(tree, run.genome, m);
     const able = ABILITIES[run.lineage].find((a) => a.id === m.id);
+    const decides = CLASSES[run.lineage]!.find((c) => c.sign === m.id), signs = CLASSES[run.lineage]!.map((c) => c.sign);
     const missing = (m.needs ?? []).filter((x) => !run.genome.includes(x)).map((x) => mutation(run.lineage, x).name);
     fill(this.side,
       h('div', { class: `mutant ${st}` }, h('i', { class: 'bead' }, glyph(run.lineage, m.id)), h('h1', {}, m.name)),
       h('p', { class: 'gene' }, `${KIND[m.kind]} in ${m.gene}`), strand(m),
+      decides ? h('div', { class: 'decides' }, h('b', {}, `${st === 'have' ? 'Your class' : 'Decides your class'}: ${decides.name}`), h('p', {}, decides.text), h('p', {}, `You evolve into: ${decides.becomes}.`)) : null,
       h('p', { class: 'gain' }, m.gain), h('p', { class: 'cost' }, m.cost),
       able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${st === 'have' ? 'Action' : 'New action'}: ${able.label}`), able.text, ' ', h('span', {}, price(able)))) : null,
       h('ul', { class: 'traits' }, changes(before, after).map((c) => h('li', { class: c.good ? 'good' : 'bad' }, h('span', {}, c.label), h('b', {}, c.text)))),
       closes.length || rivals.length || m.closes ? h('div', { class: 'closing' },
         m.closes ? h('p', {}, m.closes) : null,
-        rivals.length ? h('p', {}, `You can never take: ${rivals.map((r) => r.name).join(', ')}.`) : null,
-        closes.map((t) => h('p', { class: 'shutting' }, `Closes a road: ${t.name}.`)),
+        ((r) => (r.length ? h('p', {}, `You can never take: ${r.map((x) => x.name).join(', ')}.`) : null))(rivals.filter((x) => !(decides && signs.includes(x.id)))),
+        closes.length ? h('p', { class: 'shutting' }, `Closes for good: ${closes.map((t) => classTo(run.lineage, t.id)!.name).join(' and ')}.`) : null,
         m.becomes && !openRoads({ lineage: run.lineage, genome: [...run.genome, m.id] }).length ? h('p', {}, `If you stop here, your descendants are ${m.becomes}.`) : null) : null,
       h('p', { class: 'evidence' }, m.evidence),
       st === 'offer' ? h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(m.id) }, 'Take this mutation')

@@ -270,6 +270,11 @@ async function controls() {
     return { painted: Math.round((painted / (c.width * c.height)) * 100), nodes: nodes.length, pictures: nodes.filter((n) => n.querySelector('use')?.getBoundingClientRect().width > 4).length, inside: nodes.filter(inside).length };
   });
   say(helix.painted > 3 && helix.pictures === helix.nodes && helix.inside === helix.nodes, 'the mutations sit on a double helix, each with its picture', JSON.stringify(helix));
+  const classes = await get(() => ({ shown: document.querySelectorAll('.class').length, offered: ['etherLipids', 'esterLipids', 'gyrase'].filter((k) => document.querySelector(`.node.offer[data-id="${k}"]`)).length }));
+  say(classes.shown === 3 && classes.offered === 3, 'all three classes are there to choose', JSON.stringify(classes));
+  await get(() => document.querySelector('.class[data-class="toCyano"]').click());
+  const chosen = await get(() => ({ says: document.querySelector('.decides')?.textContent ?? '', risk: document.querySelectorAll('.class.risk').length }));
+  say(/Light eater/.test(chosen.says) && chosen.risk === 2, 'a class says what it becomes and what it closes', JSON.stringify(chosen));
   await get(() => document.querySelector('.node.offer').click());
   await page.waitForTimeout(300);
   // The built styles are not quite the ones of the development server, so this has to be looked at here.

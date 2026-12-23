@@ -97,7 +97,7 @@ export function ending(run: Run, o: { rewind: (chapter: number) => void; fresh: 
     h('div', { class: 'card wide' },
       h('h1', {}, e ? e.title : 'Your line stopped here, and lived'),
       h('p', {}, e ? e.text : `Not everything has to become something else. Your descendants are ${stayedAs(last.lineage, last.genome)}.`),
-      e ? h('p', {}, h('b', {}, 'Alive today: '), e.living) : null,
+      e ? h('p', {}, h('b', {}, 'Alive today: '), e.living.replace(/^None\. But/, 'none, but').replace(/^None\./, 'none.')) : null,
       h('h2', {}, 'How you got here'), lineageTrail(run),
       h('h2', {}, 'Take another road'),
       h('div', { class: 'choices' }, run.path.map((c, i) => button(`From ${LINEAGES[c.lineage].name}`, () => o.rewind(i), 'quiet')), button('Start a new life', o.fresh, 'go'))));

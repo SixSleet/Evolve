@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { LINEAGES, LINEAGE_LIST } from '../../src/sim/lineages';
+import { CLASSES, classOf } from '../../src/sim/classes';
+import { ENDINGS, LINEAGES, LINEAGE_LIST } from '../../src/sim/lineages';
 import { conceive, cross, die, keyMutations, legacyOf, load, newRun, openRoads, parse, readyRoads, reproduce, roadsClosedBy, save, stay, stayedAs, yearOf, type Store } from '../../src/sim/run';
 import { TREES } from '../../src/sim/trees';
 
@@ -52,8 +53,8 @@ describe('a line of descent', () => {
   });
 
   it('knows which choice closes which road', () => {
-    expect(openRoads(run).map((t) => t.id).sort()).toEqual(['toArchaeon', 'toCyano']);
-    expect(roadsClosedBy(run, 'etherLipids').map((t) => t.id)).toEqual(['toCyano']);
+    expect(openRoads(run).map((t) => t.id).sort()).toEqual(['toArchaeon', 'toCyano', 'toVents']);
+    expect(roadsClosedBy(run, 'etherLipids').map((t) => t.id)).toEqual(['toCyano', 'toVents']);
     expect(roadsClosedBy(run, 'granules')).toEqual([]);
     reproduce(run, 'etherLipids');
     expect(openRoads(run).map((t) => t.id)).toEqual(['toArchaeon']);
@@ -93,7 +94,7 @@ describe('a line of descent', () => {
   });
 });
 
-it('connects all lineages into one tree with six endings', () => {
+it('connects all lineages into one tree with an ending for every class that does not lead on', () => {
   const seen = new Set<string>(), ends = new Set<string>();
   const walk = (id: string) => {
     if (seen.has(id)) return;
@@ -102,5 +103,35 @@ it('connects all lineages into one tree with six endings', () => {
   };
   walk('luca');
   expect(seen.size).toBe(LINEAGE_LIST.length);
-  expect(ends.size).toBe(6);
+  expect(ends.size).toBe(Object.keys(ENDINGS).length);
+  expect(ends.size).toBe(25);
+});
+
+describe('classes', () => {
+  it.each(LINEAGE_LIST)('$id has three, and only one of them can be taken', ({ id }) => {
+    const classes = CLASSES[id]!, tree = TREES[id];
+    expect(classes.map((c) => c.road)).toEqual(LINEAGES[id].transitions.map((t) => t.id));
+    expect(classes).toHaveLength(3);
+    for (const c of classes) {
+      expect(c.steps.length, c.name).toBeGreaterThanOrEqual(3);
+      expect(LINEAGES[id].transitions.find((t) => t.id === c.road)!.needs, c.name).toContain(c.sign);
+      const run = { ...newRun(3), lineage: id, genome: [c.sign] };
+      expect(classOf(id, run.genome)).toBe(c);
+      expect(openRoads(run).map((t) => t.id)).toEqual([c.road]);
+      // Everything after the sign belongs to this class alone.
+      for (const s of c.steps.slice(c.steps.indexOf(c.sign) + 1)) expect(tree.nodes.find((n) => n.id === s)!.needs, s).toContain(c.sign);
+    }
+  });
+
+  it('are all there to choose until one is taken', () => {
+    const run = newRun(5);
+    expect(conceive(run, 0.1)).toEqual(expect.arrayContaining(['etherLipids', 'esterLipids', 'gyrase']));
+  });
+
+  it('keeps what still fits together from a save made before there were classes', () => {
+    const old = { ...newRun(9), lineage: 'protist', genome: ['whip', 'shell', 'cilia', 'mouth', 'stolen'], offered: ['glue'] };
+    const now = parse(JSON.stringify(old))!;
+    expect(now.genome).toEqual(['whip', 'cilia', 'mouth']);
+    expect(now.offered).toBeNull();
+  });
 });

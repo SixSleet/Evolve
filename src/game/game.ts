@@ -8,6 +8,7 @@ import { choices, labelOf, rockKind, type Choice, type Label, type Thing } from 
 import { reachable } from '../sim/genome';
 import type { Transition } from '../sim/lineages';
 import { NOTES } from '../sim/notes';
+import { classOf } from '../sim/classes';
 import { ageOf, conceive, cross, die, forget, legacyOf, load, newRun, openRoads, reproduce, rewind, save, stay, yearOf, type Run, type Store } from '../sim/run';
 import { TREES } from '../sim/trees';
 import { idle, STEP, World, type Cause, type GameEvent } from '../sim/world';
@@ -367,10 +368,12 @@ export class Game {
     this.rate = 1;
     this.takeOver();
     this.hud.forget();
-    this.hud.begin(w, w.lineage.name, yearOf(run), run.generation);
+    const cls = classOf(run.lineage, run.genome);
+    this.hud.begin(w, cls ? `${w.lineage.name}, ${cls.name.toLowerCase()}` : w.lineage.name, yearOf(run), run.generation);
     if (run.path.length === 0 && run.generation === 0 && !store.getItem(TAUGHT)) this.hud.teach();
     const last = run.genome.at(-1), at = w.abilities.findIndex((a) => a.id === last);
     if (at >= 0) this.hud.note(`New: ${w.abilities[at]!.label.toLowerCase()} (${SKILL_KEYS[at] ?? ''}). ${w.abilities[at]!.text}`, 'good', 11);
+    if (cls && last === cls.sign) this.hud.note(`Your class is decided: ${cls.name}. ${cls.text}`, 'good', 11);
     if (w.deeds.length) this.hud.note(`Your genome is ready for something new: ${w.deeds[0]!.t.name.toLowerCase()}.`, 'good', 9);
   }
 

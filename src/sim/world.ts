@@ -1164,6 +1164,10 @@ export class World {
         case 'float':
           if (p.y > floor + t.size * 3) d.progress += dt / k.seconds;
           break;
+        case 'settle':
+          if (p.y < floor + t.size * 2.4 + 0.5) d.progress += dt / k.seconds;
+          else d.progress = Math.max(0, d.progress - dt / k.seconds / 3);
+          break;
         case 'walk': {
           const v = Math.hypot(p.vx, p.vz);
           const land = this.stage.id === 'delta';

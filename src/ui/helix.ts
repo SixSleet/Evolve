@@ -4,7 +4,7 @@ import type { Mutation, Tree } from '../sim/genome';
 export type Rung = [Mutation | null, Mutation | null];
 export interface Seat { m: Mutation; x: number; y: number; side: -1 | 1 }
 /** Half a turn of the helix, from one crossing to the next. Each branch of the tree has one. */
-export interface Turn { name: string; top: number; bottom: number; reach: number; rungs: Rung[] }
+export interface Turn { id: string; name: string; top: number; bottom: number; reach: number; rungs: Rung[] }
 export interface Helix { seats: Seat[]; turns: Turn[]; width: number; height: number; axis: number; row: number; r: number; label: number }
 
 /** One branch as base pairs. What needs something else comes below it, on the same strand if possible. Rivals share a pair: it is one or the other. */
@@ -45,15 +45,15 @@ const END = 40, GAP = 0.9;
 
 /** The whole tree as one double helix, as large as the space allows. */
 export function coil(tree: Tree, room: number, tall: number): Helix {
-  const parts = tree.branches.map((b) => ({ name: b.name, rungs: pairUp(tree, b.id) }));
+  const parts = tree.branches.map((b) => ({ id: b.id, name: b.name, rungs: pairUp(tree, b.id) }));
   const rows = parts.reduce((s, p) => s + p.rungs.length + GAP, 0);
-  const row = Math.min(76, Math.max(36, (tall - 2 * END) / rows)), r = Math.min(29, row * 0.4);
+  const row = Math.min(76, Math.max(27, (tall - 2 * END) / rows)), r = Math.min(29, row * 0.4);
   const most = Math.max(...parts.map((p) => p.rungs.length + GAP)) * row * 0.52;
   const reach = Math.min(most, 152, room * 0.2), label = Math.min(158, room / 2 - reach - r - 16);
   const axis = reach + r + label + 14, seats: Seat[] = [], turns: Turn[] = [];
   let y = END;
   for (const p of parts) {
-    const height = (p.rungs.length + GAP) * row, turn: Turn = { name: p.name, top: y, bottom: y + height, reach: (reach * height) / (most / 0.52), rungs: p.rungs };
+    const height = (p.rungs.length + GAP) * row, turn: Turn = { id: p.id, name: p.name, top: y, bottom: y + height, reach: (reach * height) / (most / 0.52), rungs: p.rungs };
     turns.push(turn);
     p.rungs.forEach((pair, i) => {
       const v = y + (i + (1 + GAP) / 2) * row, x = turn.reach * Math.sin((Math.PI * (v - y)) / height);

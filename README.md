@@ -54,6 +54,27 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | O | Settings |
 | P or Esc | Menu |
 
+## Classes
+
+In every stage your line can become one of three things. One mutation decides which, and it closes the other two for good. The rest of that class's mutations only make sense after it. There are 250 mutations in 12 lines, and 25 endings: each is a group that is alive today, or was.
+
+| You are | Class 1 | Class 2 | Class 3 |
+| --- | --- | --- | --- |
+| LUCA | **Archaeon**: Asgard archaea (goes on as Asgard archaeon) | **Light eater**: cyanobacteria (goes on as cyanobacterium) | **Heat lover**: the life of hot springs |
+| Asgard archaeon | **Embracer**: cells with a nucleus (goes on as hunting protist) | **Slow liver**: archaea of the deep sea floor | **Oxygen breather**: the archaea of salt lakes |
+| Cyanobacterium | **Guest**: chloroplasts (goes on as green alga) | **Drifter**: the smallest cells that live on light | **Mat builder**: stromatolites |
+| Hunting protist | **Colony builder**: animals (goes on as first animal) | **Ciliate**: Paramecium and its kin | **Sun thief**: diatoms and kelp |
+| Green alga | **Shore plant**: land plants | **Rolling colony**: Volvox | **Fungus partner**: lichens |
+| First animal | **Swimmer**: animals with a backbone (goes on as early chordate) | **Walker**: arthropods (goes on as early arthropod) | **Stinger**: jellyfish and corals |
+| Early chordate | **Jawed hunter**: jawed fish (goes on as jawed fish) | **Settler**: sea squirts | **Sucker**: lampreys and hagfish |
+| Early arthropod | **Claw hunter**: sea scorpions (goes on as sea scorpion) | **Jaw maker**: crabs, shrimps and insects | **Stone back**: trilobites |
+| Jawed fish | **Air breather**: the first four-legged animals (goes on as lobe-finned fish) | **Shark**: sharks and rays | **Ray-finned fish**: nearly every fish there is |
+| Sea scorpion | **Shore walker**: arachnids (goes on as shore arachnid) | **Giant hunter**: the largest arthropods that ever lived | **Mud sweeper**: Hibbertopterus |
+| Lobe-finned fish | **Dry walker**: reptiles, birds and mammals | **Amphibian**: frogs, newts and salamanders | **River lurker**: lungfish |
+| Shore arachnid | **Weaver**: spiders | **Tail fighter**: scorpions | **Long-legged walker**: harvestmen |
+
+A class without "goes on as" ends your story with what became of that line. From there you can go back to any earlier fork and take another road.
+
 ## Settings
 
 Nothing is guessed for you. The game starts at high, with every pixel your screen has, and changes nothing by itself. Open Settings on the title page, in the menu, or with O:

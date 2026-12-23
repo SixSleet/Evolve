@@ -1,6 +1,7 @@
 /** A line of descent: what persists between generations. */
 import { Rng } from '../core/rng';
 import { isClosed, offer, pathTo, reachable, type Mutation } from './genome';
+import { CLASSES, classOf } from './classes';
 import { ENDINGS, LINEAGES, type EndingId, type Transition } from './lineages';
 import { STAGES } from './stages';
 import type { Fx } from './traits';
@@ -81,7 +82,10 @@ export function roadsClosedBy(run: Pick<Run, 'lineage' | 'genome'>, id: string):
 export function conceive(run: Run, mutability: number): string[] {
   if (run.offered) return run.offered;
   const rng = new Rng(run.seed * 7919 + run.path.length * 104729 + run.generation * 1299709 + run.extinctions * 15485863);
-  run.offered = offer(TREES[run.lineage], run.genome, keyMutations(run), run.population, mutability, rng);
+  const tree = TREES[run.lineage], got = offer(tree, run.genome, keyMutations(run), run.population, mutability, rng);
+  // Until a class is chosen, every class within reach is there to choose.
+  const signs = classOf(run.lineage, run.genome) ? [] : CLASSES[run.lineage]!.map((c) => c.sign);
+  run.offered = reachable(tree, run.genome).map((m) => m.id).filter((id) => got.includes(id) || signs.includes(id));
   return run.offered;
 }
 
@@ -200,6 +204,15 @@ export function parse(raw: string): Run | null {
     const ok = (l: LineageId, g: string[]) => l in TREES && Array.isArray(g) && g.every((id) => nodesOf(l).some((n) => n.id === id));
     if (!ok(r.lineage, r.genome) || !r.path.every((c) => ok(c.lineage, c.genome))) return null;
     if (r.ending && r.ending !== 'stayed' && !(r.ending in ENDINGS)) return null;
+    // The trees may have changed since this was saved: keep, in their order, the mutations that still fit together.
+    const kept: string[] = [];
+    for (let go = true; go;) {
+      const next = r.genome.find((id) => !kept.includes(id) && reachable(TREES[r.lineage], kept).some((m) => m.id === id));
+      go = next !== undefined;
+      if (next) kept.push(next);
+    }
+    if (kept.length !== r.genome.length) r.offered = null;
+    r.genome = kept;
     const base = newRun(Number(r.seed) || 1);
     return { ...base, ...r, population: Math.min(100, Math.max(1, Number(r.population) || 60)), met: Array.isArray(r.met) ? r.met : [], genes: r.genes ?? {} };
   } catch {
