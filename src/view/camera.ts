@@ -83,6 +83,7 @@ export class ChaseCamera {
     const g = field.height(camera.position.x, camera.position.z) + (w.stage.micro ? 0.45 : 0.3);
     if (camera.position.y < g) camera.position.y = g;
     if (w.stage.micro && camera.position.y > w.stage.ceiling + 3) camera.position.y = w.stage.ceiling + 3;
+    if (!w.stage.micro && w.stage.id !== 'delta' && camera.position.y > w.stage.ceiling - 0.4) camera.position.y = w.stage.ceiling - 0.4;
     this.waterline(w, camera.position);
     this.shake = Math.max(0, this.shake - dt * 1.8);
     if (this.shake > 0) {

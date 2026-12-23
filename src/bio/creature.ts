@@ -152,6 +152,7 @@ void animate(inout vec3 p, inout vec3 n) {
 export class Creature {
   readonly mesh: THREE.InstancedMesh;
   private readonly maps: SkinMaps;
+  private readonly borrowed: boolean;
   private readonly anim: THREE.InstancedBufferAttribute;
   private readonly act: THREE.InstancedBufferAttribute;
   private readonly tint: THREE.InstancedBufferAttribute;
@@ -161,11 +162,12 @@ export class Creature {
   private readonly m = new THREE.Matrix4();
   private readonly scale = new THREE.Vector3();
 
-  constructor(pipeline: Pipeline, readonly model: CreatureModel, private readonly capacity: number, light: LitHooks, textureSize = 1024) {
-    const renderer = pipeline.renderer;
+  /** `skinFrom` is a texture size, or another body whose painted skin this one wears too. */
+  constructor(pipeline: Pipeline, readonly model: CreatureModel, private readonly capacity: number, light: LitHooks, skinFrom: number | Creature = 1024) {
     const clear = model.clear ?? 0;
     const { motion: o, skin } = model;
-    this.maps = paintSkin(renderer, skin, model.girth, textureSize);
+    this.borrowed = typeof skinFrom !== 'number';
+    this.maps = typeof skinFrom === 'number' ? paintSkin(pipeline.renderer, skin, model.girth, skinFrom) : skinFrom.maps;
     const g = (this.geometry = model.geometry);
     const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(capacity * n), n).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('iAnim', (this.anim = attr(4)));
@@ -247,7 +249,7 @@ export class Creature {
   }
 
   dispose(): void {
-    this.maps.dispose();
+    if (!this.borrowed) this.maps.dispose();
     this.geometry.dispose();
     this.material.dispose();
     this.depth.dispose();

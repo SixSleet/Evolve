@@ -77,7 +77,18 @@ uniform sampler2D tShafts;
 uniform mat4 uInvProj;
 uniform mat4 uCamWorld;
 uniform float uShaftGain;
+uniform vec4 uMurk;       // top of the murky layer, softness, attenuation, strength
+uniform vec3 uMurkColor;
 ${WATER_LIGHT}
+/** How much of a layer lying below uMurk.x a view ray crosses. The logistic edge integrates exactly. */
+float murkAlong(float y0, float dy, float dist) {
+  float w = uMurk.y;
+  float a = (y0 - uMurk.x) / w, b = a + dy * dist / w;
+  if (abs(b - a) < 0.02) return dist / (1.0 + exp(clamp(a, -30.0, 30.0)));
+  float sa = a > 30.0 ? a : log(1.0 + exp(max(a, -30.0)));
+  float sb = b > 30.0 ? b : log(1.0 + exp(max(b, -30.0)));
+  return max(0.0, dist - (sb - sa) * dist / (b - a));
+}
 void main() {
   vec4 s = texture2D(tScene, vUv);
   if (!(s.r + s.g + s.b < 1e4)) s = vec4(0.0, 0.0, 0.0, s.a); // one bad pixel must not spread through the blurs
@@ -89,6 +100,11 @@ void main() {
   vec3 T = exp(-uExtinction * dist);
   vec3 L = waterRadiance(d, cameraPosition.y + d.y * min(dist, 12.0) * 0.4);
   vec3 c = s.rgb * T + L * (1.0 - T) + texture2D(tShafts, vUv).rgb * uShaftGain;
+  if (uMurk.w > 0.001) {
+    float thick = murkAlong(cameraPosition.y, d.y, min(dist, 160.0));
+    float k = 1.0 - exp(-thick * uMurk.z * uMurk.w);
+    c = mix(c, uMurkColor * (0.5 + 0.5 * daylight(cameraPosition.y)), k);
+  }
   gl_FragColor = vec4(c, s.a);
 }`;
 

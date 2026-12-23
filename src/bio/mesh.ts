@@ -81,6 +81,19 @@ export interface SurfaceOptions {
   weld?: boolean;
 }
 
+let density = 1;
+/** Builds the same shapes from fewer facets, for bodies seen from afar. */
+export function atDensity<T>(k: number, f: () => T): T {
+  const was = density;
+  density = k;
+  try {
+    return f();
+  } finally {
+    density = was;
+  }
+}
+const facets = (n: number, least: number) => (n <= least ? n : Math.max(least, Math.round(n * density)));
+
 export class MeshBuilder {
   private readonly pos: number[] = [];
   private readonly nor: number[] = [];
@@ -110,7 +123,7 @@ export class MeshBuilder {
   /** Parametric surface over a, b in 0..1. */
   surface(o: SurfaceOptions, f: (a: number, b: number) => SurfacePoint): void {
     const start = this.vertices;
-    const { nu, nv } = o;
+    const nu = facets(o.nu, 2), nv = facets(o.nv, 3);
     for (let i = 0; i <= nu; i++)
       for (let j = 0; j <= nv; j++) {
         const a = i / nu, b = j / nv;

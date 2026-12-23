@@ -7,5 +7,6 @@ export class NotBuilt extends Error {}
 
 export async function createView(pipeline: Pipeline, w: World): Promise<StageView> {
   if (w.stage.micro) return (await import('./micro-view')).MicroView.create(pipeline, w);
-  throw new NotBuilt(w.stage.id);
+  if (w.stage.id === 'delta') throw new NotBuilt(w.stage.id);
+  return (await import('./macro-view')).MacroView.create(pipeline, w);
 }

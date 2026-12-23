@@ -42,6 +42,9 @@ export class WaterWorld {
     uCausticGain: { value: 0.8 },
     tCaustics: { value: null as THREE.Texture | null },
   };
+  /** A layer of dark water below a height: top, softness, attenuation, strength. */
+  readonly murk = { value: new THREE.Vector4(-1e3, 3, 0.1, 0) };
+  readonly murkColor = { value: new THREE.Color(0.01, 0.02, 0.012) };
   private readonly invProj = { value: new THREE.Matrix4() };
   private readonly camWorld = { value: new THREE.Matrix4() };
   private readonly waves = { value: [] as THREE.Vector4[] };
@@ -102,6 +105,8 @@ export class WaterWorld {
       uInvProj: this.invProj,
       uCamWorld: this.camWorld,
       uShaftGain: { value: spec.shaftGain },
+      uMurk: this.murk,
+      uMurkColor: this.murkColor,
     });
 
     const surfMat = new THREE.ShaderMaterial({

@@ -127,10 +127,23 @@ ${h.fragmentPars ?? ''}`,
   return s;
 }
 
-let counter = 0;
+/** Materials with the same code share one compiled program, whatever their uniforms hold. */
+function codeKey(kind: string, hooks: LitHooks): string {
+  let a = 0x811c9dc5, b = 0x1000193, n = 0;
+  for (const k of ['vertexPars', 'vertexLocal', 'vertexWorld', 'fragmentPars', 'albedo', 'surface', 'normal', 'material', 'sun', 'occlusion', 'final'] as const) {
+    const s = `${k}:${hooks[k] ?? ''};`;
+    n += s.length;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      a = Math.imul(a ^ c, 0x01000193);
+      b = Math.imul(b + c, 0x5bd1e995) ^ (b >>> 13);
+    }
+  }
+  return `${kind}-${n}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
 
 export function lit(material: THREE.MeshStandardMaterial, hooks: LitHooks = {}): THREE.MeshStandardMaterial {
-  const key = `lit${counter++}`;
+  const key = codeKey('lit', hooks);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, globals, hooks.uniforms);
     shader.vertexShader = patchVertex(shader.vertexShader, hooks, false);
@@ -143,7 +156,9 @@ export function lit(material: THREE.MeshStandardMaterial, hooks: LitHooks = {}):
 /** Shadow-pass material with the same vertex animation as its lit partner. */
 export function litDepth(hooks: LitHooks, params: THREE.MeshDepthMaterialParameters = {}): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial(params);
-  const key = `litDepth${counter++}`;
+  // The shadow pass only sees the vertex code.
+  const { vertexPars, vertexLocal, vertexWorld } = hooks;
+  const key = codeKey('depth', { ...(vertexPars ? { vertexPars } : {}), ...(vertexLocal ? { vertexLocal } : {}), ...(vertexWorld ? { vertexWorld } : {}) });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, globals, hooks.uniforms);
     shader.vertexShader = patchVertex(shader.vertexShader, hooks, true);

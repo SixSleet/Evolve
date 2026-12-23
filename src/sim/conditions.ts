@@ -39,6 +39,12 @@ export function clockAt(stage: Stage, t: number, age: number, start = 0.3): Cloc
   return { t, day, sun: stage.day ? -Math.cos(day * Math.PI * 2) : 1, age };
 }
 
+/** Water without oxygen wells up from the deep in pulses that grow worse with time. Returns the height it reaches and its strength. */
+export function deadWater(t: number, age: number): { line: number; pulse: number } {
+  const pulse = Math.max(0, Math.sin(t * 0.052 - 0.9)) * (0.25 + 0.75 * age);
+  return { line: -6 + 40 * pulse, pulse };
+}
+
 /** Vents open and die back. Late in the stage the whole field is cooling. */
 export function plumeStrength(p: Plume, t: number, age: number): number {
   const s = Math.sin((t / p.period) * Math.PI * 2 + p.phase + 1.2);
@@ -135,9 +141,7 @@ export function sample(stage: Stage, layout: Layout, c: Clock, x: number, y: num
     }
     case 'reef': {
       out.light = 0.1 + 0.9 * daylight;
-      // Dead water wells up from below in pulses that grow worse with time.
-      const pulse = Math.max(0, Math.sin(c.t * 0.052 - 0.9)) * (0.25 + 0.75 * c.age);
-      const line = -6 + 40 * pulse;
+      const { line, pulse } = deadWater(c.t, c.age);
       out.oxygen = 1 - 0.8 * smooth(line + 6, line - 8, y) * smooth(0, 0.12, pulse);
       out.temperature = 25;
       out.flowX = 0.5 * Math.sin(c.t * 0.45);

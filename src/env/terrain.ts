@@ -75,6 +75,8 @@ export interface TerrainOptions {
   relief?: number;
   roughness?: [number, number];
   far?: number;
+  /** Strength of a finer copy of the scan right in front of the lens, 0..1. */
+  close?: number;
   hooks?: LitHooks;
 }
 
@@ -94,6 +96,7 @@ export class Terrain {
       uDesat: { value: o.desaturate ?? 0 },
       uRelief: { value: o.relief ?? 1 },
       uRough: { value: new THREE.Vector2(...(o.roughness ?? [0, 1])) },
+      uClose: { value: o.close ?? 0 },
       ...h.uniforms,
     };
     const material = lit(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }), {
@@ -106,7 +109,7 @@ export class Terrain {
         ${h.vertexWorld ?? ''}`,
       fragmentPars: /* glsl */ `
         uniform sampler2D tHeight, tCol, tDet;
-        uniform float uRepeat, uDesat, uRelief;
+        uniform float uRepeat, uDesat, uRelief, uClose;
         uniform vec3 uTint;
         uniform vec2 uRough;
         vec4 gCol, gDet;
@@ -148,8 +151,17 @@ export class Terrain {
           gDet = mix(gDet, d2, steep);
           pert = mix(pert, abs(baseN.x) > abs(baseN.z) ? vec3(0.0, d2.y, d2.x) : vec3(d2.x, d2.y, 0.0), steep);
         }
+        float nearK = uClose * smoothstep(24.0, 5.0, length(vViewPosition));
+        vec3 grain = vec3(1.0);
+        if (nearK > 0.01) {
+          vec2 uvc = mat2(0.62, 0.785, -0.785, 0.62) * vWPos.xz * uRepeat * 5.7 + 0.3;
+          vec4 cc = texture2D(tCol, uvc), cd = texture2D(tDet, uvc);
+          grain = mix(grain, clamp(cc.rgb / max(textureLod(tCol, uvc, 9.0).rgb, 0.05), 0.4, 1.7), nearK);
+          pert.xz += (cd.xy * 2.0 - 1.0) * 0.75 * nearK;
+          gDet.zw = mix(gDet.zw, gDet.zw * 0.5 + cd.zw * 0.5, nearK);
+        }
         gN = normalize(baseN + pert * uRelief);
-        vec3 a = gCol.rgb * gCol.rgb; // close to sRGB decode, cheaper
+        vec3 a = gCol.rgb * gCol.rgb * grain * grain; // close to sRGB decode, cheaper
         a = mix(a, vec3(dot(a, vec3(0.3, 0.6, 0.1))), uDesat) * uTint;
         a *= 0.8 + 0.4 * vnoise(vWPos.xz * uRepeat * 0.23);
         diffuseColor.rgb = a;

@@ -149,7 +149,7 @@ input { accent-color: var(--paper); }
 .node.closed { color: var(--mute); text-decoration: line-through; background: rgb(12 32 37 / 0.9); box-shadow: inset 0 0 0 1px var(--line); }
 .node.picked { outline: 3px solid var(--paper); outline-offset: 3px; }
 .branch { position: absolute; text-align: center; font-size: 0.92rem; color: var(--soft); }
-.side { align-self: end; max-height: 72%; overflow-y: auto; margin: 0; padding: 22px var(--pad) var(--pad); display: grid; gap: 11px; background: rgb(9 26 30 / 0.86); scrollbar-width: thin; }
+.side { align-self: end; max-height: 78%; overflow-y: auto; margin: 0; padding: 22px var(--pad) var(--pad); display: grid; gap: 11px; background: rgb(9 26 30 / 0.86); scrollbar-width: thin; }
 .side h1 { font-size: 1.5rem; }
 .gene { color: var(--soft); font-size: 0.93rem; margin-top: -7px; }
 .strand { display: flex; height: 25px; gap: 1px; }
@@ -159,6 +159,7 @@ input { accent-color: var(--paper); }
 .strand .src { opacity: 1; }
 .strand .cut { opacity: 0.14; text-decoration: line-through; }
 @keyframes slot { from { transform: translateY(-15px) scaleY(1.3); opacity: 0; } }
+.side > button { position: sticky; bottom: 0; box-shadow: 0 0 0 9px rgb(11 29 33 / 0.96); }
 .gain { font-size: 1.02rem; }
 .side .cost { color: var(--bad); }
 .traits { list-style: none; display: grid; gap: 1px; font-size: 0.93rem; }

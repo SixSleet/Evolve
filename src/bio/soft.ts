@@ -330,14 +330,14 @@ export function hornCorals(seed: number): CreatureModel {
     const at = vec(Math.cos(a) * d, 0, Math.sin(a) * d);
     const h = rng.range(0.4, 0.85), R = rng.range(0.1, 0.16), lean = vec(Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22);
     const ribs = 26;
-    mb.surface({ nu: 40, nv: 104, rect: ATLAS.body, rig: { s: ROOT }, uv: (u, v) => [u * h, 1 - Math.abs(2 * v - 1)] }, (u, v) => {
+    mb.surface({ nu: 18, nv: 52, rect: ATLAS.body, rig: { s: ROOT }, uv: (u, v) => [u * h, 1 - Math.abs(2 * v - 1)] }, (u, v) => {
       const th = v * TAU;
       const grow = 0.22 + 0.78 * u ** 0.8;
       const r = R * grow * (1 + 0.035 * Math.sin(th * ribs) + 0.05 * Math.sin(u * 23) + 0.03 * Math.sin(u * 61));
       return { p: at.clone().addScaledVector(lean, u * u).add(vec(Math.cos(th) * r, h * u, Math.sin(th) * r)) };
     });
     const top = at.clone().add(lean).add(vec(0, h, 0));
-    mb.surface({ nu: 14, nv: 104, rect: ATLAS.mouth, rig: { s: ROOT }, uv: (u, v) => [u * 0.62, v] }, (u, v) => {
+    mb.surface({ nu: 6, nv: 52, rect: ATLAS.mouth, rig: { s: ROOT }, uv: (u, v) => [u * 0.62, v] }, (u, v) => {
       const th = v * TAU;
       const r = R * (1 - u);
       const sept = 0.012 * Math.max(0, Math.sin(th * ribs)) * smooth(0, 0.2, u) * smooth(1, 0.7, u);
@@ -348,7 +348,7 @@ export function hornCorals(seed: number): CreatureModel {
       const out = vec(Math.cos(th), 0, Math.sin(th));
       const b = top.clone().addScaledVector(out, R * 0.86).add(vec(0, 0.004, 0));
       const L = R * rng.range(0.75, 1.05);
-      mb.tube({ path: (t) => b.clone().addScaledVector(out, L * 0.7 * t).add(vec(0, L * (0.9 * t - 0.35 * t * t), 0)), radius: (t) => { const r = R * 0.062 * (1 - 0.55 * t); return [r, r]; }, side: vec(0.3, 0.2, 0.9), nu: 8, nv: 6, rect: ATLAS.soft, rig: { s: ROOT, kind: PART.soft, pivot: b, axis: vec(-out.z, 0, out.x), phase: k + i } });
+      mb.tube({ path: (t) => b.clone().addScaledVector(out, L * 0.7 * t).add(vec(0, L * (0.9 * t - 0.35 * t * t), 0)), radius: (t) => { const r = R * 0.062 * (1 - 0.55 * t); return [r, r]; }, side: vec(0.3, 0.2, 0.9), nu: 4, nv: 4, rect: ATLAS.soft, rig: { s: ROOT, kind: PART.soft, pivot: b, axis: vec(-out.z, 0, out.x), phase: k + i } });
     }
   }
   return { geometry: mb.build(), girth: flatGirth(0.4), motion: { ...still(), sway: [0.5, 0.5] }, skin: softSkin({ back: rgb(0.42, 0.33, 0.24), flank: rgb(0.36, 0.28, 0.2), belly: rgb(0.44, 0.35, 0.26), accent: rgb(0.2, 0.22, 0.12), pattern: PATTERN.mottle, patternScale: 6, patternAmount: 0.4, tubercle: 0.02, rough: [0.6, 0.86], thin: 0.05, mouth: rgb(0.34, 0.5, 0.26), softColor: rgb(0.42, 0.62, 0.34) }) };
@@ -360,7 +360,7 @@ export function domeCoral(seed: number, honeycomb: boolean): CreatureModel {
   const rng = new Rng(seed);
   const p1 = rng.range(0, 6), p2 = rng.range(0, 6);
   lathe(mb, [[0, 0.52, -0.05], [0.12, 0.56, 0.06], [0.4, 0.5, 0.26], [0.7, 0.32, 0.4], [0.9, 0.12, 0.45], [1, 0, 0.455]], {
-    nu: 70, nv: 110,
+    nu: 46, nv: 78,
     shape: (t, th, r, y) => {
       const lob = 1 + 0.1 * Math.sin(th * 3 + p1) + 0.07 * Math.sin(th * 5 + p2) + 0.05 * Math.sin(th * 9 + y * 9);
       const layer = honeycomb ? 0 : 0.012 * Math.abs(Math.sin(y * 46 + Math.sin(th * 4) * 0.8));
@@ -483,6 +483,125 @@ export function rhyniophyte(seed: number): CreatureModel {
   return { geometry: mb.build(), girth: flatGirth(0.1), motion: { ...still(), sway: [0.1, 0.2] }, skin: softSkin({ limbColor: rgb(0.12, 0.24, 0.05), limbThin: 0.4, hard: rgb(0.34, 0.26, 0.08), rough: [0.36, 0.6] }) };
 }
 
+/** Seaweed: a tuft of ribbons or threads from one holdfast, moving with the swell. */
+export function seaweed(seed: number, o: { blades?: number; width?: number; fork?: boolean; tint?: [number, number, number] } = {}): CreatureModel {
+  const mb = new MeshBuilder();
+  const rng = new Rng(seed);
+  const n = o.blades ?? 16, w = o.width ?? 0.03;
+  for (let i = 0; i < n; i++) {
+    const a = rng.range(0, TAU), d = rng.range(0, 0.07);
+    const base = vec(Math.cos(a) * d, -0.01, Math.sin(a) * d);
+    const lean = rng.range(0.12, 0.55), L = rng.range(0.55, 1);
+    const out = vec(Math.cos(a), 0, Math.sin(a)), across = vec(-out.z, 0, out.x);
+    const rig: Rig = { s: ROOT, kind: PART.soft, pivot: base, axis: across, phase: i * 1.7 };
+    const wave = rng.range(5, 9), at = rng.range(0, 6);
+    const path = (t: number) => base.clone().addScaledVector(out, L * lean * t * t).add(vec(0, L * (t - 0.12 * t * t), 0)).addScaledVector(across, 0.025 * Math.sin(t * wave + at));
+    const blade = (p: (t: number) => Vec, width: number, from: number, tw: number) =>
+      mb.surface({ nu: 14, nv: 2, rect: ATLAS.fin, rig, uv: (u, v) => [0.06 + 0.88 * u, v] }, (u, v) => {
+        const k = width * Math.sin(Math.PI * Math.min(1, 0.12 + u * 0.88)) ** 0.6;
+        const twist = at + tw * u;
+        const dir = across.clone().multiplyScalar(Math.cos(twist)).addScaledVector(out, Math.sin(twist));
+        return { p: p(u).addScaledVector(dir, (v - 0.5) * k), t: from + (1 - from) * u };
+      });
+    blade(path, w * rng.range(0.7, 1.3), 0, rng.range(-1.6, 1.6));
+    if (o.fork)
+      for (const s of [1, -1]) {
+        const t0 = rng.range(0.4, 0.66), b = path(t0), l = L * rng.range(0.24, 0.4);
+        const dir = vec(0, 0.85, 0).addScaledVector(across, s * 0.6).addScaledVector(out, 0.25).normalize();
+        blade((t) => b.clone().addScaledVector(dir, l * t).add(vec(0, 0.05 * l * t * t, 0)), w * 0.8, t0, 1);
+      }
+  }
+  const [r, g, b] = o.tint ?? [0.2, 0.26, 0.07];
+  return {
+    geometry: mb.build(), girth: flatGirth(0.1), motion: { ...still(), sway: [0.3, 0.45] },
+    skin: softSkin({ finColor: rgb(r, g, b), finEdge: rgb(r * 0.7, g * 0.7, b * 0.6), finThin: 0.85, finRays: 5, rough: [0.3, 0.55] }),
+  };
+}
+
+/** A solitary polyp: a muscular column, a ring of tentacles and a mouth on top. One unit across its crown. */
+export function polyp(o: { tentacles?: number; length?: number; column?: number; stinging?: boolean; tint?: [number, number, number] } = {}): CreatureModel {
+  const mb = new MeshBuilder();
+  const h = o.column ?? 0.5, n = o.tentacles ?? 24, L = o.length ?? 0.42;
+  const fold = (t: number, th: number, r: number, y: number): [number, number] => [r * (1 + 0.035 * Math.cos(th * 12) * smooth(0.1, 0.5, t)), y];
+  lathe(mb, [[0, 0.2, 0], [0.08, 0.205, 0.02], [0.25, 0.15, h * 0.2], [0.6, 0.145, h * 0.62], [0.85, 0.2, h * 0.93], [1, 0.215, h]], { nu: 30, nv: 48, shape: fold });
+  lathe(mb, [[0, 0.215, h], [0.25, 0.18, h * 1.015], [0.65, 0.07, h * 1.0], [0.82, 0.045, h * 1.05], [1, 0.012, h * 0.98]], { nu: 16, nv: 40, shape: fold, flip: true, range: [0.8, 0.98] });
+  for (let i = 0; i < n; i++) {
+    const ring = i % 2, th = (i / n) * TAU;
+    const out = vec(Math.cos(th), 0, Math.sin(th));
+    const b = vec(0, h * 1.005, 0).addScaledVector(out, 0.2 - ring * 0.035);
+    const l = L * (ring ? 0.82 : 1);
+    mb.tube({
+      path: (t) => b.clone().addScaledVector(out, l * (0.75 * t + 0.1 * t * t)).add(vec(0, l * (0.75 * t - 0.62 * t * t), 0)),
+      // Rings of stinging cells make the tentacle knobbly.
+      radius: (t) => { const r = 0.02 * (1 - 0.72 * t) * (1 + (o.stinging ? 0.22 : 0.05) * Math.sin(t * 60)); return [r, r]; },
+      side: vec(0.2, 0.3, 0.9), nu: 26, nv: 8, rect: ATLAS.soft, rig: { s: ROOT, kind: PART.soft, pivot: b, axis: vec(-out.z, 0, out.x), phase: i * 1.7 },
+    });
+  }
+  const [r, g, b] = o.tint ?? [0.6, 0.34, 0.24];
+  return {
+    geometry: mb.build(), girth: flatGirth(0.4), motion: { ...still(), sway: [0.55, 0.5] }, clear: 0.3,
+    skin: softSkin({ back: rgb(r, g, b), flank: rgb(r * 0.95, g, b), belly: rgb(r * 1.1, g * 1.3, b * 1.3), accent: rgb(r * 0.4, g * 0.25, b * 0.25), pattern: PATTERN.bars, patternScale: 5, patternAmount: 0.3, thin: 0.7, rough: [0.18, 0.4], softColor: rgb(Math.min(0.9, r * 1.3), g * 1.4, b * 1.3) }),
+  };
+}
+
+/** Priapulid worm (*Ottoia*): ringed trunk behind a proboscis set with hooks; lived in burrows in the mud. */
+export function priapulid(): CreatureModel {
+  const f = ikariaForm();
+  f.profile = [
+    [0, 0, 0.018, 0.018, 0.02, 2.1], [0.04, 0, 0.05, 0.048, 0.054, 2.1], [0.12, 0, 0.066, 0.062, 0.07, 2.1], [0.18, 0, 0.05, 0.048, 0.053, 2.1],
+    [0.26, 0, 0.068, 0.062, 0.072, 2.1], [0.7, 0, 0.074, 0.066, 0.078, 2.1], [0.93, 0, 0.056, 0.05, 0.058, 2.1], [1, 0, 0.018, 0.018, 0.02, 2.1],
+  ];
+  f.rings = 36;
+  f.ringDepth = 0.11;
+  f.tentacles = [16, 0.045];
+  f.skin = softSkin({ back: rgb(0.52, 0.26, 0.19), flank: rgb(0.64, 0.38, 0.28), belly: rgb(0.7, 0.5, 0.4), accent: rgb(0.24, 0.09, 0.07), pattern: PATTERN.stripe, patternAmount: 0.3, thin: 0.45, rough: [0.16, 0.36], tubercle: 0.01, mouth: rgb(0.4, 0.12, 0.1), softColor: rgb(0.42, 0.2, 0.12) });
+  f.motion.wave = [1.1, 0.02, 0.05, 1];
+  f.clear = 0;
+  return buildWorm(f);
+}
+
+/** A worm that eats other worms: long, ringed, quick, with feelers at its mouth. */
+export function hunterWorm(): CreatureModel {
+  const f = ikariaForm();
+  f.profile = [
+    [0, -0.01, 0.022, 0.018, 0.026, 2.1], [0.03, -0.01, 0.052, 0.04, 0.062, 2.2], [0.1, -0.006, 0.062, 0.046, 0.072, 2.2], [0.18, 0, 0.05, 0.04, 0.058, 2.2],
+    [0.5, 0, 0.056, 0.044, 0.064, 2.2], [0.85, 0, 0.036, 0.03, 0.042, 2.1], [1, 0, 0.008, 0.008, 0.01, 2],
+  ];
+  f.rings = 34;
+  f.ringDepth = 0.18;
+  f.tentacles = [6, 0.11];
+  f.eyespot = 0.011;
+  f.frill = [0.045, 26];
+  f.skin = softSkin({ back: rgb(0.3, 0.07, 0.05), flank: rgb(0.52, 0.17, 0.1), belly: rgb(0.62, 0.36, 0.26), accent: rgb(0.13, 0.02, 0.02), pattern: PATTERN.bars, patternScale: 17, patternAmount: 0.5, thin: 0.4, rough: [0.12, 0.3], finColor: rgb(0.62, 0.26, 0.16), finEdge: rgb(0.72, 0.42, 0.26), finThin: 0.85, finRays: 34, softColor: rgb(0.55, 0.24, 0.16), mouth: rgb(0.35, 0.05, 0.05) });
+  f.motion.wave = [1.5, 0.02, 0.075, 1];
+  f.clear = 0;
+  return buildWorm(f);
+}
+
+/** Comb jelly: a glass egg driven by eight rows of beating combs. The body axis is y. */
+export function combJelly(): CreatureModel {
+  const mb = new MeshBuilder();
+  const bell: Rig = { s: ROOT, kind: PART.bell, pivot: vec() };
+  const wall: [number, number, number][] = [[0, 0.015, 0.5], [0.12, 0.2, 0.44], [0.4, 0.33, 0.12], [0.7, 0.3, -0.24], [0.92, 0.2, -0.46], [1, 0.16, -0.48]];
+  const rib = (t: number, th: number, r: number, y: number): [number, number] => [r * (1 + 0.055 * Math.cos(th * 8) * smooth(0, 0.2, t)), y];
+  lathe(mb, wall, { nu: 34, nv: 72, rig: bell, weight: (t) => t * 0.4, shape: rib, range: [0, 0.8], flip: true });
+  lathe(mb, [[0, 0.02, 0.3], [0.4, 0.09, 0.1], [0.8, 0.13, -0.3], [1, 0.16, -0.48]], { nu: 18, nv: 36, rig: bell, weight: (t) => t * 0.4, range: [0.8, 1] });
+  const f = spline(wall);
+  for (let i = 0; i < 8; i++) {
+    const th = (i / 8) * TAU;
+    const out = vec(Math.cos(th), 0, Math.sin(th)), side = vec(-out.z, 0, out.x);
+    mb.surface({ nu: 52, nv: 2, rect: ATLAS.fin, rig: bell, uv: (a, b) => [a, b] }, (a, b) => {
+      const [r, y] = f(0.1 + 0.78 * a) as [number, number];
+      const comb = 0.008 * Math.abs(Math.sin(a * 26 * Math.PI));
+      return { p: out.clone().multiplyScalar(r * 1.055 + 0.004 + comb).add(vec(0, y, 0)).addScaledVector(side, (b - 0.5) * 0.045), t: a * 0.4 };
+    });
+  }
+  return {
+    geometry: mb.build(), girth: flatGirth(0.9), clear: 0.94, motion: { ...still(), wave: [1, 0, 0, 1] },
+    skin: softSkin({ back: rgb(0.62, 0.72, 0.78), flank: rgb(0.66, 0.74, 0.78), belly: rgb(0.6, 0.66, 0.7), thin: 1, rough: [0.06, 0.14], finColor: rgb(0.75, 0.9, 1), finEdge: rgb(1, 0.72, 0.85), finThin: 0.35, finRays: 26 }),
+  };
+}
+
 function merge(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   for (const name of Object.keys(a.attributes)) {
@@ -519,4 +638,10 @@ export const SOFT: Record<string, () => CreatureModel> = {
   ammonoid: () => cephalopod(true),
   orthocone: () => cephalopod(false),
   cooksonia: () => rhyniophyte(8),
+  seaweed: () => seaweed(9),
+  threads: () => seaweed(10, { blades: 34, width: 0.012, fork: true, tint: [0.3, 0.1, 0.08] }),
+  polyp: () => polyp(),
+  priapulid,
+  hunterWorm,
+  combJelly,
 };
