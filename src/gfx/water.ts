@@ -229,5 +229,7 @@ export class WaterWorld {
 export const underwater = (w: WaterWorld) => ({
   uniforms: w.uniforms as Record<string, THREE.IUniform>,
   fragmentPars: W.WATER_LIGHT,
+  // Against water, not air, a wet surface reflects very little.
+  material: 'material.specularColor = vec3(0.014); material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);',
   sun: 'directLight.color *= causticAt(vWPos, 0.0) * daylight(vWPos.y);',
 });

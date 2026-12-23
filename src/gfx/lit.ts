@@ -22,6 +22,8 @@ export interface LitHooks {
   surface?: string;
   /** Edit `normal` (view space). */
   normal?: string;
+  /** Edit `material` (specular reflectance and so on). */
+  material?: string;
   /** Edit `directLight.color`. */
   sun?: string;
   /** Float expression: how much ambient light reaches this point. */
@@ -100,6 +102,7 @@ ${h.fragmentPars ?? ''}`,
   if (h.albedo) s = s.replace('#include <alphamap_fragment>', `${h.albedo}\n#include <alphamap_fragment>`);
   if (h.surface) s = s.replace('#include <normal_fragment_begin>', `${h.surface}\n#include <normal_fragment_begin>`);
   if (h.normal) s = s.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${h.normal}`);
+  if (h.material) s = s.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${h.material}`);
   if (h.sun) {
     s = s.replace(
       '#include <lights_fragment_begin>',
@@ -165,7 +168,7 @@ export const translucency = (thin: string, tint: string, power = 3.0) => /* glsl
 /** Combine hooks: code is concatenated in order, occlusion terms multiply. */
 export function mergeHooks(...list: LitHooks[]): LitHooks {
   const out: LitHooks = { uniforms: {} };
-  const keys = ['vertexPars', 'vertexLocal', 'vertexWorld', 'fragmentPars', 'albedo', 'surface', 'normal', 'sun', 'final'] as const;
+  const keys = ['vertexPars', 'vertexLocal', 'vertexWorld', 'fragmentPars', 'albedo', 'surface', 'normal', 'material', 'sun', 'final'] as const;
   const occ: string[] = [];
   for (const h of list) {
     Object.assign(out.uniforms!, h.uniforms);

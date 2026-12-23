@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { LitHooks } from '../gfx/lit';
 import type { MicroWorld } from '../gfx/micro';
 import type { Look } from '../gfx/pipeline';
 
@@ -6,6 +7,8 @@ import type { Look } from '../gfx/pipeline';
 export interface Environment {
   /** Present in the microscopic stages. */
   world?: MicroWorld;
+  /** Lighting for creature materials in the macroscopic stages. */
+  light?: LitHooks;
   look: Look;
   background: THREE.ShaderMaterial;
   medium: THREE.ShaderMaterial;

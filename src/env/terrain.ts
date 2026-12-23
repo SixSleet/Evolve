@@ -161,6 +161,7 @@ export class Terrain {
         normal = normalize((viewMatrix * vec4(gN, 0.0)).xyz);
         ${h.normal ?? ''}`,
       occlusion: `gOpen * mix(0.45, 1.0, gDet.w)`,
+      ...(h.material ? { material: h.material } : {}),
       ...(h.sun ? { sun: h.sun } : {}),
       ...(h.final ? { final: h.final } : {}),
     });

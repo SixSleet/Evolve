@@ -1,0 +1,224 @@
+import * as THREE from 'three';
+import { lit, litDepth, mergeHooks, TANGENT_FRAME, translucency, WORLD_WRAP, type LitHooks } from '../gfx/lit';
+import { LAYER } from '../gfx/pipeline';
+import { paintSkin, type Skin, type SkinMaps } from './skin';
+
+/** How a body moves. Shared by every individual of a species. */
+export interface Motion {
+  /** Waves along the body, amplitude at snout and tail (body lengths), growth exponent. */
+  wave: [number, number, number, number];
+  /** 0: side to side (fish). 1: up and down (worms, flapping arthropods). */
+  vertical: number;
+  /** Paired fins and flaps: amplitude (rad), cycles per tail beat, bias (rad), rear lag. */
+  flap: [number, number, number, number];
+  /** Limbs: swing, lift, knee bend (rad). */
+  leg: [number, number, number];
+  /** Grasping limbs: root and knee angle when closed (rad). */
+  grab: [number, number];
+  /** Median fin ripple: amplitude (body lengths), waves per body length. */
+  ripple: [number, number];
+  /** Soft parts: sway (rad at the tip), waves along them. */
+  sway: [number, number];
+}
+
+export const defaultMotion = (): Motion => ({
+  wave: [0.95, 0.012, 0.085, 1.9],
+  vertical: 0,
+  flap: [0.35, 0.5, 0, 0],
+  leg: [0.5, 0.35, 0.5],
+  grab: [0.9, 0.9],
+  ripple: [0.006, 3],
+  sway: [0.5, 0.6],
+});
+
+export interface CreatureModel {
+  geometry: THREE.BufferGeometry;
+  skin: Skin;
+  girth: number[];
+  motion: Motion;
+}
+
+export interface Pose {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  /** Body length in world units. */
+  size: number;
+  /** Swimming cycle, radians. */
+  phase: number;
+  /** Wave amplitude, 0 (still) to about 1.5 (sprint). */
+  amp: number;
+  /** Whole-body curvature when turning, radians per body length. */
+  yaw: number;
+  pitch: number;
+  jaw: number;
+  grab: number;
+  legPhase: number;
+  legAmp: number;
+  tint: THREE.Color;
+}
+
+export const restPose = (): Pose => ({
+  pos: new THREE.Vector3(), quat: new THREE.Quaternion(), size: 1, phase: 0, amp: 1, yaw: 0, pitch: 0, jaw: 0, grab: 0, legPhase: 0, legAmp: 0,
+  tint: new THREE.Color(1, 1, 1),
+});
+
+const VERTEX_PARS = /* glsl */ `
+attribute vec4 aBody;  // s, kind, phase, t
+attribute vec3 aPiv, aAxis, aKnee;
+attribute vec4 iAnim;  // phase, amplitude, yaw, pitch
+attribute vec4 iAct;   // jaw, grab, leg phase, leg amplitude
+attribute vec3 iTint;
+uniform vec4 uWave, uFlap;
+uniform float uVertical;
+uniform vec3 uLeg;
+uniform vec2 uGrab, uRipple, uSway;
+varying vec2 vSkin;
+varying vec3 vTint;
+
+vec3 turn(vec3 v, vec3 k, float a) {
+  float c = cos(a), s = sin(a);
+  return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+}
+void joint(inout vec3 p, inout vec3 n, vec3 pivot, vec3 axis, float a) {
+  p = pivot + turn(p - pivot, axis, a);
+  n = turn(n, axis, a);
+}
+void animate(inout vec3 p, inout vec3 n) {
+  float s = aBody.x, kind = aBody.y, lag = aBody.z, t = aBody.w;
+  float side = aPiv.z < 0.0 ? -1.0 : 1.0;
+  if (kind > 0.5 && kind < 1.5) {
+    joint(p, n, aPiv, vec3(0.0, 0.0, 1.0), -iAct.x * t);
+  } else if (kind < 2.5 && kind > 1.5) {
+    p += aAxis * sin(s * uRipple.y * 6.2832 * 2.0 - iAnim.x * 1.3 + lag) * uRipple.x * t * t * (0.4 + iAnim.y);
+  } else if (kind > 2.5 && kind < 3.5) {
+    float a = uFlap.x * (0.25 + 0.75 * min(iAnim.y, 1.4)) * sin(iAnim.x * uFlap.y - lag) + uFlap.z;
+    // The far part of the fin trails behind the root.
+    joint(p, n, aPiv, normalize(aAxis), side * a * (0.55 + 0.45 * t));
+    p -= n * uFlap.w * t * t * cos(iAnim.x * uFlap.y - lag);
+  } else if (kind > 3.5 && kind < 4.5) {
+    float ph = iAct.z - lag;
+    float lift = max(0.0, cos(ph)) * iAct.w;
+    float w = smoothstep(0.0, 0.05, t);
+    float beyond = smoothstep(0.42, 0.56, t);
+    joint(p, n, aKnee, normalize(aAxis), side * uLeg.z * lift * beyond);
+    joint(p, n, aPiv, vec3(0.0, 1.0, 0.0), -side * uLeg.x * sin(ph) * iAct.w * w);
+    joint(p, n, aPiv, vec3(1.0, 0.0, 0.0), -side * uLeg.y * lift * w);
+  } else if (kind > 4.5 && kind < 5.5) {
+    vec3 ax = normalize(aAxis);
+    float beyond = smoothstep(0.35, 0.65, t);
+    joint(p, n, aKnee, ax, iAct.y * uGrab.y * beyond);
+    joint(p, n, aPiv, ax, iAct.y * uGrab.x * smoothstep(0.0, 0.1, t));
+  } else if (kind > 5.5) {
+    float w = uTime * 1.7 + lag;
+    float a = uSway.x * t * (sin(w - t * uSway.y * 6.2832) + 0.5 * sin(w * 0.63 + 1.7 - t * uSway.y * 3.0));
+    joint(p, n, aPiv, normalize(aAxis), a);
+    joint(p, n, aPiv, normalize(cross(aAxis, p - aPiv) + 1e-5), 0.0);
+  }
+
+  // Spine: a constant-curvature arc for steering plus a travelling wave for thrust.
+  float l = 0.4 - s;
+  float ay = iAnim.z * l, ap = iAnim.w * l;
+  float env = mix(uWave.y, uWave.z, pow(clamp(s, 0.0, 1.3), uWave.w)) * iAnim.y;
+  float k = uWave.x * 6.2831853;
+  float w = env * sin(k * s - iAnim.x);
+  float dw = -env * k * cos(k * s - iAnim.x);
+  vec3 c = vec3(0.1 + l * (1.0 - (ay * ay + ap * ap) / 6.0), l * ap * 0.5, l * ay * 0.5);
+  float yaw = ay + (1.0 - uVertical) * atan(dw);
+  float pit = ap + uVertical * atan(dw);
+  vec3 off = vec3(p.x - (0.5 - s), p.y + uVertical * w, p.z + (1.0 - uVertical) * w);
+  float cy = cos(yaw), sy = sin(yaw), cp = cos(pit), sp = sin(pit);
+  // Columns: forward, up, right after pitching then yawing the local frame.
+  vec3 F = vec3(cp * cy, sp, cp * sy), U = vec3(-sp * cy, cp, -sp * sy), R = vec3(-sy, 0.0, cy);
+  p = c + F * off.x + U * off.y + R * off.z;
+  n = F * n.x + U * n.y + R * n.z;
+}`;
+
+export class Creature {
+  readonly mesh: THREE.InstancedMesh;
+  private readonly maps: SkinMaps;
+  private readonly anim: THREE.InstancedBufferAttribute;
+  private readonly act: THREE.InstancedBufferAttribute;
+  private readonly tint: THREE.InstancedBufferAttribute;
+  private readonly material: THREE.MeshStandardMaterial;
+  private readonly depth: THREE.MeshDepthMaterial;
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly m = new THREE.Matrix4();
+  private readonly scale = new THREE.Vector3();
+
+  constructor(renderer: THREE.WebGLRenderer, readonly model: CreatureModel, private readonly capacity: number, light: LitHooks, textureSize = 1024) {
+    const { motion: o, skin } = model;
+    this.maps = paintSkin(renderer, skin, model.girth, textureSize);
+    const g = (this.geometry = model.geometry);
+    const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(capacity * n), n).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iAnim', (this.anim = attr(4)));
+    g.setAttribute('iAct', (this.act = attr(4)));
+    g.setAttribute('iTint', (this.tint = attr(3)));
+    const hooks = mergeHooks(light, {
+      uniforms: {
+        tSkinC: { value: this.maps.color },
+        tSkinN: { value: this.maps.detail },
+        uWave: { value: new THREE.Vector4(...o.wave) },
+        uVertical: { value: o.vertical },
+        uFlap: { value: new THREE.Vector4(...o.flap) },
+        uLeg: { value: new THREE.Vector3(...o.leg) },
+        uGrab: { value: new THREE.Vector2(...o.grab) },
+        uRipple: { value: new THREE.Vector2(...o.ripple) },
+        uSway: { value: new THREE.Vector2(...o.sway) },
+        uSilver: { value: skin.silver },
+      },
+      vertexPars: VERTEX_PARS,
+      vertexLocal: 'vSkin = uv; vTint = iTint; animate(transformed, objectNormal);',
+      vertexWorld: WORLD_WRAP,
+      fragmentPars: `varying vec2 vSkin; varying vec3 vTint; uniform sampler2D tSkinC, tSkinN; uniform float uSilver; vec4 kCol, kDet;\n${TANGENT_FRAME.replace('mat3(t * inv, b * inv, n)', 'mat3(normalize(t + 1e-12), normalize(b + 1e-12), n)')}`,
+      albedo: 'kCol = texture2D(tSkinC, vSkin); kDet = texture2D(tSkinN, vSkin); diffuseColor.rgb = kCol.rgb * kCol.rgb * vTint;',
+      surface: `roughnessFactor = kDet.b;
+        metalnessFactor = vSkin.y < 0.5 ? uSilver * smoothstep(0.12, 0.26, vSkin.y) * (0.6 + 0.8 * kCol.g) : 0.0;`,
+      normal: `vec2 kxy = kDet.xy * 2.0 - 1.0;
+        normal = normalize(frame(normal, -vViewPosition, vSkin) * vec3(kxy, sqrt(max(0.04, 1.0 - dot(kxy, kxy)))));`,
+      material: 'material.specularColor = mix(material.specularColor, vec3(0.06), smoothstep(0.2, 0.06, roughnessFactor)); material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);',
+      occlusion: 'kDet.a',
+      final: translucency('kCol.a', 'diffuseColor.rgb * vec3(1.15, 1.0, 0.85)', 2.2),
+    });
+    this.material = lit(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1, metalness: 0 }), hooks);
+    // Shadows from the far side of the body: no self-shadow speckle on the lit side.
+    this.material.shadowSide = THREE.BackSide;
+    this.depth = litDepth(hooks);
+    this.mesh = new THREE.InstancedMesh(g, this.material, capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.customDepthMaterial = this.depth;
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+    this.mesh.count = 0;
+    this.mesh.layers.set(LAYER.opaque);
+  }
+
+  begin(): void {
+    this.mesh.count = 0;
+  }
+
+  add(p: Pose): void {
+    const i = this.mesh.count;
+    if (i >= this.capacity) return;
+    this.mesh.count = i + 1;
+    this.m.compose(p.pos, p.quat, this.scale.setScalar(p.size));
+    this.mesh.setMatrixAt(i, this.m);
+    this.anim.setXYZW(i, p.phase, p.amp, p.yaw, p.pitch);
+    this.act.setXYZW(i, p.jaw, p.grab, p.legPhase, p.legAmp);
+    this.tint.setXYZ(i, p.tint.r, p.tint.g, p.tint.b);
+  }
+
+  end(): void {
+    this.mesh.visible = this.mesh.count > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.anim.needsUpdate = this.act.needsUpdate = this.tint.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.maps.dispose();
+    this.geometry.dispose();
+    this.material.dispose();
+    this.depth.dispose();
+    this.mesh.dispose();
+  }
+}

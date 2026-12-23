@@ -41,10 +41,10 @@ export async function createSeabed(pipeline: Pipeline, scene: THREE.Scene, field
   sun.color.copy(water.spec.sunColor);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(pipeline.quality.shadowSize);
-  const box = 46;
+  const box = 30;
   Object.assign(sun.shadow.camera, { left: -box, right: box, top: box, bottom: -box, near: 1, far: 260 });
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.12;
+  sun.shadow.bias = -0.0009;
+  sun.shadow.normalBias = 0.05;
   sun.layers.enableAll();
   scene.add(sun, sun.target);
 
@@ -110,6 +110,7 @@ export async function createSeabed(pipeline: Pipeline, scene: THREE.Scene, field
   });
 
   return {
+    light: uw,
     look,
     background: water.background,
     medium: water.medium,
