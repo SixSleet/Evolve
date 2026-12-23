@@ -22,6 +22,7 @@ const num = (k: string, d: number) => Number(params.get(k) ?? d);
 const scenes: Record<string, () => Promise<{ create(c: LabContext): LabScene | Promise<LabScene> }>> = {
   cell: () => import('./cell'),
   vent: () => import('./vent'),
+  reef: () => import('./reef'),
 };
 
 declare global {

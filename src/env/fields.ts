@@ -18,3 +18,20 @@ export function ventField(): Heightfield {
     return base + mound + crust * (0.6 + 0.4 * smoothstep(-6, 14, base)) + crack + ridged2(u, v, 30, 2, 51) * 0.7;
   });
 }
+
+/** Shallow reef: rippled sand channels between low mounds. Unit-free; the caller picks the tile size. */
+export function reefField(size = 260): Heightfield {
+  return new Heightfield(size, 512, (u, v) => {
+    const k = size / 260;
+    const wu = u + fbm2(u, v, 3, 2, 61) * 0.05;
+    const wv = v + fbm2(u, v, 3, 2, 62) * 0.05;
+    const base = fbm2(wu, wv, 2, 3, 63) * 9;
+    const d = worley2(wu, wv, 3, 64);
+    const mound = smoothstep(0.62, 0.12, d) * (9 + 5 * fbm2(u, v, 5, 3, 65));
+    const lump = Math.max(0, fbm2(u, v, 14, 3, 66)) * 3.4 * smoothstep(1, 6, mound);
+    // Wave ripples: crests run across the swell and fork where the noise bends them.
+    const phase = (wv * 34 + fbm2(u, v, 5, 2, 67) * 1.3) * Math.PI * 2;
+    const ripple = (1 - Math.abs(Math.sin(phase))) ** 1.4 * 0.42 * smoothstep(3.5, 0.5, mound);
+    return (base + mound + lump + ripple) * k;
+  });
+}

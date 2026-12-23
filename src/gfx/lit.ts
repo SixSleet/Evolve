@@ -118,7 +118,7 @@ ${h.fragmentPars ?? ''}`,
   s = s.replace(
     '#include <opaque_fragment>',
     `${h.final ?? ''}
-  gl_FragColor = vec4(outgoingLight, vViewPosition.z);`,
+  gl_FragColor = vec4(min(outgoingLight, vec3(400.0)), max(vViewPosition.z, 0.02));`,
   );
   s = s.replace('#include <tonemapping_fragment>', '').replace('#include <colorspace_fragment>', '');
   return s;
@@ -161,3 +161,51 @@ export const translucency = (thin: string, tint: string, power = 3.0) => /* glsl
     outgoingLight += directionalLights[0].color * RECIPROCAL_PI * through * (${thin}) * (${tint});
   }
   #endif`;
+
+/** Combine hooks: code is concatenated in order, occlusion terms multiply. */
+export function mergeHooks(...list: LitHooks[]): LitHooks {
+  const out: LitHooks = { uniforms: {} };
+  const keys = ['vertexPars', 'vertexLocal', 'vertexWorld', 'fragmentPars', 'albedo', 'surface', 'normal', 'sun', 'final'] as const;
+  const occ: string[] = [];
+  for (const h of list) {
+    Object.assign(out.uniforms!, h.uniforms);
+    for (const k of keys) if (h[k]) out[k] = out[k] ? `${out[k]}\n${h[k]}` : h[k]!;
+    if (h.occlusion) occ.push(`(${h.occlusion})`);
+  }
+  if (occ.length) out.occlusion = occ.join(' * ');
+  return out;
+}
+
+/** Tangent frame from screen-space derivatives (Schueler 2013), so scans need no tangent data. */
+export const TANGENT_FRAME = /* glsl */ `
+mat3 frame(vec3 n, vec3 p, vec2 uv) {
+  vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+  vec2 du1 = dFdx(uv), du2 = dFdy(uv);
+  vec3 dp2p = cross(dp2, n), dp1p = cross(n, dp1);
+  vec3 t = dp2p * du1.x + dp1p * du2.x;
+  vec3 b = dp2p * du1.y + dp1p * du2.y;
+  float inv = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+  return mat3(t * inv, b * inv, n);
+}`;
+
+/** Surface from a packed photogrammetry pair (see tools/fetch-models.mjs). */
+export function scannedHooks(color: THREE.Texture, detail: THREE.Texture, o: { tint?: THREE.Color; desaturate?: number; relief?: number; cutout?: boolean } = {}): LitHooks {
+  return {
+    uniforms: {
+      tScanC: { value: color },
+      tScanN: { value: detail },
+      uScanTint: { value: o.tint ?? new THREE.Color(1, 1, 1) },
+      uScan: { value: new THREE.Vector2(o.desaturate ?? 0, o.relief ?? 1) },
+    },
+    vertexPars: 'varying vec2 vScan;',
+    vertexLocal: 'vScan = uv;',
+    fragmentPars: `varying vec2 vScan; uniform sampler2D tScanC, tScanN; uniform vec3 uScanTint; uniform vec2 uScan; vec4 sCol, sDet;\n${TANGENT_FRAME}`,
+    albedo: `sCol = texture2D(tScanC, vScan); sDet = texture2D(tScanN, vScan);
+      ${o.cutout ? 'if (sCol.a < 0.45) discard;' : ''}
+      vec3 sa = sCol.rgb * sCol.rgb;
+      diffuseColor.rgb *= mix(sa, vec3(dot(sa, vec3(0.3, 0.6, 0.1))), uScan.x) * uScanTint;`,
+    surface: 'roughnessFactor = sDet.b;',
+    normal: 'vec2 sxy = (sDet.xy * 2.0 - 1.0) * uScan.y; normal = normalize(frame(normal, -vViewPosition, vScan) * vec3(sxy, sqrt(max(0.05, 1.0 - dot(sxy, sxy)))));',
+    occlusion: 'sDet.a',
+  };
+}
