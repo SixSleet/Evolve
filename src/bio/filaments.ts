@@ -64,7 +64,7 @@ export class Filaments {
         attribute vec4 aSide;  // xyz, mode
         attribute vec4 aWave;  // amplitude, waves, rate, phase
         attribute vec4 aTint;  // rgb, unused
-        uniform float uTime;
+        uniform float uTime, uPixel;
         varying vec3 vN, vW, vTint;
         varying float vU, vZ;
         vec3 centre(float u) {
@@ -102,7 +102,7 @@ export class Filaments {
           float r = aDir.w * (1.0 - 0.45 * u);
           vec4 mv = viewMatrix * vec4(c, 1.0);
           // Never thinner than about a pixel; fade instead of shimmering.
-          float px = -mv.z * 0.00085;
+          float px = -mv.z * uPixel * 0.8;
           vU = min(1.0, r / px);
           r = max(r, px);
           vec3 w = c + n * r;

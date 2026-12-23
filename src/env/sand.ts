@@ -1,0 +1,136 @@
+import * as THREE from 'three';
+import { Rng } from '../core/rng';
+import { fbm2 } from '../core/tilenoise';
+import { scan } from '../gfx/assets';
+import { lit, translucency } from '../gfx/lit';
+import { LAYER, type Pipeline } from '../gfx/pipeline';
+import type { Layout } from '../sim/layout';
+import type { Environment } from './environment';
+import { ceiling, MicroKit } from './microkit';
+import { instances, wrapped, type Placement } from './scatter';
+import { Terrain } from './terrain';
+
+/** A worn grain: a ball cut by random planes, corners rounded by years of surf. */
+function grain(rng: Rng, detail: number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, detail);
+  const cuts = Array.from({ length: 15 }, () => ({ n: new THREE.Vector3(rng.gauss(), rng.gauss(), rng.gauss()).normalize(), d: rng.range(0.7, 0.98) }));
+  const pos = g.getAttribute('position'), v = new THREE.Vector3(), seed = rng.int(500);
+  const stretch = new THREE.Vector3(rng.range(0.92, 1.1), rng.range(0.8, 0.98), rng.range(0.88, 1.06));
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    let r = 1.05;
+    for (const c of cuts) {
+      const k = v.dot(c.n);
+      if (k > 0.05) {
+        // Smooth minimum keeps the edges soft.
+        const p = c.d / k, h = Math.max(0.07 - Math.abs(r - p), 0) / 0.07;
+        r = Math.min(r, p) - h * h * 0.0175;
+      }
+    }
+    const u = Math.atan2(v.z, v.x) / 6.2832 + 0.5, w = v.y * 0.5 + 0.5;
+    r += fbm2(u, w, 5, 4, seed) * 0.05;
+    // Conchoidal chips along the edges.
+    r -= Math.max(0, fbm2(u, w, 9, 2, seed + 9) - 0.18) * 0.22;
+    pos.setXYZ(i, v.x * r * stretch.x, v.y * r * stretch.y, v.z * r * stretch.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Stage 3: the water between grains of quartz sand. One unit is ten micrometres. */
+export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout: Layout): Promise<Environment> {
+  const { field } = layout;
+  const rng = new Rng(303);
+  const kit = new MicroKit(pipeline, scene, field, {
+    keyDir: [0.34, 0.84, -0.42],
+    key: new THREE.Color(1.5, 1.32, 1.02).multiplyScalar(2.7),
+    sky: new THREE.Color(0.2, 0.44, 0.5),
+    ground: new THREE.Color(0.035, 0.028, 0.018),
+    glow: new THREE.Color(0.5, 0.33, 0.14),
+    haze: 0.0082,
+    lamp: 1.9,
+    ambient: 0.62,
+    bounce: new THREE.Color(0.7, 0.5, 0.28),
+    dust: [{ count: 1200, range: 36, size: [0.012, 0.12], colorA: new THREE.Color(1, 0.95, 0.8), colorB: new THREE.Color(0.75, 0.95, 0.8), drift: new THREE.Vector3(0.1, 0.04, 0.05), swirl: 0.9, brightness: 1.3, haze: 0.02 }],
+  });
+
+  const base = await scan('moon_macro_01');
+  const film = await scan('coral_ground_02');
+  const terrain = new Terrain({
+    field, color: base.color, detail: base.detail, repeat: 38, tint: new THREE.Color(1.15, 0.8, 0.48), desaturate: 0.35, relief: 1.3, roughness: [0.3, 0.9],
+    hooks: {
+      albedo: /* glsl */ `
+        // Biofilm fills the gaps between the grains.
+        float gap = smoothstep(0.75, 0.3, gOpen + (gCol.a - 0.5) * 0.4);
+        diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.5, 0.52, 0.46), vec3(0.05, 0.05, 0.02), gap * 0.85);
+        float patchy = smoothstep(0.45, 0.8, vnoise(vWPos.xz * 0.045));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.8, 0.35), patchy * 0.7);`,
+      surface: 'roughnessFactor = mix(roughnessFactor, 0.25, smoothstep(0.7, 0.3, gOpen));',
+      final: translucency('0.3 * gOpen', 'diffuseColor.rgb', 2.4),
+    },
+  });
+  scene.add(terrain.mesh);
+  kit.own(terrain);
+
+  // Grains you can hide behind, and the bed they rest on. Most are quartz; a few are garnet, magnetite or feldspar.
+  const rocks = layout.rocks.filter((r) => r.kind === 'grain');
+  const kinds = 5, half = field.size / 2;
+  const mineral = (m: number) =>
+    m < 11 ? new THREE.Color(1, 0.95, 0.86) : m < 15 ? new THREE.Color(1, 0.74, 0.42) : m < 17 ? new THREE.Color(0.8, 0.26, 0.22) : m < 18 ? new THREE.Color(0.06, 0.06, 0.07) : new THREE.Color(0.95, 0.72, 0.62);
+  const spin = () => new THREE.Quaternion().setFromEuler(new THREE.Euler(rng.range(0, 6.28), rng.range(0, 6.28), rng.range(0, 6.28)));
+  const sets: { geo: THREE.BufferGeometry; items: Placement[]; glassy: boolean }[] = [];
+  for (let k = 0; k < kinds; k++) {
+    sets.push({
+      geo: grain(rng, pipeline.quality.shadowSize >= 2048 ? 22 : 14),
+      glassy: true,
+      items: rocks.filter((_, i) => i % kinds === k).map((r) => ({
+        pos: new THREE.Vector3(r.x, r.y + r.r * 0.5, r.z), quat: spin(), scale: new THREE.Vector3(r.r, r.r, r.r).multiplyScalar(1.04), color: mineral(r.variant % 20),
+      })),
+    });
+    const bed: Placement[] = [];
+    for (let i = 0; i < 150; i++) {
+      const x = rng.range(-half, half), z = rng.range(-half, half), r = 2.2 + 6.5 * rng.next() ** 1.7;
+      bed.push({ pos: new THREE.Vector3(x, field.height(x, z) - r * rng.range(0.05, 0.5), z), quat: spin(), scale: new THREE.Vector3(r, r, r), color: mineral(rng.int(20)).multiplyScalar(rng.range(0.7, 1.05)) });
+    }
+    sets.push({ geo: grain(rng, 7), items: bed, glassy: false });
+  }
+  for (const { geo, items, glassy } of sets) {
+    const hooks = wrapped({
+      uniforms: { tDet: { value: base.detail }, tCol: { value: base.color }, tFilm: { value: film.color }, tBackdrop: pipeline.backdrop, uResolution: pipeline.resolution, tNoise3: kit.world.uniforms.tNoise },
+      vertexPars: 'varying vec3 vO, vOn;',
+      vertexLocal: 'vO = position * 2.0; vOn = normal;',
+      fragmentPars: /* glsl */ `varying vec3 vO, vOn; uniform sampler2D tDet, tCol, tFilm, tBackdrop; uniform vec2 uResolution; uniform highp sampler3D tNoise3;
+        vec4 gd; float gFilm;
+        vec4 tri(sampler2D t, vec3 p, vec3 w) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }`,
+      albedo: /* glsl */ `
+        vec3 tw = pow(abs(normalize(vOn)), vec3(5.0)); tw /= tw.x + tw.y + tw.z;
+        gd = tri(tDet, vO * 0.42, tw);
+        vec4 gc = tri(tCol, vO * 0.42, tw);
+        float cloud = texture(tNoise3, vO * 0.32).r;
+        // Bacteria and algae settle where the surface is pitted.
+        gFilm = smoothstep(0.5, 0.72, texture(tNoise3, vO * 0.21 + 0.3).g + (0.5 - gd.w) * 0.5) * 0.85;
+        vec3 fl = tri(tFilm, vO * 0.6, tw).rgb;
+        diffuseColor.rgb *= (0.42 + 0.35 * gc.r) * (0.75 + 0.5 * cloud);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.05) * (0.4 + 1.6 * fl.g), gFilm);`,
+      surface: 'roughnessFactor = mix(0.12 + 0.5 * gd.z, 0.6, gFilm);',
+      normal: 'normal = normalize(normal + (gd.x - 0.5) * 1.5 * normalize(dFdx(vViewPosition) + 1e-6) + (gd.y - 0.5) * 1.5 * normalize(dFdy(vViewPosition) + 1e-6));',
+      occlusion: '(0.55 + 0.45 * gd.w)',
+      final: /* glsl */ `
+        // Quartz is glass with a scratched skin: part of what you see is the light behind it.
+        vec2 suv = gl_FragCoord.xy / uResolution;
+        float face = abs(dot(normal, normalize(vViewPosition)));
+        vec3 behind = textureLod(tBackdrop, clamp(suv - normal.xy * 0.16 * vec2(uResolution.y / uResolution.x, 1.0), 0.003, 0.997), 3.2 + 1.5 * gd.z).rgb;
+        float clearK = ${glassy ? '1.0' : '0.0'} * (1.0 - gFilm) * smoothstep(0.05, 0.5, max(diffuseColor.r, diffuseColor.b)) * (0.25 + 0.4 * face);
+        outgoingLight = mix(outgoingLight, behind * (0.35 + diffuseColor.rgb * 1.5) + outgoingLight * 0.4, clearK);
+        ${translucency('0.75 * (1.0 - 0.5 * gFilm)', 'diffuseColor.rgb * vec3(1.1, 0.95, 0.75)', 1.4)}`,
+    });
+    const mat = lit(new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0 }), hooks);
+    const mesh = instances(geo, mat, items, { hooks });
+    if (glassy) mesh.layers.set(LAYER.translucent);
+    scene.add(mesh);
+    kit.own({ dispose: () => { geo.dispose(); mat.dispose(); mesh.dispose(); } });
+  }
+  scene.add(ceiling(kit, layoutTop, new THREE.Color(1, 1, 1)));
+  return kit.finish({ clock: (c) => kit.daylight(Math.max(0, c.sun) ** 0.7) });
+}
+const layoutTop = 74;

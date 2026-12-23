@@ -24,6 +24,7 @@ const scenes: Record<string, () => Promise<{ create(c: LabContext): LabScene | P
   vent: () => import('./vent'),
   reef: () => import('./reef'),
   fish: () => import('./fish'),
+  play: () => import('./play'),
 };
 
 declare global {

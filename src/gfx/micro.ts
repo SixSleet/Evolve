@@ -28,6 +28,8 @@ export class MicroWorld {
     uGlowDir: { value: new THREE.Vector3(0, -1, 0) },
     uTime: { value: 0 },
     tNoise: { value: noiseVolume() as THREE.Data3DTexture | null },
+    /** Size of a pixel at distance 1. */
+    uPixel: { value: 0.0014 },
   };
   private readonly invProj = { value: new THREE.Matrix4() };
   private readonly camWorld = { value: new THREE.Matrix4() };
@@ -35,7 +37,9 @@ export class MicroWorld {
   /** Rising columns: x, z, radius, strength. */
   readonly plumes = Array.from({ length: PLUMES }, () => new THREE.Vector4(0, 0, 1, 0));
   readonly plumeColor = { value: new THREE.Color(1, 0.6, 0.3) };
-  readonly plumeBase = { value: 0 };
+  /** Height of the opening and phase of the sway, matching sim/conditions.ts. */
+  readonly plumeSway = Array.from({ length: PLUMES }, () => new THREE.Vector2());
+  readonly plumeTime = { value: 0 };
   readonly background: THREE.ShaderMaterial;
   readonly medium: THREE.ShaderMaterial;
 
@@ -55,7 +59,8 @@ export class MicroWorld {
         uHaze: this.haze,
         uPlumes: { value: this.plumes },
         uPlumeColor: this.plumeColor,
-        uPlumeBase: this.plumeBase,
+        uPlumeB: { value: this.plumeSway },
+        uPlumeTime: this.plumeTime,
       },
       { PLUMES },
     );

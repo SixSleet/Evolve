@@ -3,22 +3,19 @@ import { CellBody, defaultForm } from '../bio/cell';
 import { Filaments } from '../bio/filaments';
 import { MicrobeSwarm, type Microbe } from '../bio/microbes';
 import { Rng } from '../core/rng';
-import { ventField } from '../env/fields';
+import { layoutOf } from '../sim/layout';
 import { createVent } from '../env/vent';
 import type { LabContext, LabScene } from './lab';
 
 export async function create({ pipeline, camera, params }: LabContext): Promise<LabScene> {
   const num = (k: string, d: number) => Number(params.get(k) ?? d);
   const scene = new THREE.Scene();
-  const field = ventField();
-  const env = await createVent(pipeline, scene, field);
+  const layout = layoutOf('vent');
+  const field = layout.field;
+  const env = await createVent(pipeline, scene, layout);
   const world = env.world!;
   const x = num('x', 6), z = num('z', 14);
   const pos = new THREE.Vector3(x, field.height(x, z) + num('h', 5.5), z);
-  for (let i = 0; i < 4; i++) {
-    const a = i * 1.7 + 0.6;
-    world.plumes[i]!.set(pos.x + Math.cos(a) * (18 + i * 13), pos.z + Math.sin(a) * (18 + i * 13), 5 + i, 0.16);
-  }
   const form = defaultForm();
   form.halfAxis = 0.5;
   const cell = new CellBody(pipeline, world, form);
@@ -54,6 +51,7 @@ export async function create({ pipeline, camera, params }: LabContext): Promise<
       camera.lookAt(pos.x, pos.y + 0.3, pos.z);
       camera.updateMatrixWorld();
       const focus = dist - 0.8;
+      env.clock!({ t, day: 0.5, sun: 1, age: 0 });
       env.update(camera, pos, t, focus);
       cell.update(pos, quat, 1, camera);
       fil.begin();

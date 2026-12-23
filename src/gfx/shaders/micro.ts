@@ -59,24 +59,32 @@ uniform mat4 uCamWorld;
 uniform float uHaze;
 uniform vec4 uPlumes[PLUMES]; // x, z, radius, strength
 uniform vec3 uPlumeColor;
-uniform float uPlumeBase;
+uniform vec2 uPlumeB[PLUMES]; // height of the opening, phase of the sway
+uniform float uPlumeTime;
 ${MICRO_LIGHT}
-/** Light scattered by a rising column of warm fluid: a vertical Gaussian tube, integrated in closed form. */
-float plume(vec4 P, vec3 ro, vec3 rd, float dist) {
+/** Light scattered by a rising column of warm fluid: a leaning Gaussian tube, integrated in closed form. */
+float plume(vec4 P, vec2 B, vec3 ro, vec3 rd, float dist) {
   if (P.w <= 0.0) return 0.0;
-  vec2 o = ro.xz - P.xy;
   vec2 d = rd.xz;
   float a = max(dot(d, d), 1e-4);
+  vec2 o = ro.xz - P.xy;
   float t = clamp(-dot(o, d) / a, 0.0, dist);
+  // The axis leans further the higher it rises; two refinements find the closest approach.
+  for (int k = 0; k < 2; k++) {
+    float h = max(ro.y + rd.y * t - B.x, 0.0);
+    vec2 ax = 0.16 * h * vec2(sin(uPlumeTime * 0.11 + B.y + h * 0.045), cos(uPlumeTime * 0.09 + B.y * 1.7 + h * 0.038));
+    o = ro.xz - P.xy - ax;
+    t = clamp(-dot(o, d) / a, 0.0, dist);
+  }
   vec3 q = ro + rd * t;
-  float w = P.z * (1.0 + 0.02 * max(q.y - uPlumeBase, 0.0));
+  float w = P.z * (1.0 + 0.022 * max(q.y - B.x, 0.0));
   vec2 c = o + d * t;
   float swirl = texture(tNoise, vec3(q.xz * 0.02, q.y * 0.012 - uTime * 0.035)).r - 0.5;
-  c += swirl * w * 1.4;
+  c += swirl * w * 1.1;
   float g = exp(-dot(c, c) / (w * w));
   float detail = texture(tNoise, vec3(q.x * 0.045, q.y * 0.03 - uTime * 0.09, q.z * 0.045)).r;
   float len = min(1.77 * w / sqrt(a), dist);
-  return P.w * g * len / P.z * (0.25 + 1.5 * detail * detail) * smoothstep(0.0, 0.25 * w, dist);
+  return P.w * g * len / P.z * (0.25 + 1.5 * detail * detail) * smoothstep(0.0, 0.25 * w, dist) * smoothstep(B.x - 6.0, B.x + 2.0, q.y);
 }
 void main() {
   vec4 s = texture2D(tScene, vUv);
@@ -88,7 +96,7 @@ void main() {
   vec3 bg = microBackground(d);
   vec3 c = s.rgb * t + bg * (1.0 - t);
   float glow = 0.0;
-  for (int i = 0; i < PLUMES; i++) glow += plume(uPlumes[i], cameraPosition, d, min(dist, 160.0));
+  for (int i = 0; i < PLUMES; i++) glow += plume(uPlumes[i], uPlumeB[i], cameraPosition, d, min(dist, 160.0));
   c += uPlumeColor * glow * (0.35 + 0.9 * pow(max(dot(d, uSunDir), 0.0), 2.0));
   gl_FragColor = vec4(c, s.a);
 }`;
@@ -333,7 +341,7 @@ void main() {
   vec4 clip = uViewProj * vec4(farW, 1.0);
   vec2 suv = clamp(clip.xy / clip.w * 0.5 + 0.5, 0.002, 0.998);
   // Slight dispersion towards the edge, as in any thick lens.
-  vec2 fringe = (suv - gl_FragCoord.xy / uResolution) * 0.045;
+  vec2 fringe = clamp((suv - gl_FragCoord.xy / uResolution) * 0.045, -0.0035, 0.0035);
   vec3 behind = vec3(
     textureLod(tBackdrop, clamp(suv + fringe, 0.002, 0.998), 1.2).r,
     textureLod(tBackdrop, suv, 1.2).g,

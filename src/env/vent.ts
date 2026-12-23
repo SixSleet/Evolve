@@ -6,13 +6,16 @@ import { globals } from '../gfx/globals';
 import { lit, translucency, type LitHooks } from '../gfx/lit';
 import { MicroWorld } from '../gfx/micro';
 import { defaultLook, LAYER, type Pipeline } from '../gfx/pipeline';
+import { plumeStrength } from '../sim/conditions';
+import type { Layout } from '../sim/layout';
 import { Dust } from './dust';
 import type { Environment } from './environment';
 import { alignUp, crystalGeometry, framboidGeometry, instances, wrapped, type Placement } from './scatter';
 import { Terrain } from './terrain';
 
 /** Stage 1: inside a pore of an alkaline hydrothermal vent. One unit is one micrometre. */
-export async function createVent(pipeline: Pipeline, scene: THREE.Scene, field: Heightfield): Promise<Environment> {
+export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout: Layout): Promise<Environment> {
+  const field: Heightfield = layout.field;
   globals.uTile.value = field.size;
   const rng = new Rng(77);
   const world = new MicroWorld({
@@ -195,6 +198,16 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, field: 
     look,
     background: world.background,
     medium: world.medium,
+    clock(c) {
+      world.plumeTime.value = c.t;
+      layout.plumes.forEach((p, i) => {
+        // Draw the copy of each column that is nearest to the viewer.
+        const x = p.x - field.size * Math.round((p.x - globals.uEye.value.x) / field.size);
+        const z = p.z - field.size * Math.round((p.z - globals.uEye.value.z) / field.size);
+        world.plumes[i]!.set(x, z, p.width, 0.16 * plumeStrength(p, c.t, c.age));
+        world.plumeSway[i]!.set(field.height(p.x, p.z), p.phase);
+      });
+    },
     update(camera, target, time, focus) {
       world.update(camera, time);
       globals.uTime.value = time;
