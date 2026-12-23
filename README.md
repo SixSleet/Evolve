@@ -73,4 +73,4 @@ https://sixsleet.github.io/Evolve/ is this repository, served by GitHub Pages as
 
 ## Credits
 
-Surface scans and rock models from [Poly Haven](https://polyhaven.com), CC0. Typeface [Archivo](https://github.com/Omnibus-Type/Archivo), SIL Open Font License 1.1. Rendering with [Three.js](https://threejs.org), MIT.
+Surface scans and rock models from [Poly Haven](https://polyhaven.com), CC0. Pictures of the mutations by Lorc, Delapouite and others at [game-icons.net](https://game-icons.net), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Typeface [Archivo](https://github.com/Omnibus-Type/Archivo), SIL Open Font License 1.1. Rendering with [Three.js](https://threejs.org), MIT.

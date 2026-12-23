@@ -21,6 +21,8 @@ function fullScreen(): HTMLElement | null {
   return b;
 }
 
+const link = (text: string, href: string) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+
 export function title(o: { saved: Run | null; settings: () => void; play: () => void; fresh: () => void; warning: string | null }): HTMLElement {
   const s = o.saved;
   return h('div', { class: 'title' },
@@ -32,7 +34,9 @@ export function title(o: { saved: Run | null; settings: () => void; play: () => 
         s ? button('Start a new life', o.fresh, 'quiet') : null, button('Settings', o.settings, 'quiet'), fullScreen()),
       s && !s.ending ? h('p', { class: 'dim' }, `${ago(yearOf(s))}, ${s.genome.length} ${s.genome.length === 1 ? 'mutation' : 'mutations'} in this lineage`) : null,
       o.warning ? h('p', { class: 'cost' }, o.warning) : null,
-      controlList()));
+      controlList(),
+      h('details', {}, h('summary', {}, 'Credits'), h('p', { class: 'dim' }, 'Pictures of the mutations: Lorc, Delapouite and others at ', link('game-icons.net', 'https://game-icons.net'), ', ', link('CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/'),
+        '. Surface scans and rocks: ', link('Poly Haven', 'https://polyhaven.com'), '. Typeface: ', link('Archivo', 'https://github.com/Omnibus-Type/Archivo'), '. Rendering: ', link('Three.js', 'https://threejs.org'), '.'))));
 }
 
 export function paused(o: { run: Run; settings: () => void; resume: () => void; genome: () => void; quit: () => void; stay: () => void }): HTMLElement {

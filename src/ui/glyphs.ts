@@ -1,0 +1,85 @@
+import type { LineageId } from '../sim/trees';
+import { svg } from './dom';
+import sheet from './glyphs.svg?url';
+
+/**
+ * A picture for every mutation. The drawings are from game-icons.net (CC BY 3.0), by Lorc, Delapouite and others.
+ * `npm run glyphs` puts the ones named here into glyphs.svg. A number after @ turns the drawing.
+ */
+export const GLYPHS: Record<LineageId, Record<string, string>> = {
+  luca: {
+    hyd2: 'molecule', hydFast: 'power-lightning', hydScarce: 'magnet', carbon: 'nested-hexagons', granules: 'grouped-drops', photosystem: 'sunbeams',
+    etherLipids: 'linked-rings', esterLipids: 'bubbles', tetraether: 'shieldcomb', sLayer: 'crystal-growth', murein: 'brick-wall',
+    pili: 'floating-tentacles', archaellum: 'whiplash', flagellum: 'boat-propeller', chemo: 'echo-ripples', skeleton: 'circle-cage',
+    crispr: 'virus', repair: 'dna1', mutator: 'breaking-chain', ribosomes: 'gears',
+  },
+  archaeon: {
+    actin: 'rope-coil', arms: 'interlaced-tentacles', escrt: 'scissors', coat: 'honeycomb', tubulin: 'straight-pipe',
+    syntrophy: 'divided-spiral', peptides: 'gooey-molecule', sugars: 'sugar-cane', slow: 'snail',
+    sod: 'lightning-dome', catalase: 'boiling-bubbles', aerophobe: 'radar-sweep', breathe: 'bubbles',
+    histones: 'wire-coil', hoard: 'dna2', antiviral: 'virus',
+  },
+  cyano: {
+    antenna: 'sun-radiations', carboxysome: 'nested-hexagons', clock: 'solar-time', lens: 'microscope-lens',
+    filament: 'pearl-necklace', tiny: 'scissors', vesicles: 'bubbles',
+    sunscreen: 'eclipse-flare', carotenoids: 'carrot', slime: 'dripping-goo', toxin: 'poison-cloud',
+    nitrogen: 'atom', copies: 'dna2', leaky: 'dripping-honey', survive: 'egg-defense',
+  },
+  protist: {
+    whip: 'whiplash', pseudopods: 'slow-blob', cilia: 'eyelashes',
+    collar: 'funnel', mouth: 'worm-mouth', lysosome: 'acid-blob', mitochondria: 'power-lightning', stolen: 'solid-leaf',
+    shell: 'fish-scales', harpoons: 'harpoon-chain', sterols: 'shieldcomb', cyst: 'egg-pod',
+    sex: 'hearts', signals: 'chat-bubble', glue: 'gooey-molecule', matrix: 'mesh-network',
+  },
+  alga: {
+    chlB: 'solid-leaf', pyrenoid: 'nested-hexagons', eyespot: 'eyeball', starch: 'wheat',
+    twin: 'whiplash', cellulose: 'brick-wall', clump: 'raspberry', joined: 'honeycomb', apical: 'sprout', rolling: 'mesh-ball',
+    soma: 'family-tree', screen: 'eclipse-flare', bitter: 'tongue', scavenge: 'magnet', eggs: 'egg-clutch', zygote: 'spiked-ball',
+  },
+  animal: {
+    bilateral: 'earth-worm', radial: 'sea-star', stingers: 'thorny-tentacle', medusa: 'jellyfish', cuticle: 'layered-armor', segments: 'caterpillar', legs: 'centipede', notochord: 'spinal-coil',
+    rasp: 'lamprey-mouth', gut: 'stomach', nerves: 'lightning-branches', eyespots: 'eyeball', muscle: 'biceps', blocks: 'fishbone',
+    burrow: 'dig-hole', flat: 'leaf-skeleton', blood: 'drop',
+  },
+  chordate: {
+    tailfin: 'whale-tail@90', keel: 'shark-fin', shoal: 'school-of-fish', heart: 'heart-organ',
+    lensEye: 'eyeball', ear: 'sound-waves', brain: 'brain',
+    crest: 'lightning-tree', arches: 'ribcage', jaws: 'shark-jaws', filter: 'funnel',
+    doubling: 'dna2', bone: 'fish-scales', mucus: 'gooey-impact', countershade: 'eclipse',
+  },
+  arthropod: {
+    biramous: 'feather', graspers: 'grasping-claws', mandibles: 'insect-jaws', legbases: 'spikes', flaps: 'paddles',
+    calcite: 'trilobite', enroll: 'swirled-shell', spines: 'spiked-shell', moult: 'beetle-shell',
+    compound: 'octogonal-eye', antennae: 'long-antennae-bug', headshield: 'bordered-shield',
+    plough: 'dig-hole', giant: 'resize', blueBlood: 'drop', bookGills: 'open-book',
+  },
+  fish: {
+    innerBone: 'fishbone', cartilage: 'broken-bone', denticles: 'fish-scales', plates: 'layered-armor', antibodies: 'healing-shield',
+    rayFins: 'tropical-fish', lobeFins: 'skeletal-hand', crescent: 'whale-tail@90', myelin: 'lightning-arc',
+    airSac: 'bubbles', lungs: 'lungs', swimBladder: 'life-buoy', bigGills: 'ribcage',
+    toothRows: 'shark-jaws', electro: 'electric', suction: 'angler-fish',
+  },
+  scorpion: {
+    pincers: 'crab-claw', spinyArms: 'spiked-tentacle', telson: 'spiked-tail', venom: 'scorpion-tail',
+    paddles: 'paddles', walkers: 'crab', slits: 'static-waves', sharpEyes: 'hunter-eyes',
+    gillTracts: 'bubbles', bookLungs: 'open-book', chamber: 'oyster',
+    waxy: 'honeycomb', colossus: 'resize', compact: 'convergence-target', mottled: 'chameleon-glyph', thick: 'layered-armor',
+  },
+  tetrapod: {
+    wrist: 'paw-print', digits: 'skeletal-hand', hips: 'pelvis-bone', eel: 'eel', finTail: 'whale-tail@90',
+    ribs: 'ribcage', throatPump: 'frog', spiracles: 'wind-hole', noGills: 'lungs',
+    neck: 'spinal-coil', topEyes: 'evil-eyes', snout: 'croc-jaws', stapes: 'sound-waves',
+    keratin: 'dorsal-scales', moistSkin: 'salamander', urea: 'kidneys',
+  },
+  arachnid: {
+    stance: 'long-legged-spider', hydraulic: 'water-bolt', claws: 'claws',
+    sealedLungs: 'open-book', tubes: 'lightning-branches', wax: 'honeycomb', dryWaste: 'crystal-cluster',
+    hairs: 'hair-strands', soup: 'acid-blob', fangs: 'fangs', stinger: 'scorpion-tail', silk: 'spider-web',
+    packets: 'grouped-drops', brood: 'egg-clutch', tough: 'beetle-shell', big: 'resize',
+  },
+};
+
+export function glyph(lineage: LineageId, id: string): SVGSVGElement {
+  const [name, turn] = (GLYPHS[lineage][id] ?? 'dna1').split('@');
+  return svg('svg', { viewBox: '0 0 512 512', class: 'glyph', 'aria-hidden': 'true' }, svg('use', { href: `${sheet}#${name}`, ...(turn ? { transform: `rotate(${turn} 256 256)` } : {}) }));
+}

@@ -260,6 +260,15 @@ async function controls() {
   await page.keyboard.press('e');
   say(await until(() => window.__game.mode === 'evolve'), 'a grown cell can divide');
   await until(() => document.querySelector('.node.offer'));
+  await page.waitForTimeout(500);
+  const helix = await get(() => {
+    const c = document.querySelector('.sheet canvas'), px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, nodes = [...document.querySelectorAll('.node')];
+    let painted = 0;
+    for (let i = 3; i < px.length; i += 4) if (px[i] > 40) painted++;
+    const inside = (n) => { const r = n.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; };
+    return { painted: Math.round((painted / (c.width * c.height)) * 100), nodes: nodes.length, pictures: nodes.filter((n) => n.querySelector('use')?.getBoundingClientRect().width > 4).length, inside: nodes.filter(inside).length };
+  });
+  say(helix.painted > 3 && helix.pictures === helix.nodes && helix.inside === helix.nodes, 'the mutations sit on a double helix, each with its picture', JSON.stringify(helix));
   await get(() => document.querySelector('.node.offer').click());
   await page.waitForTimeout(300);
   await p.shot('tree');

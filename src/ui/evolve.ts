@@ -4,73 +4,15 @@ import { LINEAGES, type Transition } from '../sim/lineages';
 import { mutation, openRoads, roadsClosedBy, type Run } from '../sim/run';
 import { TRAIT_LABEL, type Traits, type TraitKey } from '../sim/traits';
 import { TREES } from '../sim/trees';
-import { fill, h, svg, uiScale } from './dom';
+import { fill, h, uiScale } from './dom';
+import { glyph } from './glyphs';
+import { coil, paint, type Helix } from './helix';
 import { icon } from './icons';
 import { price } from './skills';
 
 const KIND: Record<Mutation['kind'], string> = {
   point: 'Point mutation', duplication: 'Gene duplication', regulatory: 'Change in a gene switch', loss: 'Gene loss', transfer: 'Gene picked up from a neighbour', symbiosis: 'Living partner taken in', genome: 'Whole genome copied',
 };
-
-interface Spot { m: Mutation; x: number; y: number }
-interface Plan { spots: Spot[]; width: number; height: number; heads: { name: string; x: number; y: number; w: number }[]; box: number }
-interface Limb { name: string; cols: number; top: number; cells: { m: Mutation; col: number; row: number }[] }
-const ROW = 70, GAP = 20, TALL = 46, FOOT = 34, NARROW = 97;
-
-/** One branch on its own. Every chain keeps its own columns, so lines never pass behind a mutation they have nothing to do with. */
-function limb(tree: Tree, id: string, name: string): Limb {
-  const mine = tree.nodes.filter((n) => n.branch === id);
-  const parent = (m: Mutation) => m.needs?.find((n) => mine.some((x) => x.id === n));
-  const kids = (n: string) => mine.filter((m) => parent(m) === n);
-  const cells: Limb['cells'] = [];
-  let col = 0, top = 0;
-  const place = (m: Mutation, row: number): number => {
-    top = Math.max(top, row);
-    const at = kids(m.id).map((k) => place(k, row + 1));
-    const mine = at.length ? (at[0]! + at[at.length - 1]!) / 2 : col++;
-    cells.push({ m, col: mine, row });
-    return mine;
-  };
-  const roots = mine.filter((m) => !parent(m));
-  for (const r of roots.filter((m) => kids(m.id).length)) place(r, 0);
-  // Lone mutations share a column.
-  const single = roots.filter((m) => !kids(m.id).length);
-  const stack = Math.max(2, Math.ceil(single.length / Math.max(1, Math.round(single.length / 3.4))));
-  single.forEach((m, i) => {
-    top = Math.max(top, i % stack);
-    cells.push({ m, col: col + Math.floor(i / stack), row: i % stack });
-  });
-  return { name, cols: col + Math.ceil(single.length / stack), top, cells };
-}
-
-/** Branches side by side, growing upwards, in as many rows as the window needs. */
-export function arrange(tree: Tree, room: number): Plan {
-  const limbs = tree.branches.map((b) => limb(tree, b.id, b.name));
-  const span = (l: Limb[]) => l.reduce((s, x) => s + x.cols, 0);
-  const fits = (l: Limb[], w: number) => span(l) * w + GAP * (l.length - 1) + 8 <= room;
-  const lines: Limb[][] = [[]];
-  for (const l of limbs) {
-    const line = lines[lines.length - 1]!;
-    if (line.length && !fits([...line, l], NARROW)) lines.push([l]);
-    else line.push(l);
-  }
-  const w = Math.min(158, Math.max(NARROW, Math.min(...lines.map((l) => (room - GAP * (l.length - 1) - 8) / span(l)))));
-  const spots: Spot[] = [], heads: Plan['heads'] = [];
-  let y = 8, width = 0;
-  const wide = Math.max(...lines.map((l) => span(l) * w + GAP * (l.length - 1)));
-  for (const line of lines) {
-    const base = y + (Math.max(...line.map((l) => l.top)) + 1) * ROW;
-    let x = 4 + (wide - span(line) * w - GAP * (line.length - 1)) / 2;
-    for (const l of line) {
-      for (const c of l.cells) spots.push({ m: c.m, x: x + (c.col + 0.5) * w, y: base - c.row * ROW - TALL / 2 });
-      heads.push({ name: l.name, x, y: base + 5, w: l.cols * w });
-      x += l.cols * w + GAP;
-    }
-    width = Math.max(width, wide + 8);
-    y = base + FOOT;
-  }
-  return { spots, width, height: y, heads, box: w - 9 };
-}
 
 const SHARE = new Set<TraitKey>(['armour', 'stealth', 'immunity', 'shade', 'support', 'skin', 'swim', 'oxygen']);
 
@@ -141,8 +83,8 @@ export class EvolveScreen {
     requestAnimationFrame(() => {
       this.drawTree();
       this.hooks.preview(run.genome);
-      // Start at the root, and bring the mutations on offer into view.
-      this.map.scrollTop = this.map.scrollHeight;
+      // Start at the top, and bring the mutations on offer into view.
+      this.map.scrollTop = 0;
       const first = this.map.querySelector<HTMLElement>('.node.offer');
       first?.scrollIntoView({ block: 'nearest', inline: 'center' });
       (first ?? this.map).focus({ preventScroll: true });
@@ -178,59 +120,55 @@ export class EvolveScreen {
   }
 
   private drawTree(): void {
-    const tree: Tree = TREES[this.run.lineage];
-    const room = this.map.clientWidth || (innerWidth * 0.6) / uiScale();
-    const { spots, width, height, heads, box } = arrange(tree, room);
+    const tree: Tree = TREES[this.run.lineage], { lineage, genome } = this.run;
+    const room = this.map.clientWidth || (innerWidth * 0.6) / uiScale(), tall = this.map.clientHeight || (innerHeight * 0.85) / uiScale();
+    const q = coil(tree, room - 4, tall - 4);
     // On a wide screen the body stands between the tree and the details, otherwise above the details.
-    this.gap = (room - width) * uiScale();
+    this.gap = (room - q.width) * uiScale();
     this.el.classList.toggle('wide', this.gap > 300);
-    this.el.style.setProperty('--tree', `${width * uiScale()}px`);
-    const at = (id: string) => spots.find((s) => s.m.id === id)!;
-    const lines = svg('svg', { width, height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true' });
-    for (const s of spots)
-      for (const n of s.m.needs ?? []) {
-        const a = at(n);
-        const lit = this.run.genome.includes(n) && (this.run.genome.includes(s.m.id) || this.state(tree, s.m) === 'offer');
-        if (Math.abs(s.y - a.y) < 2) {
-          lines.append(svg('path', { d: `M${a.x} ${a.y - TALL / 2} q${(s.x - a.x) / 2} -30 ${s.x - a.x} 0`, class: `need ${lit ? 'lit' : ''} ${this.state(tree, s.m)}` }));
-          continue;
-        }
-        const up = s.y < a.y ? 1 : -1;
-        const y0 = a.y - (up * TALL) / 2, y1 = s.y + (up * TALL) / 2, mid = (y0 + y1) / 2;
-        lines.append(svg('path', { d: `M${a.x} ${y0} C${a.x} ${mid} ${s.x} ${mid} ${s.x} ${y1}`, class: `need ${lit ? 'lit' : ''} ${this.state(tree, s.m)}` }));
-      }
-    const seen = new Set<string>();
-    for (const s of spots)
-      for (const x of s.m.excludes ?? []) {
-        const key = [s.m.id, x].sort().join();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const a = at(x);
-        // Either one or the other: neighbours are joined by a bar, distant rivals only while one of them is selected.
-        const near = Math.abs(a.y - s.y) < 2 && Math.abs(a.x - s.x) < box * 1.25;
-        const [l, r] = a.x < s.x ? [a, s] : [s, a];
-        lines.append(svg('path', {
-          d: near ? `M${l.x + box / 2} ${l.y} H${r.x - box / 2}` : `M${l.x} ${l.y - TALL / 2} Q${(l.x + r.x) / 2} ${Math.min(l.y, r.y) - TALL} ${r.x} ${r.y - TALL / 2}`,
-          class: `or ${near ? '' : 'far'}`, 'data-ends': `${s.m.id} ${x}`,
-        }));
-      }
+    this.el.style.setProperty('--tree', `${q.width * uiScale()}px`);
     const label: Record<string, string> = { have: 'in your genome', closed: 'closed', offer: 'on offer now', near: 'did not occur this time', far: 'needs earlier mutations' };
-    const nodes = spots.map((s) => {
-      const st = this.state(tree, s.m);
+    const nodes = q.seats.map((s) => {
+      const st = this.state(tree, s.m), left = s.side < 0;
+      const wants = st === 'far' ? (s.m.needs ?? []).filter((n) => !genome.includes(n)).map((n) => mutation(lineage, n).name) : [];
       return h('button', {
-        type: 'button', class: `node ${st} ${this.picked === s.m.id ? 'picked' : ''}`, 'data-id': s.m.id, 'aria-label': `${s.m.name}, ${label[st]}`, 'aria-pressed': this.picked === s.m.id ? 'true' : 'false',
-        style: { left: `${s.x - box / 2}px`, top: `${s.y - TALL / 2}px`, width: `${box}px`, height: `${TALL}px` }, onclick: () => this.pick(s.m.id),
-      }, s.m.name);
+        type: 'button', class: `node ${st} ${left ? 'left' : ''} ${this.picked === s.m.id ? 'picked' : ''}`, 'data-id': s.m.id, 'aria-label': `${s.m.name}, ${label[st]}`, 'aria-pressed': this.picked === s.m.id ? 'true' : 'false',
+        style: { top: `${s.y}px`, [left ? 'right' : 'left']: `${(left ? q.width - s.x : s.x) - q.r}px` }, onclick: () => this.pick(s.m.id),
+      }, h('i', { class: 'bead' }, glyph(lineage, s.m.id)), h('span', {}, s.m.name, wants.length ? h('small', {}, `needs ${wants.join(' and ')}`) : null));
     });
-    fill(this.map, h('div', { class: `sheet ${box < 101 ? 'tight' : ''}`, style: { width: `${width}px`, height: `${height}px` } }, lines, nodes,
-      heads.map((b) => h('span', { class: 'branch', style: { left: `${b.x}px`, width: `${b.w}px`, top: `${b.y}px` } }, b.name))));
+    const canvas = h('canvas', { 'aria-hidden': 'true', style: { width: `${q.width}px`, height: `${q.height}px` } });
+    // The strands run in opposite directions, so each end has one 5′ and one 3′.
+    const ends = ['5′', '3′', ...(q.turns.length % 2 ? ['3′', '5′'] : ['5′', '3′'])].map((t, i) =>
+      h('span', { class: 'end', style: { left: `${q.axis + (i % 2 ? 44 : -44)}px`, top: `${i < 2 ? 1 : q.height - 19}px` } }, t));
+    fill(this.map, h('div', { class: `sheet ${q.label < 120 || q.row < 44 ? 'tight' : ''}`, style: { width: `${q.width}px`, height: `${q.height}px`, '--r': `${q.r}px`, '--label': `${q.label}px` } }, canvas,
+      q.turns.map((u) => h('span', { class: 'branch', style: { right: `${q.width - q.axis + 50}px`, top: `${u.top + q.row * 0.06}px` } }, u.name)), nodes, ends));
+    this.animate(canvas, q, tree);
+  }
+
+  /** Repaints the helix while it is on screen. */
+  private animate(canvas: HTMLCanvasElement, q: Helix, tree: Tree): void {
+    const c = canvas.getContext('2d')!, k = Math.min(3, (devicePixelRatio || 1) * uiScale()), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    canvas.width = Math.round(q.width * k);
+    canvas.height = Math.round(q.height * k);
+    let last = -1e9, lost = 0, own: [number, number, number] | null = null, shown: string | null = null;
+    const draw = (now: number) => {
+      // Gone from the page, not only waiting to be put there.
+      if (!canvas.isConnected && ++lost > 90) return;
+      requestAnimationFrame(draw);
+      if (!canvas.isConnected || now - last < (still && shown === this.picked ? Infinity : 30)) return;
+      last = now;
+      shown = this.picked;
+      own ??= (getComputedStyle(canvas).color.match(/[\d.]+/g) ?? ['154', '220', '174']).slice(0, 3).map(Number) as [number, number, number];
+      c.setTransform(k, 0, 0, k, 0, 0);
+      paint(c, q, { state: (m) => this.state(tree, m), picked: this.picked, own }, still ? 0 : now / 1000);
+    };
+    requestAnimationFrame(draw);
   }
 
   private pick(id: string): void {
     this.hooks.tick();
     this.picked = id;
     this.drawRoads();
-    for (const l of Array.from(this.map.querySelectorAll('.or'))) l.classList.toggle('on', l.getAttribute('data-ends')!.split(' ').includes(id));
     for (const n of Array.from(this.map.querySelectorAll<HTMLElement>('.node'))) {
       const on = n.dataset.id === id;
       n.classList.toggle('picked', on);
@@ -264,7 +202,7 @@ export class EvolveScreen {
     const able = ABILITIES[run.lineage].find((a) => a.id === m.id);
     const missing = (m.needs ?? []).filter((x) => !run.genome.includes(x)).map((x) => mutation(run.lineage, x).name);
     fill(this.side,
-      h('h1', {}, m.name),
+      h('div', { class: `mutant ${st}` }, h('i', { class: 'bead' }, glyph(run.lineage, m.id)), h('h1', {}, m.name)),
       h('p', { class: 'gene' }, `${KIND[m.kind]} in ${m.gene}`), strand(m),
       h('p', { class: 'gain' }, m.gain), h('p', { class: 'cost' }, m.cost),
       able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${st === 'have' ? 'Action' : 'New action'}: ${able.label}`), able.text, ' ', h('span', {}, price(able)))) : null,

@@ -146,7 +146,9 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
       float grey = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
       diffuseColor.rgb = mix(diffuseColor.rgb, grey * vec3(0.72, 1.12, 0.3) * (0.75 + 0.5 * vnoise(vWPos.xz * 2.3)), crust * 0.85);
       diffuseColor.rgb *= 1.0 - 0.52 * gWet * smoothstep(-0.6, 0.0, vWPos.y);`,
-    surface: 'roughnessFactor = mix(roughnessFactor, 0.36, gWet * 0.8);',
+    surface: 'roughnessFactor = mix(roughnessFactor, 0.42, gWet * 0.8);',
+    // What shines on wet mud is a film of water, and water mirrors half as much as dry mineral does.
+    material: 'material.specularColor = mix(material.specularColor, vec3(0.02), gWet); material.specularColorBlended = mix(material.specularColorBlended, vec3(0.02), gWet);',
   };
   const terrain = new Terrain({ field, color: mud.color, detail: mud.detail, repeat: small ? 30 : 20, tint: C(1.12, 0.96, 0.72), desaturate: 0.2, relief: 1.15, roughness: [0.35, 0.95], far: 190, close: 0.85, hooks: mergeHooks(bed, shore) });
   terrain.mesh.layers.set(LAYER.opaque);

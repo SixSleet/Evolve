@@ -219,6 +219,14 @@ mutation tree: time runs upward, your line is the bright one, and closed branche
 names of what they became. A scale bar, as on any micrograph, always shows the true size of
 what you are looking at.
 
+**The mutation tree is a DNA double helix.** Each of its four branches fills half a turn, from one
+crossing to the next, and each mutation is a bead on one of the two strands. What needs something
+else sits below it. Two mutations that rule each other out face each other on one base pair with an
+"or" between them. The helix turns to the right, the strands run in opposite directions (5′ to 3′),
+and what the line already carries lights up its stretch of the strand. Every mutation has a picture,
+so the tree can be read at a glance. `src/ui/helix.ts` lays it out for any window and paints it,
+`src/ui/glyphs.ts` says which picture belongs to which mutation.
+
 On the right edge, opposite the column of time, is the column of water: coloured by what
 matters at each height here (heat, oxygen, light, ultraviolet), with a mark where you are. A
 click on it changes your depth. The menu around a thing branches off it like a small family
