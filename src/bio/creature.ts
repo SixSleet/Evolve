@@ -58,11 +58,13 @@ export interface Pose {
   grab: number;
   legPhase: number;
   legAmp: number;
+  /** Limbs and feelers drawn in against the body, 0..1. */
+  tuck: number;
   tint: THREE.Color;
 }
 
 export const restPose = (): Pose => ({
-  pos: new THREE.Vector3(), quat: new THREE.Quaternion(), size: 1, phase: 0, amp: 1, yaw: 0, pitch: 0, jaw: 0, grab: 0, legPhase: 0, legAmp: 0,
+  pos: new THREE.Vector3(), quat: new THREE.Quaternion(), size: 1, phase: 0, amp: 1, yaw: 0, pitch: 0, jaw: 0, grab: 0, legPhase: 0, legAmp: 0, tuck: 0,
   tint: new THREE.Color(1, 1, 1),
 });
 
@@ -71,7 +73,7 @@ attribute vec4 aBody;  // s, kind, phase, t
 attribute vec3 aPiv, aAxis, aKnee;
 attribute vec4 iAnim;  // phase, amplitude, yaw, pitch
 attribute vec4 iAct;   // jaw, grab, leg phase, leg amplitude
-attribute vec3 iTint;
+attribute vec4 iTint;  // colour, limbs drawn in
 uniform vec4 uWave, uFlap;
 uniform float uVertical;
 uniform vec3 uLeg;
@@ -132,23 +134,27 @@ void animate(inout vec3 p, inout vec3 n) {
     joint(p, n, aPiv, normalize(aAxis), a);
     joint(p, n, aPiv, normalize(cross(aAxis, p - aPiv) + 1e-5), 0.0);
   }
+  if (kind > 3.5 && kind < 6.5) p = mix(p, aPiv, iTint.w * 0.88);
 
   // Spine: a constant-curvature arc for steering plus a travelling wave for thrust.
   float l = 0.4 - s;
-  float ay = iAnim.z * l, ap = iAnim.w * l;
   float env = mix(uWave.y, uWave.z, pow(clamp(s, 0.0, 1.3), uWave.w)) * iAnim.y;
   float k = uWave.x * 6.2831853;
   float w = env * sin(k * s - iAnim.x);
   float dw = -env * k * cos(k * s - iAnim.x);
-  vec3 c = vec3(0.1 + l * (1.0 - (ay * ay + ap * ap) / 6.0), l * ap * 0.5, l * ay * 0.5);
-  float yaw = ay + (1.0 - uVertical) * atan(dw);
-  float pit = ap + uVertical * atan(dw);
   vec3 off = vec3(p.x - (0.5 - s), p.y + uVertical * w, p.z + (1.0 - uVertical) * w);
-  float cy = cos(yaw), sy = sin(yaw), cp = cos(pit), sp = sin(pit);
-  // Columns: forward, up, right after pitching then yawing the local frame.
-  vec3 F = vec3(cp * cy, sp, cp * sy), U = vec3(-sp * cy, cp, -sp * sy), R = vec3(-sy, 0.0, cy);
-  p = c + F * off.x + U * off.y + R * off.z;
-  n = F * n.x + U * n.y + R * n.z;
+  float th = atan(dw), ct = cos(th), st = sin(th);
+  // The wave tilts each slice about its own axis, then the arc carries the slice along: exact, so that a body can roll up.
+  vec3 F = vec3(ct, st * uVertical, st * (1.0 - uVertical));
+  vec3 U = vec3(-st * uVertical, mix(1.0, ct, uVertical), 0.0);
+  vec3 R = vec3(-st * (1.0 - uVertical), 0.0, mix(ct, 1.0, uVertical));
+  vec2 bend = iAnim.wz;  // curvature upwards and to the right
+  float K = length(bend), a = K * l;
+  vec2 to = K > 1e-3 ? bend / K : vec2(1.0, 0.0);
+  vec2 arc = K > 1e-3 ? vec2(sin(a), 1.0 - cos(a)) / K : vec2(l, 0.5 * K * l * l);
+  vec3 ax = vec3(0.0, -to.y, to.x);
+  p = vec3(0.1 + arc.x, arc.y * to) + turn(F * off.x + U * off.y + R * off.z, ax, a);
+  n = turn(F * n.x + U * n.y + R * n.z, ax, a);
 }`;
 
 export class Creature {
@@ -175,7 +181,7 @@ export class Creature {
     const attr = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(capacity * n), n).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('iAnim', (this.anim = attr(4)));
     g.setAttribute('iAct', (this.act = attr(4)));
-    g.setAttribute('iTint', (this.tint = attr(3)));
+    g.setAttribute('iTint', (this.tint = attr(4)));
     const hooks = mergeHooks(light, {
       uniforms: {
         tSkinC: { value: this.maps.color },
@@ -190,7 +196,7 @@ export class Creature {
         uSilver: { value: skin.silver },
       },
       vertexPars: VERTEX_PARS,
-      vertexLocal: 'vSkin = uv; vTint = iTint; animate(transformed, objectNormal);',
+      vertexLocal: 'vSkin = uv; vTint = iTint.rgb; animate(transformed, objectNormal);',
       vertexWorld: WORLD_WRAP,
       fragmentPars: `varying vec2 vSkin; varying vec3 vTint; uniform sampler2D tSkinC, tSkinN; uniform float uSilver; vec4 kCol, kDet;\n${TANGENT_FRAME.replace('mat3(t * inv, b * inv, n)', 'mat3(normalize(t + 1e-12), normalize(b + 1e-12), n)')}`,
       albedo: 'kCol = texture2D(tSkinC, vSkin); kDet = texture2D(tSkinN, vSkin); diffuseColor.rgb = kCol.rgb * kCol.rgb * vTint;',
@@ -247,7 +253,7 @@ export class Creature {
     this.mesh.setMatrixAt(i, this.m);
     this.anim.setXYZW(i, p.phase, p.amp, p.yaw, p.pitch);
     this.act.setXYZW(i, p.jaw, p.grab, p.legPhase, p.legAmp);
-    this.tint.setXYZ(i, p.tint.r, p.tint.g, p.tint.b);
+    this.tint.setXYZW(i, p.tint.r, p.tint.g, p.tint.b, p.tuck);
     this.inner?.add(p);
   }
 

@@ -164,7 +164,7 @@ export const ARACHNID: Tree = {
       gain: 'Lung pages sit in a pocket with one small opening. Air comes in, water stays in.',
       cost: 'Useless under water.',
       closes: 'There is no way back to breathing water.',
-      evidence: 'Chert from Rhynie in Scotland, 407 million years old, preserves book lungs down to single pages.',
+      evidence: 'Chert from Rhynie in Scotland, about 410 million years old, preserves book lungs down to single pages.',
       fx: { 'lungs+': 0.6, 'skin+': 0.16, 'gills*': 0.4 },
     },
     {

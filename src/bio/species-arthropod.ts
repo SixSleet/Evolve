@@ -228,4 +228,33 @@ export function millipede(): ArthropodForm {
   return f;
 }
 
-export const ARTHROPODS: Record<string, () => ArthropodForm> = { anomalocaris, trilobite, marrella, opabinia, stemArthropod, eurypterid, landArachnid, millipede };
+/** Springtail (*Rhyniella*, 407 million years old): six legs, a soft body, and a fork under the tail to jump with. */
+export function springtail(): ArthropodForm {
+  const f = defaultArthropod();
+  f.profile = [
+    [0, 0, 0.02, 0.016, 0.024, 2.1],
+    [0.04, 0.004, 0.06, 0.044, 0.062, 2.1],
+    [0.14, 0.004, 0.078, 0.058, 0.078, 2.1],
+    [0.21, 0, 0.056, 0.044, 0.056, 2.1],
+    [0.3, 0, 0.082, 0.06, 0.08, 2.1],
+    [0.55, 0.006, 0.108, 0.074, 0.1, 2.1],
+    [0.8, 0.004, 0.088, 0.062, 0.084, 2.1],
+    [0.95, 0, 0.042, 0.032, 0.042, 2.1],
+    [1, 0, 0.012, 0.012, 0.012, 2.1],
+  ];
+  f.segments = [0.22, 0.97, 8];
+  f.step = 0.006;
+  f.eyes = { s: 0.08, q: 0.26, radius: 0.014, stalk: 0, count: 1, flat: 0.8 };
+  f.legs = legSet({ from: 0.27, to: 0.47, count: 3, length: 0.27, radius: 0.0145, joints: 5, tuck: 0.1, taper: [0.9, 0.9] });
+  f.antennae = 0.3;
+  f.tail = { kind: 'spine', length: 0.17, width: 0.014 };
+  Object.assign(f.skin, {
+    back: rgb(0.2, 0.19, 0.24), flank: rgb(0.36, 0.33, 0.36), belly: rgb(0.55, 0.5, 0.48), accent: rgb(0.08, 0.07, 0.11), pattern: PATTERN.mottle, patternScale: 9, patternAmount: 0.5,
+    rough: [0.4, 0.62], thin: 0.3, ringRelief: 1.4, limbColor: rgb(0.44, 0.38, 0.36), limbJoints: 5, limbThin: 0.4, iris: rgb(0.02, 0.015, 0.02), hard: rgb(0.4, 0.34, 0.32),
+  });
+  f.motion.wave = [0.6, 0.002, 0.008, 1];
+  f.motion.leg = [0.42, 0.3, 0.3];
+  return f;
+}
+
+export const ARTHROPODS: Record<string, () => ArthropodForm> = { anomalocaris, trilobite, marrella, opabinia, stemArthropod, eurypterid, landArachnid, millipede, springtail };

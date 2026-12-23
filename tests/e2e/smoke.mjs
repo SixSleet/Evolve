@@ -206,6 +206,7 @@ async function controls() {
   await get(() => { const y = window.__game.world.you; y.biomass = 1; y.health = window.__game.world.body.maxHealth; });
   await page.keyboard.press('e');
   say(await until(() => window.__game.mode === 'evolve'), 'a grown cell can divide');
+  await until(() => document.querySelector('.node.offer'));
   await get(() => document.querySelector('.node.offer').click());
   await page.waitForTimeout(300);
   await p.shot('tree');
@@ -247,7 +248,7 @@ async function stages(list) {
 }
 
 const only = process.argv[2];
-const jobs = [['controls', controls], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])]].filter(([n]) => !only || n === only);
+const jobs = [['controls', controls], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['land', () => stages(['tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
 // Two at a time: every page draws in software, and more of them only slow each other down.
 const lane = async () => {
   for (let j; (j = jobs.shift()); ) await j[1]().catch((e) => say(false, j[0], e.message.split('\n')[0]));

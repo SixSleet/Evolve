@@ -13,6 +13,7 @@ import type { MicroWorld } from '../gfx/micro';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
 import type { Creature, World } from '../sim/world';
 import { microBody, neighbour, type MicroBody } from './micro-body';
+import { Puffs } from './puffs';
 import { aim, Anchor, type Mood, type StageView } from './stage-view';
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
@@ -37,7 +38,19 @@ interface ActorState {
   prey?: number;
   digest?: number;
   virus?: number;
+  /** Hairs and arms drawn in, 0..1. How round that makes the body, and how thick a wall it builds. */
+  shut?: number;
+  round?: number;
+  wall?: number;
+  /** Gas vesicles filled beyond the usual, 0..1. */
+  swell?: number;
 }
+
+/** How a cell closes itself off, by the gene that lets it. */
+const SHUT: Record<string, { round: number; wall: number }> = {
+  cyst: { round: 1, wall: 1 }, zygote: { round: 1, wall: 1 }, slow: { round: 0.8, wall: 0.3 }, shell: { round: 0, wall: 0 },
+};
+const POISON: Record<string, THREE.Color> = { cyano: C(0.66, 0.4, 0.84), alga: C(0.9, 0.74, 0.26) }, SAP = C(0.8, 0.82, 0.66);
 
 /** A detailed cell with its appendages and companions. */
 class Actor {
@@ -69,14 +82,20 @@ class Actor {
     const grow = (s.growth ?? 0) * 0.38;
     this.centre.copy(b.at).multiplyScalar(s.size).applyQuaternion(this.quat).add(s.pos);
 
-    cell.form.halfAxis = b.form.halfAxis + grow;
+    const shut = s.shut ?? 0, ball = shut * (s.round ?? 1), f = cell.form, o = b.form;
+    f.halfAxis = THREE.MathUtils.lerp(o.halfAxis + grow, 0.06 + grow * 0.4, ball);
+    f.taperFront = o.taperFront * (1 - ball);
+    f.taperRear = o.taperRear * (1 - ball);
+    f.wobble = o.wobble * (1 - ball);
+    f.wall = shut * (s.wall ?? 0);
+    f.density = o.density * (1 + 0.5 * f.wall);
     cell.split = smooth(0.45, 0.95, s.growth ?? 0);
     cell.divide = s.divide ?? 0;
     cell.glow = s.glow ?? 0;
     if (s.tint) cell.glowTint.copy(s.tint);
     cell.bendZ = THREE.MathUtils.clamp(s.bend * 0.03, -0.14, 0.14) / (0.6 + cell.form.halfAxis);
     const list = (cell.organelles.length = 0, cell.organelles);
-    for (const o of this.fixed) list.push(o);
+    for (const o of this.fixed) list.push(s.swell && o.kind === ORGANELLE.vacuole ? { ...o, radius: o.radius * (1 + 0.55 * s.swell) } : o);
     if (s.virus)
       for (const [i, o] of this.viral.entries()) {
         o.radius = 0.1 * smooth(i * 0.5, i * 0.5 + 1.5, s.virus);
@@ -94,8 +113,8 @@ class Actor {
     } else cell.prey.set(0, 0, 0, 0);
 
     for (let i = 0; i < 4; i++) {
-      const pod = cell.pods[i]!;
-      if (b.pods <= 0) {
+      const pod = cell.pods[i]!, pods = b.pods * (1 - shut);
+      if (pods <= 0.02) {
         pod.set(0, 0, 0, 0);
         continue;
       }
@@ -105,13 +124,13 @@ class Actor {
       const a = i * 1.7 + Math.floor((w + 1.57) / 6.283) * 2.3;
       const fwd = 0.4 + 0.5 * Math.min(1, s.effort);
       tv.set(fwd, Math.cos(a) * 0.42, Math.sin(a) * 0.8).normalize();
-      const len = (0.75 + 1.15 * e * b.pods) * (1 + cell.form.halfAxis * 0.4);
-      pod.set(tv.x * len, tv.y * len, tv.z * len, (0.34 + 0.12 * (1 - e)) * Math.min(1, b.pods * 2) * 0.8);
+      const len = (0.75 + 1.15 * e * pods) * (1 + cell.form.halfAxis * 0.4);
+      pod.set(tv.x * len, tv.y * len, tv.z * len, (0.34 + 0.12 * (1 - e)) * Math.min(1, pods * 2) * 0.8);
     }
     cell.mesh.visible = true;
     cell.update(this.centre, this.quat, r, camera);
 
-    const near = camera.position.distanceTo(s.pos) < s.size * 26 + 12;
+    const near = shut < 0.95 && camera.position.distanceTo(s.pos) < s.size * 26 + 12;
     if (near)
       for (const f of b.hairs) {
         tb.copy(f.base);
@@ -119,7 +138,7 @@ class Actor {
         if (s.divide && s.divide > 0.02) tb.x += Math.sign(tb.x) * s.divide * 0.95;
         tb.multiplyScalar(r).applyQuaternion(this.quat).add(this.centre);
         fil.add({
-          base: tb, dir: td.copy(f.dir).applyQuaternion(this.quat), side: ts.copy(f.side).applyQuaternion(this.quat), length: f.length * r, radius: f.radius * r,
+          base: tb, dir: td.copy(f.dir).applyQuaternion(this.quat), side: ts.copy(f.side).applyQuaternion(this.quat), length: f.length * r * (1 - shut), radius: f.radius * r,
           amp: f.amp * r, waves: f.waves, rate: 0, phase: f.phase + s.phase * f.rate + s.time * f.idle, mode: f.mode, color: f.color,
         });
       }
@@ -168,7 +187,10 @@ export class MicroView implements StageView {
   private readonly heroFil: Filaments;
   private readonly swarm: MicrobeSwarm;
   private readonly phages: THREE.InstancedMesh;
+  private readonly puffs: Puffs;
   private readonly pool = new Map<string, Actor[]>();
+  /** Animation time that each paralysed neighbour has missed. */
+  private readonly missed = new WeakMap<Creature, number>();
   private player: Actor | null = null;
   private genome: readonly string[] = [];
   private cells = 1;
@@ -185,7 +207,8 @@ export class MicroView implements StageView {
     this.phages = new THREE.InstancedMesh(geo, mat, 60);
     this.phages.frustumCulled = false;
     this.phages.layers.set(LAYER.opaque);
-    scene.add(this.fil.mesh, this.heroFil.mesh, this.swarm.mesh, this.phages);
+    this.puffs = new Puffs(pipeline, env.lamp!);
+    scene.add(this.fil.mesh, this.heroFil.mesh, this.swarm.mesh, this.phages, this.puffs.mesh);
     for (const [id, n] of Object.entries(HEROES)) {
       if (!w.creatures.some((c) => c.sp.id === id)) continue;
       this.pool.set(id, Array.from({ length: n }, (_, i) => {
@@ -226,12 +249,14 @@ export class MicroView implements StageView {
 
     if (y.handling > this.digestMax || y.handling === 0) this.digestMax = Math.max(0.2, y.handling);
     if (this.player) {
-      const dead = y.alive ? 0 : 1;
+      const dead = y.alive ? 0 : 1, act = w.posture?.id ?? '', fold = smooth(0, 1, w.fold), shut = SHUT[act];
       this.player.draw({
         pos: this.pos, h: [y.hx, y.hy, y.hz], size: w.traits.size, phase: y.phase, effort: y.effort, bend: y.bend, time: mood.time, growth: w.colony ? 0 : y.biomass, divide: mood.divide,
         glow: mood.pain + dead * 0.5, tint: mood.painTint, prey: w.held ? w.held.size / w.traits.size : y.prey, digest: w.held ? 0.3 : 1 - y.handling / this.digestMax, virus: y.virus,
+        ...(shut ? { shut: fold, ...shut } : {}), ...(act === 'vesicles' ? { swell: fold } : {}),
       }, camera, heroFil, swarm);
     }
+    this.threads(w, mood);
 
     this.neighbours(w, camera, mood, swarm);
 
@@ -250,6 +275,43 @@ export class MicroView implements StageView {
     this.swarm.update(swarm, camera.position);
     fil.end();
     heroFil.end();
+
+    const { puffs } = this;
+    puffs.begin();
+    // Water this thick has no eddies: only what is let out of a cell drifts about.
+    for (const t of w.traces) if (t.kind === 'cloud' || t.kind === 'blood') puffs.trace(t, anchor.at(t, tv), t.kind === 'cloud' ? (POISON[w.lineage.id] ?? SAP) : SAP, t.kind === 'cloud' ? 0.8 : 0.6);
+    puffs.end(camera);
+  }
+
+  /** What shoots out, reels in or holds on. */
+  private threads(w: World, mood: Mood): void {
+    const { heroFil, anchor, pos } = this, R = w.traits.size;
+    const pull = (to: { x: number; y: number; z: number }, i: number, k: number, o: { radius: number; amp: number; fan: number; color: THREE.Color }) => {
+      anchor.at(to, tw);
+      const d = td.subVectors(tw, pos).length();
+      if (d > R * 16 || d < R * 0.5) return;
+      td.divideScalar(d);
+      ts.set(Math.sin(i * 2.4 + 0.5), Math.cos(i * 2.4 + 0.5), Math.sin(i * 4.1)).addScaledVector(td, -td.dot(ts)).normalize();
+      tb.copy(pos).addScaledVector(td, R * 0.8).addScaledVector(ts, R * o.fan);
+      tw.addScaledVector(ts, R * o.fan * 0.45).sub(tb);
+      const length = tw.length();
+      heroFil.add({ base: tb, dir: td.copy(tw).divideScalar(length), side: ts.addScaledVector(td, -td.dot(ts)).normalize(), length: length * k, radius: o.radius * R, amp: o.amp * R, waves: 1, rate: 0, phase: i * 1.7 + mood.time * 3, mode: 2, color: o.color });
+    };
+    for (const t of w.traces) {
+      if (!t.to) continue;
+      const k = t.age / t.life;
+      // Harpoons are out within a thousandth of a second, threads take their time.
+      if (t.kind === 'dart') for (let i = 0; i < 9; i++) pull(t.to, i, smooth(0, 0.1, k) * (1 - smooth(0.7, 1, k)), { radius: 0.03, amp: 0.02, fan: 0.5, color: C(1.3, 1.3, 1.1) });
+      else if (t.kind === 'reel') pull(t.to, t.seed * 40, smooth(0, 0.16, k) * (1 - smooth(0.85, 1, k)), { radius: 0.026, amp: 0.5 * (1 - k), fan: 0.3, color: C(1.1, 1, 0.8) });
+    }
+    if (w.partner && w.linked > 0) for (let i = 0; i < 2; i++) pull(w.partner, i * 3, smooth(0, 0.2, w.linked), { radius: 0.055 - i * 0.02, amp: 0.12, fan: 0.12, color: C(0.8, 1.05, 1.4) });
+  }
+
+  /** Paralysed cells stop beating, and take up where they left off. */
+  private clock(c: Creature, mood: Mood): number {
+    const m = (this.missed.get(c) ?? 0) + (c.numb > 0 ? mood.dt : 0);
+    if (m > 0) this.missed.set(c, m);
+    return mood.time - m;
   }
 
   private neighbours(w: World, camera: THREE.PerspectiveCamera, mood: Mood, swarm: Microbe[]): void {
@@ -291,7 +353,7 @@ export class MicroView implements StageView {
         const c = e.c;
         anchor.at(c, tw);
         a.draw({
-          pos: tw.clone(), h: [c.hx, c.hy, c.hz], size: c.size, phase: c.phase, effort: c.state === 'hunt' || c.state === 'flee' ? 1.4 : 0.6, bend: c.bend, time: mood.time + c.id * 1.7,
+          pos: tw.clone(), h: [c.hx, c.hy, c.hz], size: c.size, phase: c.phase, effort: c.numb > 0 ? 0 : c.state === 'hunt' || c.state === 'flee' ? 1.4 : 0.6, bend: c.bend, time: this.clock(c, mood) + c.id * 1.7,
           prey: c.jaw > 0.05 ? 0.3 * c.jaw : 0, digest: 1 - c.jaw * 0.8,
         }, camera, fil, swarm);
       });
@@ -306,7 +368,7 @@ export class MicroView implements StageView {
 
   private small(c: Creature, d: number, mood: Mood, swarm: Microbe[]): void {
     const { fil } = this;
-    const id = c.sp.id;
+    const id = c.sp.id, time = this.clock(c, mood);
     const quat = aim(c.hx, c.hy, c.hz, tq).clone();
     const fwd = td.set(c.hx, c.hy, c.hz).clone();
     const pos = tw.clone();
@@ -319,7 +381,7 @@ export class MicroView implements StageView {
         const front = mode === 1;
         fil.add({
           base: pos.clone().addScaledVector(fwd, (front ? 1 : -1) * c.size * (half + 0.92)).addScaledVector(lateral, c.size * 0.15), dir: fwd.clone().multiplyScalar(front ? 0.6 : -1).addScaledVector(lateral, front ? 0.9 : 0.42).addScaledVector(side, front ? 0 : (0.5 - Math.abs(s)) * 0.4).normalize(),
-          side: front ? lateral : side, length: length * c.size, radius: radius * c.size, amp: amp * c.size, waves: front ? 1.1 : 2.6, rate: 0, phase: c.phase * 6 + mood.time * 6 + c.hue * 9 + i * 3.14, mode, color,
+          side: front ? lateral : side, length: length * c.size, radius: radius * c.size, amp: amp * c.size, waves: front ? 1.1 : 2.6, rate: 0, phase: c.phase * 6 + time * 6 + c.hue * 9 + i * 3.14, mode, color,
         });
       }
     };
@@ -362,6 +424,7 @@ export class MicroView implements StageView {
     for (const l of this.pool.values()) for (const a of l) a.dispose();
     this.fil.dispose();
     this.heroFil.dispose();
+    this.puffs.dispose();
     this.swarm.mesh.geometry.dispose();
     this.swarm.mesh.material.dispose();
     this.phages.geometry.dispose();

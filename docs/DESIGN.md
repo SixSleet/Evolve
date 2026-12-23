@@ -127,6 +127,27 @@ Fixed 60 Hz step, deterministic for a given seed.
   regulatory change, loss of function, horizontal gene transfer, endosymbiosis, whole-genome
   duplication. Only nodes adjacent to the current genome can be reached.
 
+### Actions that come from mutations
+
+Eating, hiding, resting and fleeing are there from the start. Anything beyond that has to
+evolve: 43 genes each bring one action, such as firing darts, rolling up, digging in, stinging
+or a jump backwards. A body carries at most six at a time, on Q, W, T, A, S and D, and the
+player can swap which ones.
+
+- **Postures** are held (rolled up, dug in, resting as a cyst). They protect or hide, and cost
+  feeding, breath or both while they last.
+- **Strikes** happen in a moment (a dart, a tail sting, a cloud of ink) and need time and energy
+  before the next one.
+- **Instinct uses them too**, with a little less skill than an attentive player.
+- Each one follows something a living or fossil relative does.
+
+### On the shore
+
+The delta is one landscape seen at two sizes: a lobe-finned fish 20 centimetres per unit, an
+arachnid 2 centimetres per unit. Air carries oxygen but takes water out of the skin, bodies weigh
+more than their fins or legs can hold until bones or joints change, and hunters are bound to the
+side they are built for.
+
 ## Rendering
 
 Every pass writes linear HDR colour with view depth in alpha.
@@ -139,6 +160,11 @@ Every pass writes linear HDR colour with view depth in alpha.
 5. Water: per-channel extinction, in-scattering, volumetric light shafts.
 6. Depth of field, then particles drawn as true bokeh discs, then bloom.
 7. Filmic tone map, stage grade, lens effects, grain.
+
+On the delta the lens can be above or below the water. From above, the surface refracts and
+absorbs what is under it and mirrors the sky, the clouds and the trees behind it (screen-space
+reflection, with the analytic sky where the picture ends). From below it is the bright window of
+Snell's law.
 
 Bodies are continuous parametric plans driven by the genome: one for cells, one for
 vertebrates (lancelet-like to four-limbed), one for arthropods (worm-like to sea scorpion).

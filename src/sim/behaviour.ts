@@ -3,6 +3,7 @@
  * one. With no order left, instinct takes over: it feeds, keeps to livable water and runs from
  * hunters, with no better senses than the genome provides.
  */
+import type { Ability } from './abilities';
 import { Bot } from './bot';
 import { wrap, type Rock } from './layout';
 import { idle, STEP, type Creature, type Grain, type Input, type World } from './world';
@@ -21,6 +22,10 @@ export type Order =
   | { kind: 'hide'; rock?: Rock }
   | { kind: 'rest' }
   | { kind: 'breathe' }
+  /** Something a mutation made possible, on one animal if `id` is set. */
+  | { kind: 'use'; ability: Ability; id?: number }
+  /** Stay in touch with a neighbour until genes have passed across. */
+  | { kind: 'swap'; id: number }
   /** Work on the next step in evolution. */
   | { kind: 'deed'; id: string };
 
@@ -28,11 +33,33 @@ export interface Doing {
   what: Order['kind'] | 'flee' | 'leave' | 'wait' | 'digest';
   /** Species it is about. */
   of?: string;
+  ability?: Ability;
   by: 'order' | 'instinct';
 }
 
+const CALM = new Set<Order['kind']>(['feed', 'rest', 'follow', 'level', 'take', 'swap']);
 /** Orders that a hunter interrupts while instinct is on. The others are carried out whatever happens. */
-const CALM = new Set<Order['kind']>(['feed', 'rest', 'follow', 'level', 'take']);
+const calm = (o: Order): boolean => CALM.has(o.kind) || (o.kind === 'use' && !o.ability.strike && !o.ability.posture?.guard && !((o.ability.posture?.hide ?? 0) > 0.8));
+/** Over in a moment and needs no target: done on the way, without giving up the present order. */
+const quick = (a: Ability): boolean => !!a.strike && a.strike.kind !== 'stun' && a.strike.kind !== 'pull';
+/** Two orders for the same thing. */
+export const same = (a: Order | null | undefined, b: Order | null | undefined): boolean => !!a && !!b && a.kind === b.kind && (a.kind !== 'use' || b.kind !== 'use' || a.ability === b.ability);
+
+/** Whom a strike would go for: the hunter that is after you first, then the closest prey. */
+export function aim(w: World, a: Ability): Creature | null {
+  const far = Math.max(w.traits.sense * w.senses, w.traits.vision) + w.traits.size;
+  let best: Creature | null = null, near = 1e9;
+  for (const c of w.creatures) {
+    if (c.state === 'dead' || c.state === 'held' || c.numb > 1 || c.sp.id === w.partnerDeed()) continue;
+    const hunts = !!c.sp.hunts?.includes('you'), eats = w.edible(c) && (w.fits(c) || w.traits.bite > 0);
+    if (!(eats || (hunts && a.strike?.kind === 'stun'))) continue;
+    const d = w.dist(c, w.you) - w.radius(c);
+    if (d > far) continue;
+    const k = d - (hunts && c.state === 'hunt' && c.target === -1 ? 1000 : 0);
+    if (k < near) [near, best] = [k, c];
+  }
+  return best;
+}
 /** Without orders the body is thrifty: it does not hurry, and it rests between meals. Growing fast takes orders. */
 const THRIFTY = 0.72;
 const cl = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -69,6 +96,11 @@ export class Behaviour {
 
   /** Does this now, or after everything else when `later` is set. */
   give(o: Order, later = false): void {
+    if (o.kind === 'use' && quick(o.ability) && !later) {
+      this.snap = o.ability;
+      return;
+    }
+    this.shelter = null;
     if (!later) this.queue.length = 0;
     else if (this.queue.length >= 6) return;
     this.queue.push(o);
@@ -82,18 +114,69 @@ export class Behaviour {
   }
   clear(): void {
     this.queue.length = 0;
+    this.shelter = null;
     this.begin();
   }
   private begin(): void {
     this.t = this.stall = this.look = this.turn = this.lift = 0;
     this.best = 1e9;
-    this.spot = null;
+    this.spot = this.mate = null;
   }
 
   act(w: World): Input {
+    const i = this.decide(w);
+    if (this.snap) {
+      i.use = this.snap;
+      this.snap = null;
+      const c = this.threat(w);
+      if (c && i.use.strike!.kind === 'dash') this.away(w, c, i);
+    }
+    return i;
+  }
+  /** What to do at once, whatever else is going on. */
+  private snap: Ability | null = null;
+  /** Posture that instinct has taken cover in. */
+  private shelter: Ability | null = null;
+  private safe = 0;
+
+  private away(w: World, c: Creature, i: Input): void {
+    const p = w.you, dx = wrap(p.x - c.x, w.tile), dy = p.y - c.y, dz = wrap(p.z - c.z, w.tile), n = Math.hypot(dx, dy, dz) || 1;
+    // A little to the side: a long hunter turns slowly.
+    const side = c.hx * dz - c.hz * dx < 0 ? -0.6 : 0.6;
+    i.mx = (dx - dz * side) / n;
+    i.my = Math.max(-0.2, (dy / n) * 0.6);
+    i.mz = (dz + dx * side) / n;
+  }
+
+  /** The last moment before a bite: the body uses what its genes offer. Returns true when it stays put for it. */
+  private reflex(w: World, c: Creature, i: Input): boolean {
+    const p = w.you, t = w.traits, d = w.between(c);
+    const near = w.stage.micro ? 1.5 + c.sp.speed * 0.3 : t.size + c.sp.speed * 0.45;
+    if (d > near * 1.7) return false;
+    for (const a of w.abilities) {
+      if (a.reflex !== 'danger') continue;
+      if (a.posture) {
+        // No use running from something faster.
+        if (c.sp.speed < t.speed * 0.85 || (a.posture.stifle && p.oxygen < 0.4) || (a.posture.ground && p.y > w.layout.field.height(p.x, p.z) + w.clearance() + t.size)) continue;
+        this.shelter = a;
+        this.safe = 0;
+        return true;
+      }
+      if (d > near || i.use || w.refusal(a)) continue;
+      if (a.strike!.kind === 'stun' && w.gap(a, c) > 0) continue;
+      i.use = a;
+      i.target = c.id;
+      if (a.strike!.kind === 'dash') this.away(w, c, i);
+    }
+    return false;
+  }
+
+  private decide(w: World): Input {
     const i = this.out, p = w.you;
     i.mx = i.my = i.mz = 0;
     i.burst = i.act = false;
+    i.hold = i.use = null;
+    i.target = i.link = -2;
     this.bot.depth = this.depth;
     this.bot.goal = null;
     const o = this.queue[0];
@@ -104,11 +187,28 @@ export class Behaviour {
         this.fear = c;
         this.alarm = 1.3;
       } else this.alarm = Math.max(0, this.alarm - STEP);
-      if (this.alarm > 0 && this.fear && (!o || CALM.has(o.kind))) {
-        this.doing = { what: 'flee', of: this.fear.sp.id, by: 'instinct' };
-        return this.copy(this.bot.act(w), 1, true);
+      if (this.shelter) {
+        this.safe = c && w.dist(c, p) - w.radius(c) < w.traits.size * 6 + 6 ? 0 : this.safe + STEP;
+        if (this.safe > 3.5 || (p.oxygen < 0.22 && this.shelter.posture!.stifle)) this.shelter = null;
+        else {
+          this.doing = { what: 'use', ability: this.shelter, by: 'instinct' };
+          i.hold = this.shelter;
+          return i;
+        }
       }
-    } else this.alarm = 0;
+      if (this.alarm > 0 && this.fear && (!o || calm(o))) {
+        this.doing = { what: 'flee', of: this.fear.sp.id, by: 'instinct' };
+        this.copy(this.bot.act(w), 1, true);
+        if (c && this.reflex(w, c, i)) {
+          i.mx = i.my = i.mz = 0;
+          i.hold = this.shelter;
+        }
+        return i;
+      }
+    } else {
+      this.alarm = 0;
+      this.shelter = null;
+    }
 
     if (o) {
       this.t += STEP;
@@ -124,6 +224,11 @@ export class Behaviour {
     this.patience -= STEP;
     if (!this.instinct || this.patience > 0) {
       this.hold(w, i);
+      return i;
+    }
+    if (this.dormant(w)) {
+      this.doing = { what: 'use', ability: this.asleep!, by: 'instinct' };
+      i.hold = this.asleep;
       return i;
     }
     if ((this.sniff -= STEP) <= 0) {
@@ -150,6 +255,19 @@ export class Behaviour {
     this.doing.what = 'feed';
     return this.copy(this.bot.act(w), hungry ? 1 : THRIFTY, hungry);
   }
+  /** Out of reserves and nothing to eat: shuts down until things look better, or until the sun is back. */
+  private dormant(w: World): boolean {
+    const p = w.you, k = p.energy / w.body.storage;
+    const food = w.scents.some((s) => s.kind === 'food' || s.kind === 'fuel');
+    if (this.asleep) {
+      if (w.lineage.light ? w.clock.sun > 0.08 : food || k < 0.03) this.asleep = null;
+    } else {
+      const a = w.abilities.find((q) => q.reflex === 'hunger');
+      if (a && (w.lineage.light ? w.clock.sun < -0.05 && k < 0.35 : k < 0.14 && !food)) this.asleep = a;
+    }
+    return !!this.asleep;
+  }
+  private asleep: Ability | null = null;
   private sniff = 0;
   private harm = 0;
   private winded = false;
@@ -328,18 +446,16 @@ export class Behaviour {
       case 'follow': {
         const c = w.creatures.find((q) => q.id === o.id);
         if (!c || c.state === 'dead') return true;
+        return this.along(w, c, i) > Math.max(t.sense, t.vision) * 2.5 + 20;
+      }
+      case 'use': return this.use(w, o, i);
+      case 'swap': {
+        const c = w.creatures.find((q) => q.id === o.id);
+        if (!c || c.state === 'dead' || c.state === 'held' || w.mixedWith(c)) return true;
         this.doing.of = c.sp.id;
-        const want = t.size * 1.3 + c.size * (micro ? 1.7 : 0.8) + 1;
-        const d = w.dist(c, p);
-        if (d > want) this.steer(w, i, c.x - c.hx * want * 0.6, c.y, c.z - c.hz * want * 0.6, { slow: want * 0.7, hurry: d > want * 4 && p.stamina > 0.6 });
-        else {
-          // Swims alongside.
-          const k = cl(Math.hypot(c.vx, c.vy, c.vz) / t.speed, 0, 1);
-          i.mx = c.hx * k;
-          i.my = c.hy * k;
-          i.mz = c.hz * k;
-        }
-        return d > Math.max(t.sense, t.vision) * 2.5 + 20;
+        i.link = c.id;
+        if (w.touching(c)) return false;
+        return this.chase(w, c, i, true) > Math.max(t.sense, t.vision) * 2.5 + 20;
       }
       case 'avoid': {
         const c = w.creatures.find((q) => q.id === o.id);
@@ -381,6 +497,77 @@ export class Behaviour {
       }
     }
   }
+
+  /** Keeps up with another animal, a little behind it or alongside. Returns the distance. */
+  private along(w: World, c: Creature, i: Input): number {
+    const p = w.you, t = w.traits;
+    this.doing.of = c.sp.id;
+    const want = t.size * 1.3 + c.size * (w.stage.micro ? 1.7 : 0.8) + 1;
+    const d = w.dist(c, p);
+    if (d > want) this.steer(w, i, c.x - c.hx * want * 0.6, c.y, c.z - c.hz * want * 0.6, { slow: want * 0.7, hurry: d > want * 4 && p.stamina > 0.6 });
+    else {
+      const k = cl(Math.hypot(c.vx, c.vy, c.vz) / t.speed, 0, 1);
+      i.mx = c.hx * k;
+      i.my = c.hy * k;
+      i.mz = c.hz * k;
+    }
+    return d;
+  }
+
+  /** One step of something a mutation made possible. Returns true when it is over. */
+  private use(w: World, o: Extract<Order, { kind: 'use' }>, i: Input): boolean {
+    const p = w.you, t = w.traits, a = o.ability, u = a.posture;
+    this.doing.ability = a;
+    if (a.shoal) {
+      // Whoever swims closest leads.
+      if (!this.mate || this.mate.state === 'dead' || (this.look <= 0 && w.dist(this.mate, p) > 12)) {
+        this.mate = null;
+        for (const c of w.creatures) if (c.sp.id === a.shoal && c.state !== 'dead' && (!this.mate || w.dist(c, p) < w.dist(this.mate, p))) this.mate = c;
+      }
+      if (!this.mate) return true;
+      this.along(w, this.mate, i);
+      return false;
+    }
+    if (u) {
+      const floor = w.layout.field.height(p.x, p.z) + w.clearance();
+      if (u.ground && w.fold === 0 && p.y > floor + t.size * 0.5) {
+        this.t = 0;
+        this.steer(w, i, p.x + p.hx * 2, floor, p.z + p.hz * 2, { brave: true });
+        return this.stuck(p.y - floor);
+      }
+      i.hold = a;
+      if (u.stifle && p.oxygen < 0.18) return true;
+      if (u.rise) return p.y > w.stage.ceiling - 2;
+      if (u.draw || u.thrift) return false;
+      if (u.sense && !u.hide) return this.t > 10;
+      // Taking cover: until nothing has hunted it for a while.
+      if (this.threat(w)) this.t = 0;
+      return this.t > 16;
+    }
+    if (quick(a)) {
+      i.use = a;
+      return true;
+    }
+    const c = o.id === undefined ? aim(w, a) : w.creatures.find((q) => q.id === o.id);
+    if (!c || c.state === 'dead' || c.state === 'held') return true;
+    o.id = c.id;
+    this.doing.of = c.sp.id;
+    const no = w.refusal(a);
+    if (no && (w.cool.get(a.id) ?? 0) <= 0) return true;
+    const dx = wrap(c.x - p.x, w.tile), dy = c.y - p.y, dz = wrap(c.z - p.z, w.tile), d = Math.hypot(dx, dy, dz) || 1;
+    const facing = a.strike!.kind === 'stun' || (dx * p.hx + dy * p.hy + dz * p.hz) / d > 0.4;
+    if (!no && facing && w.gap(a, c) <= 0) {
+      i.use = a;
+      i.target = c.id;
+      if (!w.edible(c) || !(w.fits(c) || t.bite > 0)) return true;
+      // Caught or paralysed, it goes on to eat it.
+      this.queue[0] = { kind: 'eat', id: c.id };
+      this.begin();
+      return false;
+    }
+    return this.chase(w, c, i, true) > Math.max(t.sense, t.vision) * 2.5 + 20;
+  }
+  private mate: Creature | null = null;
 
   /** A place inside a rock becomes the nearest place beside it. */
   private settle(w: World, o: { x: number; y: number; z: number }): void {

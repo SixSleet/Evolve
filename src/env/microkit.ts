@@ -4,7 +4,7 @@ import { globals } from '../gfx/globals';
 import { MicroWorld, type MicroLightSpec } from '../gfx/micro';
 import { defaultLook, LAYER, type Look, type Pipeline } from '../gfx/pipeline';
 import { Dust, type DustOptions } from './dust';
-import type { Environment } from './environment';
+import type { Environment, Lamp } from './environment';
 
 export interface MicroKitOptions extends Omit<MicroLightSpec, 'keyDir' | 'glowDir'> {
   keyDir: [number, number, number];
@@ -79,8 +79,10 @@ export class MicroKit {
     this.scene.traverse((m) => {
       if (m instanceof THREE.Mesh && m.layers.mask === 1) m.layers.set(LAYER.opaque);
     });
+    const lamp = new MicroLamp(world);
     return {
       world,
+      lamp,
       look,
       background: world.background,
       medium: world.medium,
@@ -93,6 +95,7 @@ export class MicroKit {
         key.target.updateMatrixWorld();
         key.updateMatrixWorld();
         for (const d of dust) d.update(camera, focus, look);
+        lamp.update();
       },
       dispose: () => {
         world.dispose();
@@ -104,6 +107,26 @@ export class MicroKit {
 
   get quality() {
     return this.pipeline.quality;
+  }
+}
+
+/** The light of a microscopic world as it falls on a cloud of tiny grains. */
+export class MicroLamp implements Lamp {
+  readonly dir: THREE.Vector3;
+  readonly key = new THREE.Color();
+  readonly fill = new THREE.Color();
+  readonly loss = new THREE.Vector3();
+  readonly veil = new THREE.Color();
+
+  constructor(private readonly world: MicroWorld) {
+    this.dir = world.uniforms.uSunDir.value;
+  }
+  update(): void {
+    const { uKeyColor, uSkyColor, uGroundColor } = this.world.uniforms;
+    this.key.copy(uKeyColor.value).multiplyScalar(0.42);
+    this.fill.copy(uSkyColor.value).add(uGroundColor.value).multiplyScalar(0.5);
+    this.veil.copy(this.fill).multiplyScalar(0.42);
+    this.loss.setScalar(this.world.haze.value);
   }
 }
 

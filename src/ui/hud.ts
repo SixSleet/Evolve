@@ -7,6 +7,7 @@ import type { Hit } from '../view/pick';
 import { fill, h, svg } from './dom';
 import { icon } from './icons';
 import { Pie } from './pie';
+import { Skills } from './skills';
 import { metres } from './text';
 import { ago, Column, tintEra } from './time';
 
@@ -39,7 +40,7 @@ type Unwrap = (o: { x: number; y: number; z: number }, out: THREE.Vector3) => TH
 
 /** Things to try once, for whoever plays for the first time. */
 const STEPS: [id: string, text: string][] = [
-  ['go', 'Click into the water to send your cell there'],
+  ['go', 'Click a place to go there'],
   ['depth', 'Click the strip on the right edge to rise or dive'],
   ['thing', 'Click on something and choose what to do with it'],
   ['turn', 'Hold the right mouse button to look around'],
@@ -120,6 +121,7 @@ export class Hud {
   readonly el: HTMLElement;
   readonly column = new Column();
   readonly pie = new Pie();
+  readonly skills: Skills;
   private readonly who = h('h2');
   private readonly when = h('p');
   private readonly goal = h('p', { class: 'goal' });
@@ -162,6 +164,7 @@ export class Hud {
 
   constructor(private readonly hands: HudHands) {
     this.depth = new Depth((y) => hands.depth(y));
+    this.skills = new Skills((c, later) => hands.choose(c, later), (why) => this.note(why, 'plain', 3));
     const rate = (r: number, id: 'pause' | 'play' | 'fast' | 'faster', name: string) =>
       h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': 'false', onclick: () => hands.rate(r) }, icon(id));
     this.rates = [rate(0, 'pause', 'Stop time (Space)'), rate(1, 'play', 'Normal speed (1)'), rate(2, 'fast', 'Twice as fast (2)'), rate(3, 'faster', 'Three times as fast (3)')];
@@ -173,7 +176,7 @@ export class Hud {
     this.el = h('div', { class: 'hud' },
       this.flash, this.over, this.depth.el,
       h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), h('div', { class: 'aim' }, this.goal, this.road)),
-      this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.tip, this.pie.el,
+      this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.skills.el, this.tip, this.pie.el,
       h('div', { class: 'tray' },
         h('div', { class: 'growth' }, this.growBar, this.grown),
         h('div', { class: 'now' },
@@ -198,6 +201,7 @@ export class Hud {
     }
     this.notes.replaceChildren();
     this.barKey = this.queueKey = '';
+    this.skills.begin(w);
     this.pie.hide();
   }
 
@@ -436,6 +440,7 @@ export class Hud {
     this.el.classList.toggle('asking', this.pie.open);
     this.gauges(w);
     this.orders(w, b, o.rate, o.cam);
+    this.skills.update(w, b);
     this.depth.update(w, b.depth ?? (b.order?.kind === 'go' ? b.order.y : null), o.dt);
     this.marks(w, b, camera, at, unwrap, o.hit, o.label);
     this.label(o.label, o.x, o.y);

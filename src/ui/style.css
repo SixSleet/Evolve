@@ -82,7 +82,7 @@ button { cursor: pointer; border: 0; background: none; }
 .about .x { position: absolute; right: 6px; top: 6px; padding: 5px; line-height: 0; }
 .about .x .icon { width: 19px; height: 19px; }
 
-.notes { position: absolute; left: 50%; top: 13%; transform: translateX(-50%); width: min(36rem, 60vw); display: grid; gap: 6px; justify-items: center; text-align: center; font-size: 1.04rem; }
+.notes { position: absolute; left: 50%; top: 13%; transform: translateX(-50%); width: min(36rem, 100vw - 50rem); min-width: 20rem; display: grid; gap: 6px; justify-items: center; text-align: center; font-size: 1.04rem; }
 .notes p { display: flex; align-items: center; gap: 12px; animation: rise 0.25s ease-out; transition: opacity 0.45s; }
 .notes .gone { opacity: 0; }
 .notes .warn { color: #ffb39e; font-weight: 600; }
@@ -107,7 +107,7 @@ button { cursor: pointer; border: 0; background: none; }
 .over .you { fill: var(--era); stroke: var(--deep); stroke-width: 1.2; stroke-linejoin: round; }
 /* The open menu has the floor. */
 .top, .notes, .scale { transition: opacity 0.15s; }
-.asking .top, .asking .notes, .asking .scale, .asking .cams { opacity: 0.25; }
+.asking .top, .asking .notes, .asking .scale, .asking .cams, .asking .skills { opacity: 0.25; }
 .tip { position: absolute; left: 0; top: 0; max-width: 17rem; display: grid; font-size: 0.93rem; line-height: 1.3; }
 .tip b { font-size: 1rem; }
 .food, .tip .food { --t: #ffd58a; } .danger { --t: #ff9275; } .deed { --t: var(--good); } .plain { --t: var(--soft); }
@@ -138,6 +138,21 @@ button { cursor: pointer; border: 0; background: none; }
 .depth span { position: absolute; right: 34px; transform: translateY(-50%); width: max-content; max-width: 16rem; display: grid; text-align: right; font-size: 0.92rem; line-height: 1.3; color: var(--soft); pointer-events: none; }
 .depth span b { color: var(--paper); }
 .depth span.danger { color: #ff9275; }
+
+/* What the mutations make possible. They wear the colour that mutations wear in the tree. */
+.skills { position: absolute; left: calc(50% + var(--col) / 2); bottom: calc(var(--tray) + 18px); transform: translateX(-50%); width: max-content; max-width: calc(100% - 600px); display: grid; gap: 8px; justify-items: center; transition: opacity 0.15s; }
+.skills .row { display: flex; flex-wrap: wrap-reverse; justify-content: center; gap: 6px; }
+.skills button { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 26px 0 0; border-radius: 3px; overflow: hidden; background: rgb(9 26 30 / 0.82); font-size: 0.9rem; font-weight: 620; font-stretch: 96%; white-space: nowrap; text-shadow: none; }
+.skills .gene { position: relative; display: grid; place-items: center; width: 38px; height: 38px; margin: 0; background: var(--slate); color: var(--on-era); }
+.skills .gene i { position: absolute; inset: 0; background: var(--era); transform-origin: 50% 100%; }
+.skills .icon { position: relative; width: 23px; height: 23px; }
+.skills kbd { position: absolute; right: 7px; top: 3px; font: inherit; font-size: 0.74rem; opacity: 0.6; }
+.skills button:hover { background: rgb(23 53 59 / 0.96); }
+.skills button[aria-pressed='true'] { background: var(--paper); color: var(--deep); }
+.skills button[aria-disabled='true'] { color: var(--mute); cursor: default; }
+.skills button[aria-disabled='true'] .gene { filter: saturate(0.35) brightness(0.75); }
+.skills .says { max-width: 31rem; padding: 8px 13px 9px; border-radius: 3px; background: rgb(9 26 30 / 0.88); font-size: 0.93rem; line-height: 1.4; text-align: center; text-shadow: none; animation: rise 0.15s ease-out; }
+.skills .says span { color: var(--soft); }
 
 /* What it does, what it can do, and what it needs. */
 .tray { position: absolute; left: var(--col); right: 0; bottom: 0; height: var(--tray); pointer-events: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 26px; align-items: center; padding: 14px var(--pad) 6px; background: rgb(9 26 30 / 0.82); }
@@ -285,6 +300,10 @@ input { accent-color: var(--paper); }
 .closing { display: grid; gap: 4px; padding-left: 11px; border-left: 3px solid var(--bad); font-size: 0.95rem; }
 .shutting { font-weight: 640; color: var(--bad); }
 .evidence { color: var(--soft); font-size: 0.93rem; }
+.able { display: flex; gap: 11px; align-items: flex-start; font-size: 0.95rem; line-height: 1.4; }
+.able .icon { width: 34px; height: 34px; padding: 6px; margin-top: 2px; border-radius: 3px; background: var(--era); color: var(--on-era); }
+.able b { display: block; }
+.able span span { color: var(--soft); }
 .why { color: var(--soft); font-weight: 600; }
 
 /* Small windows on a PC. */

@@ -24,7 +24,7 @@ const button = (text: string, onclick: () => void, cls = '') => h('button', { ty
 const CONTROLS: [string, string][] = [
   ['Click in the water', 'go there, double-click to hurry'], ['Click on something', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
   ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V', 'the camera follows you, or is free'], ['Arrows, middle button', 'move a free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
-  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
+  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
 ];
 const controlList = () => h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 
@@ -123,14 +123,4 @@ export function ending(run: Run, o: { rewind: (chapter: number) => void; fresh: 
       h('h2', {}, 'How you got here'), lineageTrail(run),
       h('h2', {}, 'Take another road'),
       h('div', { class: 'choices' }, run.path.map((c, i) => button(`From ${LINEAGES[c.lineage].name}`, () => o.rewind(i), 'quiet')), button('Start a new life', o.fresh, 'go'))));
-}
-
-export function unfinished(run: Run, o: { rewind: (chapter: number) => void; title: () => void }): HTMLElement {
-  const L = LINEAGES[run.lineage];
-  return h('div', { class: 'sheetpage' },
-    h('div', { class: 'card' },
-      h('h1', {}, 'The rest of this world is still being built'),
-      h('p', {}, `You have become: ${L.name}. ${L.what}`),
-      h('p', {}, 'This test version ends at the water’s edge. Your line is saved, and the next version picks it up from here.'),
-      h('div', { class: 'choices' }, run.path.map((c, i) => button(`Try another road from ${LINEAGES[c.lineage].name}`, () => o.rewind(i), 'quiet')), button('Go to the title', o.title, 'go'))));
 }

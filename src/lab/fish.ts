@@ -40,6 +40,8 @@ export async function create({ pipeline, camera, params }: LabContext): Promise<
       p.legAmp = num('leg', 0);
       p.legPhase = t * 5;
       p.grab = num('grab', 0);
+      p.pitch = num('arch', 0);
+      p.tuck = num('tuck', 0);
       c.begin();
       c.add(p);
       c.end();

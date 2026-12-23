@@ -11,7 +11,7 @@ export const NOTES: Record<string, Note> = {
   // vent and mat
   rod: { role: 'A neighbour', text: 'LUCA was not alone. Reconstructions of its genome point to a whole community around it, some living on what others gave off. None of these neighbours left descendants that we know of.' },
   coccus: { role: 'A neighbour', text: 'The simplest shape a cell can have: a bag of membrane pulled round by its own surface tension. It has no skeleton and no motor, so it goes where the water goes.' },
-  phage: { role: 'Infects cells it bumps into', text: 'A virus has no energy of its own and cannot swim. It drifts until it touches a cell with the right surface, then injects its genes. In sea water today viruses outnumber cells about ten to one, and LUCA already carried genes to fight them.' },
+  phage: { role: 'Infects cells it bumps into', text: 'A virus has no energy of its own and cannot swim. It drifts until it touches a cell with the right surface, then injects its genes. In sea water today there are often ten viruses for every cell, and LUCA already carried genes to fight them.' },
   chain: { role: 'Makes oxygen in sunlight', text: 'Cyanobacteria split water with light and throw the oxygen away. By about 2.4 billion years ago there was enough of it to rust the oceans and poison most of what lived without it.' },
   partner: { role: 'Lives on your hydrogen', text: 'Prometheoarchaeum, an Asgard archaeon grown in a laboratory in 2020, only lives together with a microbe that takes away its hydrogen. Partnerships like that are thought to have come before the first complex cell.' },
   aerobe: { role: 'Breathes oxygen', text: 'A relative of the bacteria that became mitochondria. It burns food with oxygen and gets many times more energy out of it than cells that ferment.' },
@@ -34,7 +34,7 @@ export const NOTES: Record<string, Note> = {
   // Cambrian
   anomalocaris: { role: 'The largest hunter of its time', text: 'Two spiny arms swept prey to a round mouth. A related species had more than 16,000 lenses in each eye, so little on the shelf went unseen. The arms were too delicate for hard shells: it took soft, quick prey.' },
   haikouichthys: { role: 'A relative, about your size', text: 'Two and a half centimetres long and 518 million years old, from Chengjiang in China. It had a notochord, gills and a small head with eyes: one of the oldest vertebrates known.' },
-  marrella: { role: 'Swims just above the mud', text: 'The most common animal in the Burgess Shale, with more than 25,000 specimens collected. Fine grooves on its horns split light, so it probably shimmered.' },
+  marrella: { role: 'Swims just above the mud', text: 'The most common animal in the Burgess Shale, with more than 25,000 specimens collected. Fine grooves on its horns look as if they split light, so it may have shimmered.' },
   trilobite: { role: 'Armoured', text: 'Its shell and even the lenses of its eyes were calcite, the mineral of limestone. Trilobites lasted for 270 million years and left more than 20,000 species.' },
   opabinia: { role: 'Hunts with a claw on a hose', text: 'Five eyes on stalks, and a flexible trunk with a claw that carried food to a mouth facing backwards. When it was first shown at a meeting in 1972, the audience laughed.' },
   jelly: { role: 'Stings what touches it', text: 'Comb jellies row with plates of fused hairs that scatter light into rainbows. The Cambrian ones had more rows than any alive today.' },
@@ -45,13 +45,13 @@ export const NOTES: Record<string, Note> = {
   rayfin: { role: 'Quick and small', text: 'An early ray-finned fish. In the Devonian they were a minor group. Today they are half of all vertebrate species, from herring to seahorses.' },
   bothriolepis: { role: 'Armoured, with jointed arms', text: 'A box of bone with a soft tail and two arms in armour. More than a hundred species are known, from every continent. It sifted the mud for food.' },
   ammonoid: { role: 'Leaves with a jet of water', text: 'The first ammonoids appeared about 410 million years ago. Gas in the coiled shell kept them afloat, and water squeezed through a funnel drove them backwards.' },
-  eurypterid: { role: 'Seizes prey with its claws', text: 'A sea scorpion. The largest, Jaekelopterus, reached about 2.5 metres, longer than any arthropod before or since.' },
+  eurypterid: { role: 'Seizes prey with its claws', text: 'A sea scorpion. The largest, Jaekelopterus, reached about 2.5 metres and is one of the largest arthropods that ever lived.' },
   // the shore
   hyneria: { role: 'An ambush hunter', text: 'A lobe-finned fish of about three metres with fangs behind its teeth, from river deposits in Pennsylvania.' },
   smallfish: { role: 'Food, if you can catch it', text: 'Young lobe-finned fish. Shallow water full of plants was the safest place for them, because the largest hunters could not follow.' },
-  millipede: { role: 'Eats rotting plants', text: 'Millipedes were among the first animals on land. Pneumodesmus, from Scotland and more than 410 million years old, has openings in its sides that only make sense for breathing air.' },
-  trigonotarbid: { role: 'A small hunter', text: 'It looked like a spider but could not spin silk. Specimens from the Rhynie chert in Scotland, 407 million years old, are so well kept that the leaves of their book lungs can be counted.' },
-  mite: { role: 'Feeds on decay', text: 'A springtail. Rhyniella, from the Rhynie chert, is about 407 million years old and one of the oldest six-legged animals known.' },
+  millipede: { role: 'Eats rotting plants', text: 'Millipedes were among the first animals on land. Pneumodesmus, from Scotland, is 414 or 428 million years old, depending on who dates it, and has openings in its sides that only make sense for breathing air.' },
+  trigonotarbid: { role: 'A small hunter', text: 'It looked like a spider but could not spin silk. Specimens from the Rhynie chert in Scotland, about 410 million years old, are so well kept that the leaves of their book lungs can be counted.' },
+  mite: { role: 'Feeds on decay', text: 'A springtail. Rhyniella, from the Rhynie chert, is about 410 million years old and one of the oldest six-legged animals known.' },
   landScorpion: { role: 'Stings and holds', text: 'Scorpions go back about 435 million years. Which of them lived in water, on land or in both is still argued over.' },
   // fixed things
   grain: { role: 'A grain of sand', text: 'Quartz, worn round by water. To a cell this is a hill. Its surface is coated with bacteria, and the gaps between grains are a world of their own that still teems today.' },
@@ -63,6 +63,8 @@ export const NOTES: Record<string, Note> = {
   horn: { role: 'A single coral', text: 'A horn coral: one animal in one cup. Fine daily growth lines on Devonian ones show about 400 days in a year, because the Earth turned faster.' },
   crinoid: { role: 'An animal, not a plant', text: 'A sea lily is a relative of starfish on a stalk, with its arms spread to comb the current for food.' },
   boulder: { role: 'Good cover', text: 'Carried here by a flood and left when the river changed its bed.' },
+  trunk: { role: 'Shade', text: 'Archaeopteris had wood like a conifer and leaves like a fern, on trunks more than twenty metres tall. Under the first forests the ground stays damp, and that is what a wet skin needs.' },
+  column: { role: 'The tallest thing on land', text: 'A trunk without leaves, up to eight metres tall, in a world where most plants reach no higher than your knee. It was long taken for a giant fungus. A study from 2026 found none of the chitin a fungus is built with, and suggests a branch of life that has died out.' },
   log: { role: 'Good cover', text: 'A trunk of Archaeopteris, among the first real trees: wood like a conifer, leaves like a fern. Its forests changed the rivers, the soil and the air.' },
   plume: { role: 'Hydrogen, and heat', text: 'Water reacts with rock below the sea floor and rises again, warm, alkaline and full of hydrogen. Vents of this kind, such as Lost City in the Atlantic, are a favourite candidate for the place where life began.' },
 };

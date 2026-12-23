@@ -171,6 +171,30 @@ export function eusthenopteron(): FishForm {
   return f;
 }
 
+/** *Hyneria*: a lobe-finned hunter of the last Devonian rivers, two and a half to three metres long. */
+export function hyneria(): FishForm {
+  const f = eusthenopteron();
+  f.profile = f.profile.map(([s, a, t, b, w, q]) => [s, a, t * (1.06 - 0.08 * s), b * 1.1, w * 1.18, q] as const);
+  f.mouth = [0.168, 0, 0.7, 0.0034];
+  f.eye = [0.05, 0.26, 0.0075, 0.5];
+  f.teeth = 12;
+  f.toothSize = 0.017;
+  Object.assign(f.skin, { back: rgb(0.035, 0.04, 0.026), flank: rgb(0.15, 0.13, 0.075), belly: rgb(0.48, 0.4, 0.26), patternScale: 8, patternAmount: 0.7, scale: 0.0165, relief: 1.35 });
+  f.motion.wave = [0.9, 0.008, 0.08, 2];
+  return f;
+}
+
+/** A young lobe-finned fish: big eyes, a short body, still silvery. */
+export function youngLobefin(): FishForm {
+  const f = eusthenopteron();
+  f.profile = f.profile.map(([s, a, t, b, w, q]) => [s, a, t * 1.08, b * 1.12, w * 1.05, q] as const);
+  f.eye = [0.066, 0.29, 0.0185, 0.55];
+  f.teeth = 7;
+  f.toothSize = 0.006;
+  Object.assign(f.skin, { back: rgb(0.09, 0.1, 0.05), flank: rgb(0.38, 0.35, 0.2), belly: rgb(0.68, 0.62, 0.46), patternScale: 11, scale: 0.027, silver: 0.3 });
+  return f;
+}
+
 /** *Haikouichthys*: jawless early vertebrate, Chengjiang, about 518 Ma, 25-30 mm. */
 export function haikouichthys(): FishForm {
   const f = defaultFish();
@@ -279,4 +303,4 @@ export function tiktaalik(): FishForm {
   return f;
 }
 
-export const FISH: Record<string, () => FishForm> = { dunkleosteus, cladoselache, acanthodian, rayfin, eusthenopteron, haikouichthys, lancelet, bothriolepis, tiktaalik };
+export const FISH: Record<string, () => FishForm> = { dunkleosteus, cladoselache, acanthodian, rayfin, eusthenopteron, haikouichthys, lancelet, bothriolepis, tiktaalik, hyneria, youngLobefin };

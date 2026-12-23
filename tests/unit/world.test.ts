@@ -20,7 +20,7 @@ describe('torus', () => {
 
 describe.each(LINEAGE_LIST.map((l) => l.id))('world of %s', (id) => {
   it('is deterministic, finite and stays inside its bounds', () => {
-    const go = (): Input => ({ mx: 0.7, my: 0.1, mz: -0.4, burst: true, act: false });
+    const go = (): Input => ({ ...idle(), mx: 0.7, my: 0.1, mz: -0.4, burst: true });
     const a = run(make(id), 12, go()), b = run(make(id), 12, go());
     expect(a.you).toEqual(b.you);
     expect(a.creatures.map((c) => [c.x, c.y, c.z])).toEqual(b.creatures.map((c) => [c.x, c.y, c.z]));

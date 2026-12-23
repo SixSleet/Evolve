@@ -43,6 +43,9 @@ export interface CellForm {
   capsule: number;
   nucleoidColor: THREE.Color;
   ior: number;
+  /** Strength and colour of a thick wall, as cysts and spores have. */
+  wall: number;
+  wallTint: THREE.Color;
 }
 
 export const defaultForm = (): CellForm => ({
@@ -65,6 +68,8 @@ export const defaultForm = (): CellForm => ({
   capsule: 0,
   nucleoidColor: new THREE.Color(0.95, 0.72, 0.5),
   ior: 1.09,
+  wall: 0,
+  wallTint: new THREE.Color(0.9, 0.62, 0.28),
 });
 
 const proxy = new THREE.IcosahedronGeometry(1.08, 3);
@@ -111,6 +116,7 @@ export class CellBody {
         uSurface: { value: new THREE.Vector4() },
         uSplit: { value: 0 },
         uIor: { value: 1.09 },
+        uWall: { value: new THREE.Vector4() },
         uBound: { value: 2 },
         uGlow: { value: 0 },
         uGlowTint: { value: this.glowTint },
@@ -157,6 +163,7 @@ export class CellBody {
     u.uDivide!.value = this.divide;
     u.uSplit!.value = this.split;
     u.uIor!.value = f.ior;
+    (u.uWall!.value as THREE.Vector4).set(f.wallTint.r, f.wallTint.g, f.wallTint.b, f.wall);
     u.uGlow!.value = this.glow;
 
     // Far to near, so the shader can composite in order.

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { Sound } from '../audio/sound';
 import { Pipeline, QUALITY } from '../gfx/pipeline';
-import { Behaviour } from '../sim/behaviour';
+import { Behaviour, same } from '../sim/behaviour';
 import { Bot } from '../sim/bot';
-import { choices, labelOf, type Choice, type Label, type Thing } from '../sim/choices';
+import { choices, labelOf, rockKind, type Choice, type Label, type Thing } from '../sim/choices';
 import { reachable } from '../sim/genome';
 import type { Transition } from '../sim/lineages';
 import { NOTES } from '../sim/notes';
@@ -13,10 +13,11 @@ import { idle, STEP, World, type Cause, type GameEvent } from '../sim/world';
 import { EvolveScreen } from '../ui/evolve';
 import { Hud, type CameraMode } from '../ui/hud';
 import { CENTRE } from '../ui/pie';
+import { SKILL_KEYS } from '../ui/skills';
 import * as screens from '../ui/screens';
 import { CAUSE, explain, metres } from '../ui/text';
 import { ChaseCamera } from '../view/camera';
-import { createView, NotBuilt } from '../view';
+import { createView } from '../view';
 import { pick, type Hit } from '../view/pick';
 import { frameOf, type Mood, type StageView } from '../view/stage-view';
 import { wrap } from '../sim/layout';
@@ -310,15 +311,7 @@ export class Game {
       return this.finish();
     }
     this.fadeTo = 1;
-    try {
-      await this.stage(this.makeWorld(run), run.genome);
-    } catch (e) {
-      if (!(e instanceof NotBuilt)) throw e;
-      this.busy = false;
-      this.fadeTo = 0;
-      this.mode = 'screen';
-      return this.show(screens.unfinished(run, { rewind: (c) => this.back(c), title: () => void this.showTitle() }));
-    }
+    await this.stage(this.makeWorld(run), run.genome);
     this.busy = false;
     if (run.offered) return this.openEvolve();
     this.play();
@@ -337,6 +330,8 @@ export class Game {
     this.hud.forget();
     this.hud.begin(w, w.lineage.name, yearOf(run), run.generation);
     if (run.path.length === 0 && run.generation === 0 && !store.getItem(TAUGHT)) this.hud.teach();
+    const last = run.genome.at(-1), at = w.abilities.findIndex((a) => a.id === last);
+    if (at >= 0) this.hud.note(`New: ${w.abilities[at]!.label.toLowerCase()} (${SKILL_KEYS[at] ?? ''}). ${w.abilities[at]!.text}`, 'good', 11);
     if (w.deeds.length) this.hud.note(`Your genome is ready for something new: ${w.deeds[0]!.t.name.toLowerCase()}.`, 'good', 9);
   }
 
@@ -359,7 +354,7 @@ export class Game {
     }
     if (w.you.biomass < 1 || w.colony) return;
     this.keepGenes();
-    conceive(this.run!, w.traits.mutation);
+    conceive(this.run!, w.variety);
     save(this.run!, store);
     this.openEvolve();
   }
@@ -465,14 +460,9 @@ export class Game {
     if (run.ending) return this.finish();
     const el = screens.story(t, from, () => this.play());
     this.show(el);
-    try {
-      await this.stage(this.makeWorld(run), run.genome);
-      el.ready(true);
-      this.hud.column.set(yearOf(run));
-    } catch (e) {
-      if (!(e instanceof NotBuilt)) throw e;
-      this.show(screens.unfinished(run, { rewind: (c) => this.back(c), title: () => void this.showTitle() }));
-    }
+    await this.stage(this.makeWorld(run), run.genome);
+    el.ready(true);
+    this.hud.column.set(yearOf(run));
   }
 
   private finish(): void {
@@ -552,6 +542,18 @@ export class Game {
         const c = w.creatures.find((q) => q.state === 'hunt' && q.target === -1 && q.sp.id === e.by);
         return this.hud.note(`${name(e.by)} has noticed you`, 'warn', 4, c ? { label: 'Get away', run: () => this.mind.give({ kind: 'avoid', id: c.id }) } : undefined);
       }
+      case 'use': {
+        const a = w.abilities.find((q) => q.id === e.id)!;
+        this.sound.use(a.strike!.kind);
+        if (a.strike!.kind === 'cloud') this.hud.note(e.hits ? `${e.hits === 1 ? 'A hunter turns' : `${e.hits} hunters turn`} away` : 'No hunter was close enough to notice', e.hits ? 'good' : 'plain', 3);
+        return;
+      }
+      case 'spared':
+        this.sound.bite();
+        return this.hud.note(`${name(e.by)} cannot get through and gives up`, 'good', 4);
+      case 'swap':
+        this.sound.mutate();
+        return this.hud.note('Genes have passed both ways. When you divide, there will be more mutations to choose from.', 'good', 7);
       case 'infected': return this.hud.note('A virus has injected its DNA. Your defences are at work.', 'warn', 5);
       case 'cured': return this.hud.note('Infection cleared.', 'good', 4);
       case 'gulp': return this.hud.note('Air.', 'good', 1.5);
@@ -598,6 +600,7 @@ export class Game {
         this.applySettings();
         return this.hud.note(this.mind.instinct ? 'Instinct on: without orders, the body feeds itself and runs from hunters.' : 'Instinct off: the body only does what you tell it.', 'plain', 4);
       case 'camera': return this.setCamera(!this.cam.free ? 'free' : this.settings.behind ? 'behind' : 'follow');
+      case 'skill0': case 'skill1': case 'skill2': case 'skill3': case 'skill4': case 'skill5': return this.hud.skills.press(+k.slice(-1));
       default: return bar(k);
     }
   }
@@ -686,13 +689,13 @@ export class Game {
     }
     if (!c.order) return;
     // A button that is already on switches off.
-    if (!fromMenu && !later && this.mind.order?.kind === c.order.kind) return this.mind.drop(0);
+    if (!fromMenu && !later && same(this.mind.order, c.order)) return this.mind.drop(0);
     this.mind.give(c.order, later);
   }
 
   private explain(t: Thing): void {
     const L = this.world.lineage, label = this.name(t);
-    const id = t.kind === 'creature' ? t.c.sp.id : t.kind === 'rock' ? t.rock.kind : t.kind;
+    const id = t.kind === 'creature' ? t.c.sp.id : t.kind === 'rock' ? rockKind(this.world, t.rock.kind) : t.kind;
     const size = t.kind === 'creature' ? t.c.size * (this.world.stage.micro ? 2 : 1) : t.kind === 'rock' ? (t.rock.kind === 'grain' ? t.rock.r * 2 : t.rock.size) : 0;
     this.hud.explain(label.name, label.latin, size ? `This one: ${metres(size * L.unit)} ${t.kind === 'creature' && !this.world.stage.micro ? 'long' : 'across'}` : '', NOTES[id]?.text ?? '');
   }

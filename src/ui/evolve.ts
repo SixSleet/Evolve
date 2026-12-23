@@ -1,9 +1,12 @@
+import { ABILITIES } from '../sim/abilities';
 import { blockedBy, isClosed, type Mutation, type Tree } from '../sim/genome';
 import { LINEAGES, type Transition } from '../sim/lineages';
 import { mutation, openRoads, roadsClosedBy, type Run } from '../sim/run';
 import { TRAIT_LABEL, type Traits, type TraitKey } from '../sim/traits';
 import { TREES } from '../sim/trees';
 import { fill, h, svg } from './dom';
+import { icon } from './icons';
+import { price } from './skills';
 
 const KIND: Record<Mutation['kind'], string> = {
   point: 'Point mutation', duplication: 'Gene duplication', regulatory: 'Change in a gene switch', loss: 'Gene loss', transfer: 'Gene picked up from a neighbour', symbiosis: 'Living partner taken in', genome: 'Whole genome copied',
@@ -258,11 +261,13 @@ export class EvolveScreen {
     const closes = st === 'have' || st === 'closed' ? [] : roadsClosedBy(run, m.id);
     const rivals = st === 'have' || st === 'closed' ? [] : tree.nodes.filter((x) => (m.excludes?.includes(x.id) || x.excludes?.includes(m.id)) && !isClosed(tree, run.genome, x));
     const blocker = blockedBy(tree, run.genome, m) ?? isClosed(tree, run.genome, m);
+    const able = ABILITIES[run.lineage].find((a) => a.id === m.id);
     const missing = (m.needs ?? []).filter((x) => !run.genome.includes(x)).map((x) => mutation(run.lineage, x).name);
     fill(this.side,
       h('h1', {}, m.name),
       h('p', { class: 'gene' }, `${KIND[m.kind]} in ${m.gene}`), strand(m),
       h('p', { class: 'gain' }, m.gain), h('p', { class: 'cost' }, m.cost),
+      able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${st === 'have' ? 'Action' : 'New action'}: ${able.label}`), able.text, ' ', h('span', {}, price(able)))) : null,
       h('ul', { class: 'traits' }, changes(before, after).map((c) => h('li', { class: c.good ? 'good' : 'bad' }, h('span', {}, c.label), h('b', {}, c.text)))),
       closes.length || rivals.length || m.closes ? h('div', { class: 'closing' },
         m.closes ? h('p', {}, m.closes) : null,

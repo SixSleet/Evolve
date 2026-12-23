@@ -186,6 +186,7 @@ uniform vec3 uAbsorb;     // absorption per cell radius
 uniform vec3 uRimColor;
 uniform vec4 uInside;     // density, granules, nucleoid, noise scale
 uniform vec4 uSurface;    // bump, gloss, lattice (S-layer), capsule
+uniform vec4 uWall;       // colour and strength of a thick wall around everything (cysts, spores)
 uniform vec3 uNucleoidColor;
 uniform float uSplit;     // chromosome segregation 0..1
 uniform float uIor;
@@ -444,6 +445,17 @@ void main() {
   vec3 vw = normalize(toWorldDir * -rd);
   float ndv = clamp(dot(nw, vw), 0.0, 1.0);
   float fres = pow(1.0 - ndv, 3.6);
+  if (uWall.w > 0.0) {
+    // The way a ray takes through a shell is longest where it just misses the inside: a ring within the outline.
+    float open = 0.5 + 0.5 * dot(nw, uKeyDir), path = 0.0;
+    for (int k = 0; k < 2; k++) {
+      float in1 = k == 0 ? 0.8 : 0.9, q = 1.0 - in1 * in1;
+      path += (ndv - sqrt(max(ndv * ndv - q, 0.0))) * (k == 0 ? 1.15 : 1.6);
+    }
+    float grit = 0.75 + 0.5 * textureLod(tNoise, p * 1.7, 0.0).r;
+    vec3 body = uWall.rgb * (uKeyColor * (0.12 + 0.62 * open * open) + mix(uGroundColor, uSkyColor, nw.y * 0.5 + 0.5) * 0.7);
+    col = mix(col, body * grit, uWall.w * clamp(path * 0.95, 0.0, 0.95));
+  }
   // Rays that graze the edge are bent away from the lens: a dark band just inside the bright line.
   float band = smoothstep(0.62, 0.38, ndv) * smoothstep(0.06, 0.3, ndv);
   col *= 1.0 - 0.42 * band;

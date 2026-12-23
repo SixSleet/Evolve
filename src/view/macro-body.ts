@@ -54,7 +54,7 @@ const keel = (p: readonly Knot[]) => {
   return low;
 };
 /** Lowest point of the whole model, limbs and all. */
-const feet = (make: Maker) => {
+export const feet = (make: Maker) => {
   const g = make(2).geometry;
   g.computeBoundingBox();
   const y = -g.boundingBox!.min.y;
@@ -481,6 +481,9 @@ function arachnid(g: Genes): ArthropodForm {
   if (g.has('brood')) Object.assign(k, { pattern: PATTERN.spots, patternScale: 13, patternAmount: 0.7, accent: rgb(0.5, 0.42, 0.3) });
   return f;
 }
+
+/** A small scorpion that has left the water: no swimming legs, pincers and a sting. */
+export const earlyScorpion = (): ArthropodForm => arachnid(new Set(['stinger', 'tough']));
 
 /** The player's body in the stages where bodies are visible to the naked eye. */
 export function macroBody(lineage: LineageId, genome: readonly string[]): MacroBody {

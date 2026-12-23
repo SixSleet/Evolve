@@ -29,6 +29,18 @@ export async function create({ pipeline, camera, params }: LabContext): Promise<
       Object.assign(w.you, { x: c.x + num('nx', 0), y: c.y + num('ny', 0), z: c.z + num('nz', c.size * 2) });
     }
   }
+  // `use` does what a gene allows, `for` seconds long. `foe` brings a target within reach first.
+  const able = w.abilities.find((a) => a.id === params.get('use'));
+  const act = (n: number) => {
+    const foe = w.creatures.find((q) => q.sp.id === params.get('foe'));
+    if (foe) {
+      const p = w.you, r = num('gap', 1.5) * w.traits.size + w.radius(foe);
+      p.grace = 99;
+      Object.assign(foe, { x: p.x + p.hx * r, y: p.y, z: p.z + p.hz * r, vx: 0, vy: 0, vz: 0, hx: -p.hz, hy: 0, hz: p.hx });
+    }
+    for (let i = 0; i < n * 60; i++) w.step({ ...idle(), hold: able!.posture ? able! : null, use: able!.strike && i === 0 ? able! : null, target: foe?.id ?? -2, link: params.get('use') === 'swap' ? (foe?.id ?? -2) : -2 });
+  };
+  if (able) act(num('for', 4));
   if (params.has('bio')) w.you.biomass = num('bio', 0.5);
   // `watch` puts the camera beside one animal and the player behind the camera.
   const seen = w.creatures.filter((q) => q.sp.id === params.get('watch'))[num('n', 0)];

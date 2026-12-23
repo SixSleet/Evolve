@@ -1,6 +1,7 @@
 /** Mouse and keyboard. The mouse points at things; keys are shortcuts for what the buttons do. */
 export type Key =
-  | 'pause' | 'speed1' | 'speed2' | 'speed3' | 'divide' | 'genome' | 'camera' | 'feed' | 'hide' | 'rest' | 'avoid' | 'breathe' | 'instinct' | 'menu' | 'escape';
+  | 'pause' | 'speed1' | 'speed2' | 'speed3' | 'divide' | 'genome' | 'camera' | 'feed' | 'hide' | 'rest' | 'avoid' | 'breathe' | 'instinct' | 'menu' | 'escape'
+  | 'skill0' | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5';
 
 export interface Hands {
   /** Left button. `again`: a second click on the same spot. `later`: with Shift, after everything else. */
@@ -16,6 +17,7 @@ export interface Hands {
 /** Letters by what is printed on the key, so they match the hints on every layout. */
 const LETTERS: Record<string, Key> = {
   e: 'divide', g: 'genome', v: 'camera', f: 'feed', h: 'hide', r: 'rest', x: 'avoid', b: 'breathe', i: 'instinct', p: 'menu', ' ': 'pause', escape: 'escape',
+  q: 'skill0', w: 'skill1', t: 'skill2', a: 'skill3', s: 'skill4', d: 'skill5',
 };
 const CODES: Record<string, Key> = { Digit1: 'speed1', Digit2: 'speed2', Digit3: 'speed3', Numpad1: 'speed1', Numpad2: 'speed2', Numpad3: 'speed3' };
 const ARROWS: Record<string, [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };

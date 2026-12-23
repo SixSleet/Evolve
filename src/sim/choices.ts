@@ -1,5 +1,6 @@
 /** What a thing is to you, and what you can do about it. The menus only show what comes from here. */
-import type { Behaviour, Doing, Order } from './behaviour';
+import type { Ability, AbilityIcon } from './abilities';
+import { aim, type Behaviour, type Doing, type Order } from './behaviour';
 import type { Conditions } from './conditions';
 import { type Plume, type Rock } from './layout';
 import type { Particle } from './lineages';
@@ -15,7 +16,7 @@ export type Thing =
   | { kind: 'self' };
 
 export type Icon =
-  | 'go' | 'hurry' | 'eat' | 'bite' | 'join' | 'follow' | 'away' | 'hide' | 'rest' | 'feed' | 'air' | 'divide' | 'genome' | 'about' | 'down' | 'up' | 'stay' | 'wait' | 'deed' | 'instinct';
+  | 'go' | 'hurry' | 'eat' | 'bite' | 'join' | 'follow' | 'away' | 'hide' | 'rest' | 'feed' | 'air' | 'divide' | 'genome' | 'about' | 'down' | 'up' | 'stay' | 'wait' | 'deed' | 'instinct' | 'swap' | AbilityIcon;
 
 export interface Choice {
   id: string;
@@ -26,6 +27,8 @@ export interface Choice {
   act?: 'divide' | 'together' | 'genome' | 'about';
   /** Why it cannot be done now. */
   why?: string;
+  /** Comes from a mutation. */
+  ability?: Ability;
 }
 
 export type Tone = 'food' | 'danger' | 'deed' | 'plain';
@@ -54,7 +57,10 @@ export function labelOf(w: World, thing: Thing): Label {
   switch (thing.kind) {
     case 'self': return { name: 'You', latin: false, text: w.lineage.name, tone: 'plain' };
     case 'grain': return { name: thing.what.name, latin: false, text: thing.what.energy > 0 ? 'Food' : 'You need these to grow', tone: 'food' };
-    case 'rock': return { name: ROCK[thing.rock.kind] ?? 'Rock', latin: false, text: NOTES[thing.rock.kind]?.role ?? '', tone: 'plain' };
+    case 'rock': {
+      const kind = rockKind(w, thing.rock.kind);
+      return { name: ROCK[kind] ?? 'Rock', latin: kind === 'column', text: NOTES[kind]?.role ?? '', tone: 'plain' };
+    }
     case 'plume': return { name: 'Warm plume', latin: false, text: NOTES['plume']!.role, tone: 'food' };
     case 'place': {
       const c = conditions(w, w.at(thing.x, thing.y, thing.z), thing.x, thing.z);
@@ -82,8 +88,10 @@ export function labelOf(w: World, thing: Thing): Label {
     }
   }
 }
+/** Forty million years before the first trees, what stood tall on land was something else. */
+export const rockKind = (w: World, kind: string) => (kind === 'trunk' && w.lineage.id === 'arachnid' ? 'column' : kind);
 const ROCK: Record<string, string> = {
-  grain: 'Grain of sand', rock: 'Rock', sponge: 'Sponge', tube: 'Worm tube', dome: 'Tabulate coral', stromatoporoid: 'Stromatoporoid', horn: 'Horn coral', crinoid: 'Sea lily', boulder: 'Boulder', log: 'Fallen trunk',
+  grain: 'Grain of sand', rock: 'Rock', sponge: 'Sponge', tube: 'Worm tube', dome: 'Tabulate coral', stromatoporoid: 'Stromatoporoid', horn: 'Horn coral', crinoid: 'Sea lily', boulder: 'Boulder', log: 'Fallen trunk', trunk: 'Tree', column: 'Prototaxites',
 };
 
 /** What matters about the water at a point, for this body. */
@@ -112,7 +120,7 @@ export function choices(w: World, thing: Thing): Choice[] {
   const t = w.traits, out: Choice[] = [];
   const about: Choice = { id: 'about', label: 'What is it?', icon: 'about', act: 'about' };
   switch (thing.kind) {
-    case 'self': return actions(w).filter((a) => !a.why);
+    case 'self': return [...skills(w).slice(0, 5), ...actions(w).filter((a) => a.id !== 'feed' && a.id !== 'avoid')].filter((a) => !a.why);
     case 'grain': return [{ id: 'take', label: 'Collect it', icon: 'eat', order: { kind: 'take', grain: thing.grain } }];
     case 'plume': return [
       { id: 'feed', label: 'Feed in it', icon: 'feed', order: { kind: 'feed' } },
@@ -131,6 +139,15 @@ export function choices(w: World, thing: Thing): Choice[] {
     }
     case 'creature': {
       const { c, id } = thing, p = prey(w, c), shoal = !!c.sp.shoal;
+      const strikes = (): void => {
+        for (const a of w.abilities) {
+          const kind = a.strike?.kind;
+          if (kind !== 'stun' && kind !== 'pull') continue;
+          if (isPartner(w, c) || (kind === 'pull' && !(p && (p.whole || p.bites < Infinity)))) continue;
+          const no = w.refusal(a);
+          out.push({ id: a.id, label: a.label, icon: a.icon, ability: a, order: { kind: 'use', ability: a, id }, ...(no ? { why: no } : {}) });
+        }
+      };
       const eat = (): void => {
         if (!p) return;
         if (p.whole) out.push({ id: 'eat', label: 'Eat it', icon: 'eat', order: { kind: 'eat', id } });
@@ -141,9 +158,12 @@ export function choices(w: World, thing: Thing): Choice[] {
       if (swallower(w, c)) out.push({ id: 'meet', label: 'Let it swallow you', icon: 'join', order: { kind: 'meet', id } });
       if (hunts(c)) {
         out.push({ id: 'avoid', label: 'Get away from it', icon: 'away', order: { kind: 'avoid', id } }, { id: 'hide', label: 'Hide', icon: 'hide', order: { kind: 'hide' } });
+        strikes();
         eat();
       } else {
         if (!isPartner(w, c)) eat();
+        if (p || c.sp.sting) strikes();
+        if (w.shares(c)) out.push({ id: 'swap', label: 'Swap genes', icon: 'swap', order: { kind: 'swap', id }, ...(w.mixedWith(c) ? { why: 'You already have what it can give' } : {}) });
         if (c.sp.speed > 0.3 && c.sp.id !== 'phage') out.push({ id: 'follow', label: shoal ? 'Swim with them' : 'Follow it', icon: 'follow', order: { kind: 'follow', id } });
         if (c.sp.sting || c.sp.id === 'phage') out.push({ id: 'avoid', label: 'Keep away from it', icon: 'away', order: { kind: 'avoid', id } });
       }
@@ -151,6 +171,17 @@ export function choices(w: World, thing: Thing): Choice[] {
       return out;
     }
   }
+}
+
+/** What the mutations of this body make possible. */
+export function skills(w: World): Choice[] {
+  return w.abilities.map((a) => {
+    const s = a.strike, aimed = s?.kind === 'stun' || s?.kind === 'pull';
+    let why = w.refusal(a);
+    if (!why && aimed && !aim(w, a)) why = s.kind === 'pull' ? 'No prey near you' : 'Nothing near you to aim at';
+    if (!why && a.shoal && !w.creatures.some((c) => c.sp.id === a.shoal && c.state !== 'dead')) why = 'None of your kind around';
+    return { id: a.id, label: a.label, icon: a.icon, ability: a, order: { kind: 'use', ability: a }, ...(why ? { why } : {}) };
+  });
 }
 
 /** The bar of things that need no target. */
@@ -200,6 +231,8 @@ export function doingText(w: World, d: Doing): string {
     case 'rest': return d.by === 'order' ? 'Resting' : 'Catching its breath';
     case 'breathe': return 'Going up for air';
     case 'deed': return 'Working on the next step';
+    case 'use': return d.ability!.doing;
+    case 'swap': return w.linked > 0 ? `Swapping genes with ${of}` : `Approaching ${of}`;
     case 'flee': return `Fleeing from ${of}`;
     case 'leave': return 'Leaving harmful water';
     case 'digest': return `Digesting ${of}`;
@@ -220,6 +253,8 @@ export function orderText(w: World, o: Order): { text: string; icon: Icon } {
     case 'hide': return { text: 'Hide', icon: 'hide' };
     case 'rest': return { text: 'Rest', icon: 'rest' };
     case 'breathe': return { text: 'Get air', icon: 'air' };
+    case 'use': return { text: o.ability.label, icon: o.ability.icon };
+    case 'swap': return { text: `Swap genes with ${who}`, icon: 'swap' };
     case 'deed': return { text: 'Next step', icon: 'deed' };
   }
 }

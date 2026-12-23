@@ -486,6 +486,22 @@ export function rhyniophyte(seed: number): CreatureModel {
   return { geometry: mb.build(), girth: flatGirth(0.1), motion: { ...still(), sway: [0.1, 0.2] }, skin: softSkin({ limbColor: rgb(0.12, 0.24, 0.05), limbThin: 0.4, hard: rgb(0.34, 0.26, 0.08), rough: [0.36, 0.6] }) };
 }
 
+/** *Prototaxites*: smooth columns up to eight metres tall, most likely a fungus or a line of life of its own that has died out. */
+export function prototaxites(seed: number): CreatureModel {
+  const mb = new MeshBuilder();
+  const rng = new Rng(seed);
+  const n = 1 + rng.int(3);
+  for (let i = 0; i < n; i++) {
+    const h = i ? rng.range(0.3, 0.62) : 1, r = 0.034 * (i ? 0.75 : 1), a = rng.range(0, TAU), d = i ? 0.075 : 0;
+    const wob = rng.range(0, 6), lean = rng.range(0.02, 0.07);
+    lathe(mb, [[0, r * 1.9, -0.05], [0.05, r * 1.5, 0], [0.12, r * 1.12, h * 0.06], [0.4, r, h * 0.36], [0.75, r * 0.9, h * 0.75], [0.93, r * 0.74, h * 0.955], [0.98, r * 0.42, h * 0.993], [1, 0.0005, h]], {
+      nu: 56, nv: 26, at: vec(Math.cos(a) * d, 0, Math.sin(a) * d), range: [0, h],
+      shape: (_, th, q, y) => [q * (1 + 0.05 * Math.sin(th * 3 + wob + y * 5) + 0.035 * Math.sin(y * 34 + wob) + 0.02 * Math.sin(th * 7 - y * 60)) + lean * Math.max(0, y) ** 2 * Math.cos(th - a), y],
+    });
+  }
+  return { geometry: mb.build(), girth: flatGirth(0.11), motion: { ...still(), sway: [0, 0] }, skin: softSkin({ back: rgb(0.34, 0.3, 0.23), flank: rgb(0.3, 0.26, 0.19), belly: rgb(0.36, 0.32, 0.25), accent: rgb(0.13, 0.12, 0.08), pattern: PATTERN.mottle, patternScale: 16, patternAmount: 0.65, tubercle: 0.005, thin: 0, rough: [0.72, 0.95] }) };
+}
+
 /** Seaweed: a tuft of ribbons or threads from one holdfast, moving with the swell. */
 export function seaweed(seed: number, o: { blades?: number; width?: number; fork?: boolean; tint?: [number, number, number] } = {}): CreatureModel {
   const mb = new MeshBuilder();

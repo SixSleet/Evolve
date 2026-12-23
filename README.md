@@ -27,8 +27,7 @@ npm run test:e2e # plays the built game with a real mouse (needs Playwright)
 | Ediacaran sea floor | 560 million years ago | First animal: worm, polyp, jellyfish, lobopod |
 | Cambrian shelf | 515 million years ago | Early chordate, early arthropod |
 | Devonian reef | 380 million years ago | Jawed fish, sea scorpion |
-
-The last stage, the first steps on land in a river delta, is simulated and tested. Its graphics are in progress.
+| River delta | 410 to 365 million years ago | The first four-legged animal, the first land arthropod |
 
 ## Controls
 
@@ -48,6 +47,7 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | Arrow keys or middle button | Move a free camera |
 | Space, 1, 2, 3 | Stop time, or let it run faster. You can give orders while time stands still |
 | F, H, R, X, B | Feed, hide, rest, get away, get air |
+| Q, W, T, A, S, D | What your mutations let you do: fire poison darts, roll up, sting, dig in, light up a scent trail. The buttons appear once you carry the gene |
 | E | Divide or reproduce, when fully grown |
 | G | Look at your genome |
 | I | Instinct on or off. With instinct on, a body without orders feeds itself and runs from hunters |

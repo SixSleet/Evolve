@@ -149,6 +149,23 @@ export class Sound {
     s.start(t, Math.random() * 3);
     s.stop(t + dur + 0.05);
   }
+  /** Something a mutation made possible. */
+  use(kind: 'stun' | 'pull' | 'cloud' | 'reel' | 'dash'): void {
+    if (kind === 'stun') {
+      this.hiss(3200, 1.4, 0.1, 0.5);
+      this.tone(420, 90, 0.16, 0.12, 'triangle');
+    } else if (kind === 'pull') {
+      this.hiss(700, 0.9, 0.16, 0.7);
+      this.tone(170, 60, 0.2, 0.16);
+    } else if (kind === 'cloud') {
+      this.hiss(900, 0.5, 1.3, 0.55);
+      this.tone(120, 70, 0.9, 0.08);
+    } else if (kind === 'reel') this.hiss(1500, 2.4, 0.7, 0.35);
+    else {
+      this.hiss(520, 0.7, 0.32, 0.9);
+      this.tone(95, 50, 0.22, 0.16);
+    }
+  }
 
   private lastEat = 0;
   eat(big: boolean): void {

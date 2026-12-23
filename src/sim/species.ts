@@ -103,10 +103,10 @@ export const SPECIES: Record<StageId, Species[]> = {
   ],
   delta: [
     { id: 'hyneria', name: 'Hyneria', latin: true, count: 4, size: [13, 17], way: 'swim', speed: 9.5, burst: 1.7, turn: 1.05, band: [1.5, 9], hunts: ['you', 'smallfish'], gape: 0.6, bite: 52, health: 700, armour: 0.2, sense: 30, energy: 0, matter: 0, digest: 26 },
-    { id: 'smallfish', name: 'Juvenile lobe-finned fish', count: 40, size: [1.2, 2.3], way: 'swim', speed: 5.6, burst: 1.9, turn: 3, band: [0.8, 9], gape: 0.2, bite: 0, health: 12, sense: 11, wary: 8, shoal: 1, energy: 32, matter: 20 },
-    { id: 'millipede', name: 'Millipede', count: 22, size: [1.3, 2.4], way: 'crawl', speed: 0.8, burst: 1.4, turn: 1, band: [0, 0], gape: 0, bite: 0, health: 12, armour: 0.15, sense: 3, wary: 3, energy: 34, matter: 26, land: true },
-    { id: 'trigonotarbid', name: 'Trigonotarbid', count: 16, size: [0.9, 1.7], way: 'crawl', speed: 3, burst: 1.8, turn: 2.4, band: [0, 0], hunts: ['mite'], gape: 0.5, bite: 6, health: 10, sense: 7, wary: 6, energy: 30, matter: 22, land: true },
-    { id: 'mite', name: 'Springtail', count: 46, size: [0.4, 0.8], way: 'crawl', speed: 1.6, burst: 2.6, turn: 3, band: [0, 0], gape: 0, bite: 0, health: 4, sense: 4, wary: 4, energy: 18, matter: 13, land: true, only: ['arachnid'] },
+    { id: 'smallfish', name: 'Juvenile lobe-finned fish', count: 40, size: [1.2, 2.3], way: 'swim', speed: 5.6, burst: 1.9, turn: 3, band: [0.8, 9], gape: 0.2, bite: 0, health: 12, sense: 11, wary: 8, shoal: 1, energy: 32, matter: 20, crowd: true },
+    { id: 'millipede', name: 'Millipede', count: 22, size: [1.3, 2.4], way: 'crawl', speed: 0.8, burst: 1.4, turn: 1, band: [0, 0], gape: 0, bite: 0, health: 12, armour: 0.15, sense: 3, wary: 3, energy: 34, matter: 26, land: true, crowd: true },
+    { id: 'trigonotarbid', name: 'Trigonotarbid', count: 16, size: [0.9, 1.7], way: 'crawl', speed: 3, burst: 1.8, turn: 2.4, band: [0, 0], hunts: ['mite'], gape: 0.5, bite: 6, health: 10, sense: 7, wary: 6, energy: 30, matter: 22, land: true, crowd: true },
+    { id: 'mite', name: 'Springtail', count: 46, size: [0.4, 0.8], way: 'crawl', speed: 1.6, burst: 2.6, turn: 3, band: [0, 0], gape: 0, bite: 0, health: 4, sense: 4, wary: 4, energy: 18, matter: 13, land: true, only: ['arachnid'], crowd: true },
     { id: 'landScorpion', name: 'Early scorpion', count: 4, size: [5, 7], way: 'crawl', speed: 4.4, burst: 1.6, turn: 1.6, band: [0, 0], hunts: ['you', 'millipede', 'trigonotarbid', 'mite'], gape: 0.55, bite: 26, health: 110, armour: 0.3, sting: 8, sense: 15, energy: 60, matter: 60, digest: 16, land: true, only: ['arachnid'] },
   ],
 };

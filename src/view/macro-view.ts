@@ -2,16 +2,20 @@ import * as THREE from 'three';
 import { Creature, restPose, type Pose } from '../bio/creature';
 import { arthropodAt, fishAt, Flock, glassFishAt, softAt, type Maker } from '../bio/flock';
 import { auroralumina, buildWorm, cephalopod, combJelly, dickinsonia, frond, hunterWorm, ikariaForm, jellyfish, kimberella, priapulid, spriggina, tribrachidium } from '../bio/soft';
-import { anomalocaris, eurypterid, marrella, opabinia, trilobite } from '../bio/species-arthropod';
-import { acanthodian, bothriolepis, cladoselache, dunkleosteus, haikouichthys, rayfin } from '../bio/species-fish';
+import { anomalocaris, eurypterid, landArachnid, marrella, millipede, opabinia, springtail, trilobite } from '../bio/species-arthropod';
+import { acanthodian, bothriolepis, cladoselache, dunkleosteus, haikouichthys, hyneria, rayfin, youngLobefin } from '../bio/species-fish';
 import { rgb } from '../bio/skin';
+import { createDelta } from '../env/delta';
 import { createMarine, type Marine } from '../env/marine';
 import { lit, litDepth } from '../gfx/lit';
 import { wrapped } from '../env/scatter';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
 import type { StageId } from '../sim/stages';
-import type { Creature as Animal, World } from '../sim/world';
-import { macroBody, type Gait, type MacroBody } from './macro-body';
+import type { LineageId } from '../sim/trees';
+import type { Creature as Animal, Trace, World } from '../sim/world';
+import { gesture, slacken } from './gesture';
+import { earlyScorpion, macroBody, type Gait, type MacroBody } from './macro-body';
+import { Puffs } from './puffs';
 import { aim, Anchor, type Mood, type StageView } from './stage-view';
 
 const smooth = (a: number, b: number, x: number) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
@@ -40,7 +44,7 @@ const phacopid = () => {
   return f;
 };
 
-const LOOKS: Record<Exclude<StageId, 'vent' | 'mat' | 'sand' | 'delta'>, Record<string, Look>> = {
+const LOOKS: Record<Exclude<StageId, 'vent' | 'mat' | 'sand'>, Record<string, Look>> = {
   seafloor: {
     dickinsonia: { makers: [softAt(dickinsonia)], gait: 'creep', texture: 1024, ride: 0.004 },
     kimberella: { makers: [softAt(kimberella)], gait: 'creep', ride: 0.05 },
@@ -70,7 +74,24 @@ const LOOKS: Record<Exclude<StageId, 'vent' | 'mat' | 'sand' | 'delta'>, Record<
     ammonoid: { makers: [softAt(() => cephalopod(true)), softAt(() => cephalopod(false))], gait: 'swim' },
     eurypterid: { makers: [arthropodAt(eurypterid)], gait: 'walk', ride: 0.14, texture: 1024 },
   },
+  delta: {
+    hyneria: { makers: [fishAt(hyneria)], gait: 'swim', texture: 2048, gape: 0.7 },
+    smallfish: { makers: [fishAt(youngLobefin)], gait: 'swim' },
+    millipede: { makers: [arthropodAt(millipede)], gait: 'walk', ride: 0.05 },
+    trigonotarbid: { makers: [arthropodAt(landArachnid)], gait: 'walk', ride: 0.35 },
+    mite: { makers: [arthropodAt(springtail)], gait: 'walk', ride: 0.16 },
+    landScorpion: { makers: [arthropodAt(earlyScorpion)], gait: 'walk', ride: 0.3, texture: 1024 },
+  },
 };
+
+const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
+/** Haemoglobin is red with or without oxygen. Haemocyanin, the blood of arthropods and molluscs, is faintly blue. The first animals had neither. */
+const RED = C(0.4, 0.035, 0.03), BLUE = C(0.34, 0.46, 0.55), PALE = C(0.6, 0.56, 0.46);
+const HAEMOGLOBIN = new Set(['haikouichthys', 'dunkleosteus', 'cladoselache', 'acanthodian', 'rayfin', 'bothriolepis', 'hyneria', 'smallfish']);
+const HAEMOCYANIN = new Set(['anomalocaris', 'marrella', 'trilobite', 'opabinia', 'ammonoid', 'eurypterid', 'millipede', 'trigonotarbid', 'mite', 'landScorpion']);
+const BLEEDS: Partial<Record<LineageId, THREE.Color>> = { chordate: RED, fish: RED, tetrapod: RED, arthropod: BLUE, scorpion: BLUE, arachnid: BLUE };
+const SLIME = C(0.82, 0.86, 0.84), SILT = C(0.5, 0.48, 0.42);
+const MUD: Partial<Record<StageId, THREE.Color>> = { seafloor: C(0.46, 0.37, 0.24), cambrian: C(0.56, 0.5, 0.4), reef: C(0.78, 0.7, 0.56), delta: C(0.34, 0.25, 0.16) };
 
 interface Kind {
   look: Look;
@@ -143,6 +164,7 @@ export class MacroView implements StageView {
   private readonly anchor = new Anchor();
   private readonly kinds = new Map<string, Kind>();
   private readonly motes: Motes[] = [];
+  private readonly puffs: Puffs;
   private readonly pose = restPose();
   private readonly young = restPose();
   private body: MacroBody | null = null;
@@ -153,6 +175,8 @@ export class MacroView implements StageView {
 
   private constructor(private readonly pipeline: Pipeline, readonly scene: THREE.Scene, readonly env: Marine, w: World) {
     const looks = LOOKS[w.stage.id as keyof typeof LOOKS];
+    this.puffs = new Puffs(pipeline, env.lamp!);
+    scene.add(this.puffs.mesh);
     const count = new Map<string, number>();
     for (const c of w.creatures) count.set(c.sp.id, (count.get(c.sp.id) ?? 0) + 1);
     for (const [id, n] of count) {
@@ -170,7 +194,8 @@ export class MacroView implements StageView {
 
   static async create(pipeline: Pipeline, w: World): Promise<MacroView> {
     const scene = new THREE.Scene();
-    const env = await createMarine(pipeline, scene, w.stage.id as 'seafloor' | 'cambrian' | 'reef', w.layout, w.stage.ceiling);
+    const { id } = w.stage;
+    const env = id === 'delta' ? await createDelta(pipeline, scene, w.layout, w.lineage.id === 'arachnid') : await createMarine(pipeline, scene, id as 'seafloor' | 'cambrian' | 'reef', w.layout, w.stage.ceiling);
     return new MacroView(pipeline, scene, env, w);
   }
 
@@ -221,6 +246,19 @@ export class MacroView implements StageView {
       }
       m?.end();
     });
+
+    this.puffs.begin();
+    for (const t of w.traces) if (t.kind !== 'dart' && t.kind !== 'reel') this.puffs.trace(t, anchor.at(t, tv), this.tone(w, t), t.kind === 'cloud' ? 0.6 : 1);
+    this.puffs.end(camera);
+  }
+
+  /** What a cloud in the water is made of. */
+  private tone(w: World, t: Trace): THREE.Color {
+    if (t.kind === 'cloud') return SLIME;
+    if (t.kind === 'dust') return MUD[w.stage.id] ?? SILT;
+    if (t.kind === 'swirl') return SILT;
+    if (t.of === 'you') return BLEEDS[w.lineage.id] ?? PALE;
+    return HAEMOGLOBIN.has(t.of) ? RED : HAEMOCYANIN.has(t.of) ? BLUE : PALE;
   }
 
   private player(w: World, mood: Mood): void {
@@ -278,6 +316,7 @@ export class MacroView implements StageView {
       pose.jaw = 0.25 * r;
     }
     pose.pos.copy(pos);
+    if (y.alive) gesture(w, body, pose, w.layout.field.height(y.x, y.z), mood.time, (o, out) => this.anchor.at(o, out));
     self.begin();
     self.add(pose);
     if (mood.divide > 0) this.hatch(pose, mood);
@@ -290,7 +329,7 @@ export class MacroView implements StageView {
     const d = mood.divide;
     for (let i = 0; i < 5; i++) {
       const a = i * 2.4 + 0.6;
-      Object.assign(p, { amp: 1.1, phase: mood.time * 16 + i * 2, legPhase: mood.time * 20 + i, legAmp: 1, yaw: 0.3 * Math.sin(mood.time * 5 + i), pitch: 0, jaw: 0, grab: 0 });
+      Object.assign(p, { amp: 1.1, phase: mood.time * 16 + i * 2, legPhase: mood.time * 20 + i, legAmp: 1, yaw: 0.3 * Math.sin(mood.time * 5 + i), pitch: 0, jaw: 0, grab: 0, tuck: 0 });
       p.size = parent.size * (0.12 + 0.12 * smooth(0, 0.8, d));
       p.tint.copy(parent.tint);
       tv.set(Math.cos(a), body!.gait === 'swim' || body!.gait === 'pulse' ? 0.35 * Math.sin(i * 1.9) : 0, Math.sin(a));
@@ -348,6 +387,7 @@ export class MacroView implements StageView {
       aim(c.hx, c.hy, c.hz, pose.quat);
       pose.amp = 0.22 + 0.8 * drive;
     }
+    slacken(c, pose, mood.dt, look.gait !== 'stand' && look.gait !== 'pulse');
     flocks[c.id % flocks.length]!.add(pose, this.env.sight);
   }
 
@@ -355,6 +395,7 @@ export class MacroView implements StageView {
     this.self?.dispose();
     for (const k of this.kinds.values()) for (const f of k.flocks) f.dispose();
     for (const m of this.motes) m.dispose();
+    this.puffs.dispose();
     this.env.dispose();
     this.scene.environment?.dispose();
   }

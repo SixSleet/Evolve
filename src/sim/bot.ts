@@ -177,7 +177,8 @@ export class Bot {
     if (walking) up = p.moisture > 0.25 && p.oxygen > 0.2 ? 5 : -5;
     else if (dry) up = -6;
     else if (land && !hunts) up = p.moisture > 0.8 ? 2.2 : 0;
-    else if (!land && w.here.water === 0) up = -3;
+    // A fish that lies aground wriggles back to the channel.
+    else if (!land && (w.here.water === 0 || (p.onLand && w.traits.support < 0.3 && !hunts))) up = -3;
     push((gx / l) * up, w.here.water && p.oxygen < 0.6 ? 2.5 : w.here.water && w.layout.field.height(p.x, p.z) < -3 ? -0.2 : 0, (gz / l) * up);
   }
 

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { restPose, type CreatureModel, type Pose } from '../bio/creature';
-import { Flock, Sight, softAt } from '../bio/flock';
+import type { Sight } from '../bio/flock';
 import { crinoid, domeCoral, hornCorals, seaweed, sponge } from '../bio/soft';
 import { Rng } from '../core/rng';
 import { scan } from '../gfx/assets';
@@ -10,13 +9,13 @@ import { mergeHooks } from '../gfx/lit';
 import { defaultLook, LAYER, type Pipeline } from '../gfx/pipeline';
 import { underwater, WaterWorld, type WaterSpec } from '../gfx/water';
 import { deadWater, type Clock } from '../sim/conditions';
-import { wrap, type Layout } from '../sim/layout';
+import type { Layout } from '../sim/layout';
 import type { StageId } from '../sim/stages';
 import type { World } from '../sim/world';
 import { Dust } from './dust';
 import type { Environment } from './environment';
-import { alignUp } from './scatter';
-import { Stones, type Prop, type StoneOptions } from './stones';
+import { daytime } from './daytime';
+import { Scenery } from './scenery';
 import { Terrain } from './terrain';
 
 type Sea = Extract<StageId, 'seafloor' | 'cambrian' | 'reef'>;
@@ -93,7 +92,7 @@ const PRESET: Record<Sea, Preset> = {
 };
 
 /** A second ground scan that shows where the mask says so, meeting the first along the relief of both. */
-async function layered(g: Ground['under'], light: LitHooks, mat: THREE.Texture, living: boolean): Promise<LitHooks> {
+export async function layered(g: Ground['under'], light: LitHooks, mat: THREE.Texture, living: boolean): Promise<LitHooks> {
   const s = await scan(g.scan);
   return mergeHooks(light, {
     uniforms: {
@@ -120,12 +119,6 @@ async function layered(g: Ground['under'], light: LitHooks, mat: THREE.Texture, 
         gDet = mix(gDet, ud, k);
       }`,
   });
-}
-
-interface Growth {
-  flock: Flock;
-  poses: Pose[];
-  home: THREE.Vector3[];
 }
 
 export interface Marine extends Environment {
@@ -168,96 +161,56 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   water.surface.layers.set(LAYER.opaque);
   scene.add(terrain.mesh, water.surface);
 
-  const sight = new Sight();
+  const yard = new Scenery(pipeline, scene, layout, uw, rng);
+  const { sight } = yard;
   sight.range = Math.min(tile / 2, 3.6 / Math.min(...p.water.extinction));
 
   // --- what lies on the ground ---
-  const n = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const stand = (x: number, z: number, lean: number, spin: number) => {
-    field.normal(x, z, n);
-    return alignUp(n.clone().lerp(up, 1 - lean).normalize(), spin);
-  };
-  const stones: { s: Stones; items: Prop[] }[] = [];
-  const stone = async (name: string, capacity: number, o: StoneOptions, fill: (s: Stones) => Prop[]) => {
-    const s = await Stones.create(scene, name, uw, capacity, o);
-    stones.push({ s, items: fill(s) });
-  };
   const rocks = layout.rocks.filter((r) => r.kind === 'rock');
   const jobs: Promise<void>[] = [];
   if (rocks.length)
-    jobs.push(stone('rock_moss_set_01', 16, { tint: stage === 'reef' ? C(3.1, 2.8, 2.4) : C(2.6, 2.6, 2.5), desaturate: 0.5, relief: 1.1 }, (s) => rocks.map((r) => {
+    jobs.push(yard.stone('rock_moss_set_01', 16, { tint: stage === 'reef' ? C(3.1, 2.8, 2.4) : C(2.6, 2.6, 2.5), desaturate: 0.5, relief: 1.1 }, (s) => rocks.map((r) => {
       const part = r.variant % s.sizes.length, [a, h, b] = s.sizes[part]!;
       const k = (r.size * 0.98) / Math.max(a, b);
-      return { pos: new THREE.Vector3(r.x, r.y, r.z), quat: stand(r.x, r.z, 0.3, r.spin), scale: new THREE.Vector3(k, (r.size * 0.62) / h, k), size: r.size, part, tint: new THREE.Color().setScalar(0.8 + 0.4 * rng.next()) };
+      return { pos: new THREE.Vector3(r.x, r.y, r.z), quat: yard.stand(r.x, r.z, 0.3, r.spin), scale: new THREE.Vector3(k, (r.size * 0.62) / h, k), size: r.size, part, tint: new THREE.Color().setScalar(0.8 + 0.4 * rng.next()) };
     })));
   // Pebbles and shell hash.
   const loose = stage === 'seafloor' ? 90 : stage === 'cambrian' ? 230 : 330;
-  jobs.push(stone('namaqualand_stones_01', 90, { tint: stage === 'reef' ? C(1.5, 1.4, 1.25) : C(1.15, 1.12, 1.0), desaturate: 0.35, cast: false, nearLod: 0 }, (s) => Array.from({ length: loose }, () => {
+  jobs.push(yard.stone('namaqualand_stones_01', 90, { tint: stage === 'reef' ? C(1.5, 1.4, 1.25) : C(1.15, 1.12, 1.0), desaturate: 0.35, cast: false, nearLod: 0 }, (s) => Array.from({ length: loose }, () => {
     const x = rng.range(-tile / 2, tile / 2), z = rng.range(-tile / 2, tile / 2);
     const part = rng.int(s.sizes.length), size = 0.35 + 1.5 * rng.next() ** 3;
     const k = size / Math.max(...s.sizes[part]!);
-    return { pos: new THREE.Vector3(x, field.height(x, z) - size * 0.12, z), quat: stand(x, z, 1, rng.range(0, 6.28)), scale: new THREE.Vector3(k, k, k), size, part, tint: new THREE.Color().setScalar(0.6 + 0.6 * rng.next()) };
+    return { pos: new THREE.Vector3(x, field.height(x, z) - size * 0.12, z), quat: yard.stand(x, z, 1, rng.range(0, 6.28)), scale: new THREE.Vector3(k, k, k), size, part, tint: new THREE.Color().setScalar(0.6 + 0.6 * rng.next()) };
   })));
   await Promise.all(jobs);
 
   // --- what grows ---
-  const growths: Growth[] = [];
-  const grow = (make: () => CreatureModel, places: { x: number; y: number; z: number; size: number; spin: number }[], texture = 512, lean = 0.4) => {
-    if (!places.length) return;
-    const flock = new Flock(pipeline, scene, softAt(make), places.length, { ...uw, cut: true }, texture);
-    const poses = places.map((q) => {
-      const pose = restPose();
-      pose.amp = 0;
-      pose.size = q.size;
-      pose.quat.copy(stand(q.x, q.z, lean, q.spin));
-      pose.tint.setRGB(0.82 + 0.36 * rng.next(), 0.84 + 0.32 * rng.next(), 0.82 + 0.36 * rng.next());
-      return pose;
-    });
-    growths.push({ flock, poses, home: places.map((q) => new THREE.Vector3(q.x, q.y, q.z)) });
-  };
-  const planted = (kind: string, of: number, k: number) => layout.rocks.filter((r) => r.kind === kind && r.variant % of === k);
-  /** Loose growth in clumps, clear of the start. */
-  const strewn = (count: number, size: [number, number], clump: number, min = -1e9) => {
-    const out: { x: number; y: number; z: number; size: number; spin: number }[] = [];
-    let cx = 0, cz = 0;
-    for (let i = 0; i < count; i++) {
-      if (i % 7 === 0) for (let t = 0; t < 30; t++) {
-        cx = rng.range(-tile / 2, tile / 2);
-        cz = rng.range(-tile / 2, tile / 2);
-        if (field.height(cx, cz) > min) break;
-      }
-      const x = cx + rng.gauss() * clump, z = cz + rng.gauss() * clump;
-      if (layout.rocks.some((r) => r.r > 0 && Math.hypot(wrap(x - r.x, tile), wrap(z - r.z, tile)) < r.r * 0.9)) continue;
-      out.push({ x, y: field.height(x, z) - 0.02, z, size: size[0] + (size[1] - size[0]) * rng.next() ** 1.7, spin: rng.range(0, 6.28) });
-    }
-    return out;
-  };
   if (stage === 'seafloor') {
     // Funisia: thickets of upright ropes, 30 cm tall in life, here still young.
-    grow(() => seaweed(21, { blades: 13, width: 0.022, tint: [0.42, 0.3, 0.2] }), strewn(46, [6, 15], 9), 256);
-    grow(() => seaweed(22, { blades: 26, width: 0.012, fork: true, tint: [0.16, 0.22, 0.07] }), strewn(40, [2.4, 6], 7), 256);
+    yard.grow(() => seaweed(21, { blades: 13, width: 0.022, tint: [0.42, 0.3, 0.2] }), yard.strewn(46, [6, 15], 9), 256);
+    yard.grow(() => seaweed(22, { blades: 26, width: 0.012, fork: true, tint: [0.16, 0.22, 0.07] }), yard.strewn(40, [2.4, 6], 7), 256);
   } else if (stage === 'cambrian') {
-    grow(() => sponge(31, { tubes: 6, slim: 1.35, tint: [0.62, 0.4, 0.13] }), planted('sponge', 3, 0));
-    grow(() => sponge(32, { tubes: 2, slim: 1.1, tint: [0.5, 0.42, 0.3] }), planted('sponge', 3, 1));
-    grow(() => sponge(34, { tubes: 9, slim: 2.3, tint: [0.5, 0.2, 0.12] }), planted('sponge', 3, 2));
-    grow(() => seaweed(35, { blades: 30, width: 0.014, fork: true, tint: [0.3, 0.09, 0.08] }), planted('tube', 2, 0), 256);
-    grow(() => seaweed(36, { blades: 15, width: 0.045, tint: [0.18, 0.24, 0.07] }), planted('tube', 2, 1), 256);
-    grow(() => seaweed(37, { blades: 22, width: 0.018, fork: true, tint: [0.2, 0.2, 0.06] }), strewn(80, [1.2, 3.4], 6), 256);
+    yard.grow(() => sponge(31, { tubes: 6, slim: 1.35, tint: [0.62, 0.4, 0.13] }), yard.planted('sponge', 3, 0));
+    yard.grow(() => sponge(32, { tubes: 2, slim: 1.1, tint: [0.5, 0.42, 0.3] }), yard.planted('sponge', 3, 1));
+    yard.grow(() => sponge(34, { tubes: 9, slim: 2.3, tint: [0.5, 0.2, 0.12] }), yard.planted('sponge', 3, 2));
+    yard.grow(() => seaweed(35, { blades: 30, width: 0.014, fork: true, tint: [0.3, 0.09, 0.08] }), yard.planted('tube', 2, 0), 256);
+    yard.grow(() => seaweed(36, { blades: 15, width: 0.045, tint: [0.18, 0.24, 0.07] }), yard.planted('tube', 2, 1), 256);
+    yard.grow(() => seaweed(37, { blades: 22, width: 0.018, fork: true, tint: [0.2, 0.2, 0.06] }), yard.strewn(80, [1.2, 3.4], 6), 256);
   } else {
-    grow(() => domeCoral(41, true), planted('dome', 2, 0));
-    grow(() => domeCoral(42, true), planted('dome', 2, 1));
-    grow(() => domeCoral(43, false), planted('stromatoporoid', 2, 0));
-    grow(() => domeCoral(44, false), planted('stromatoporoid', 2, 1));
-    grow(() => hornCorals(45), planted('horn', 2, 0));
-    grow(() => hornCorals(46), planted('horn', 2, 1));
-    grow(() => crinoid(47, 16), planted('crinoid', 3, 0), 256);
-    grow(() => crinoid(48, 12), planted('crinoid', 3, 1), 256);
-    grow(() => crinoid(50, 20), planted('crinoid', 3, 2), 256);
-    grow(() => sponge(51, { tubes: 5, tint: [0.6, 0.24, 0.1] }), planted('sponge', 2, 0));
-    grow(() => sponge(52, { tubes: 3, slim: 0.8, tint: [0.42, 0.3, 0.42] }), planted('sponge', 2, 1));
-    grow(() => seaweed(53, { blades: 24, width: 0.02, fork: true, tint: [0.28, 0.09, 0.1] }), strewn(110, [1, 3], 5, 2), 256);
-    grow(() => seaweed(54, { blades: 18, width: 0.05, tint: [0.13, 0.2, 0.05] }), strewn(90, [1.2, 4], 6, 0), 256);
-    grow(() => domeCoral(55, true), strewn(70, [0.7, 2.6], 5, 2), 256);
+    yard.grow(() => domeCoral(41, true), yard.planted('dome', 2, 0));
+    yard.grow(() => domeCoral(42, true), yard.planted('dome', 2, 1));
+    yard.grow(() => domeCoral(43, false), yard.planted('stromatoporoid', 2, 0));
+    yard.grow(() => domeCoral(44, false), yard.planted('stromatoporoid', 2, 1));
+    yard.grow(() => hornCorals(45), yard.planted('horn', 2, 0));
+    yard.grow(() => hornCorals(46), yard.planted('horn', 2, 1));
+    yard.grow(() => crinoid(47, 16), yard.planted('crinoid', 3, 0), 256);
+    yard.grow(() => crinoid(48, 12), yard.planted('crinoid', 3, 1), 256);
+    yard.grow(() => crinoid(50, 20), yard.planted('crinoid', 3, 2), 256);
+    yard.grow(() => sponge(51, { tubes: 5, tint: [0.6, 0.24, 0.1] }), yard.planted('sponge', 2, 0));
+    yard.grow(() => sponge(52, { tubes: 3, slim: 0.8, tint: [0.42, 0.3, 0.42] }), yard.planted('sponge', 2, 1));
+    yard.grow(() => seaweed(53, { blades: 24, width: 0.02, fork: true, tint: [0.28, 0.09, 0.1] }), yard.strewn(110, [1, 3], 5, 2), 256);
+    yard.grow(() => seaweed(54, { blades: 18, width: 0.05, tint: [0.13, 0.2, 0.05] }), yard.strewn(90, [1.2, 4], 6, 0), 256);
+    yard.grow(() => domeCoral(55, true), yard.strewn(70, [0.7, 2.6], 5, 2), 256);
   }
 
   const dust = new Dust(pipeline, {
@@ -274,28 +227,14 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   look.saturation = 1.3;
 
   // --- time of day ---
-  const base = p.water;
-  const dusk = C(1, 0.52, 0.26), moon = C(0.5, 0.68, 1), warm = new THREE.Color();
+  const lamp = { dir: water.uniforms.uSunDir.value, key: new THREE.Color(), fill: new THREE.Color(), loss: water.uniforms.uExtinction.value, veil: new THREE.Color() };
   const clock = (c: Clock) => {
-    const day = smooth(-0.04, 0.34, c.sun), glow = smooth(-0.14, 0.5, c.sun);
-    // The sun runs from east to west; after it has set, the moon takes over from the other side.
-    const night = c.sun < -0.03;
-    const a = (c.day - 0.25) * Math.PI * 2;
-    const h = night ? 0.62 : Math.max(0.05, c.sun) * p.noon;
-    const side = Math.sqrt(1 - h * h);
-    spec.sun = night ? [-0.6 * side, h, 0.8 * side] : [Math.cos(a) * side * 0.85, h, (-0.35 - 0.4 * (1 - Math.abs(Math.cos(a)))) * side];
-    warm.setRGB(1, 1, 1).lerp(dusk, (1 - smooth(0.08, 0.62, c.sun)) * 0.8);
-    if (night) spec.sunColor.copy(base.sunColor).multiply(moon).multiplyScalar(0.05 * smooth(-0.03, -0.3, c.sun));
-    else spec.sunColor.copy(base.sunColor).multiply(warm).multiplyScalar(day);
-    const amb = 0.05 + 0.95 * glow;
-    spec.deep.copy(base.deep).multiplyScalar(amb);
-    spec.up.copy(base.up).multiplyScalar(amb);
-    if (!night) spec.up.multiply(warm.lerp(C(1, 1, 1), 0.45));
-    spec.skyTop.copy(base.skyTop).multiplyScalar(0.02 + 0.98 * glow);
-    spec.skyLow.copy(base.skyLow).multiplyScalar(0.02 + 0.98 * glow);
-    if (!night) spec.skyLow.multiply(warm);
+    const { amb, glow } = daytime(c, spec, p.water, p.noon);
     water.apply();
     sun.color.copy(spec.sunColor);
+    lamp.key.copy(spec.sunColor).multiplyScalar(0.17);
+    lamp.fill.copy(spec.up).multiplyScalar(0.8).add(spec.deep).lerp(C(0.2, 0.24, 0.23).multiplyScalar(amb), 0.35);
+    lamp.veil.copy(spec.up).multiplyScalar(0.3).add(spec.deep);
     scene.environmentIntensity = p.ambient * amb;
     // Eyes adapt, though never all the way.
     look.exposure = p.exposure * (1 + 2.5 * (1 - glow) ** 2);
@@ -310,6 +249,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   let seen = -99;
   return {
     light: uw,
+    lamp,
     sight,
     look,
     background: water.background,
@@ -331,17 +271,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
       sun.position.copy(target).addScaledVector(water.uniforms.uSunDir.value, 110);
       sun.target.updateMatrixWorld();
       sun.updateMatrixWorld();
-      sight.look(camera, pipeline.height);
-      for (const { s, items } of stones) s.draw(items, sight, tile);
-      for (const g of growths) {
-        g.flock.begin();
-        g.poses.forEach((pose, i) => {
-          const q = g.home[i]!;
-          pose.pos.set(sight.eye.x + wrap(q.x - sight.eye.x, tile), q.y, sight.eye.z + wrap(q.z - sight.eye.z, tile));
-          g.flock.add(pose, sight);
-        });
-        g.flock.end();
-      }
+      yard.draw(camera);
       dust.update(camera, focus, look);
     },
     dispose() {
@@ -350,8 +280,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
       dust.dispose();
       matTex.dispose();
       sun.dispose();
-      for (const { s } of stones) s.dispose();
-      for (const g of growths) g.flock.dispose();
+      yard.dispose();
     },
   };
 }

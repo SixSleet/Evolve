@@ -201,7 +201,7 @@ export const ARTHROPOD: Tree = {
       id: 'compound', branch: 'sense', kind: 'duplication', name: 'Compound eyes', gene: 'opsin',
       gain: 'Thousands of lenses, and nothing that moves escapes them.',
       cost: 'Large eyes need a large supply of energy.',
-      evidence: 'Each eye of Anomalocaris had at least 16,000 lenses, about as many as a dragonfly’s.',
+      evidence: 'Each eye of Anomalocaris had at least 16,000 lenses. Among living animals only insects such as dragonflies have more.',
       fx: { 'vision*': 2.1, 'upkeep*': 1.08 }, legacy: { 'vision*': 1.06 },
     },
     {

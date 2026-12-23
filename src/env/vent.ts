@@ -10,6 +10,7 @@ import { plumeStrength } from '../sim/conditions';
 import type { Layout } from '../sim/layout';
 import { Dust } from './dust';
 import type { Environment } from './environment';
+import { MicroLamp } from './microkit';
 import { alignUp, crystalGeometry, framboidGeometry, instances, wrapped, type Placement } from './scatter';
 import { Terrain } from './terrain';
 
@@ -194,8 +195,10 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
     if (o instanceof THREE.Mesh && o !== dust.mesh && o.layers.mask === 1) o.layers.set(LAYER.opaque);
   });
 
+  const lamp = new MicroLamp(world);
   return {
     world,
+    lamp,
     look,
     background: world.background,
     medium: world.medium,
@@ -218,6 +221,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
       key.target.updateMatrixWorld();
       key.updateMatrixWorld();
       dust.update(camera, focus, look);
+      lamp.update();
     },
     dispose() {
       world.dispose();
