@@ -1,0 +1,384 @@
+import * as THREE from 'three';
+import { drawPass, passMaterial } from './fullscreen';
+import * as S from './shaders/post';
+
+/** Render layers. Lights must live on all of them. */
+export const LAYER = { opaque: 0, translucent: 1, particles: 2 } as const;
+
+/** Depth written for "nothing here". Kept small so MSAA averaging at silhouettes stays sane. */
+export const FAR_DEPTH = 400;
+
+export interface Quality {
+  /** Multiplier on device pixels. */
+  scale: number;
+  msaa: 0 | 2 | 4;
+  /** Samples in the depth-of-field gather. 0 disables it. */
+  dofTaps: number;
+  /** Steps in the light-shaft march. 0 disables it. */
+  shaftSteps: number;
+  shadowSize: number;
+  /** Steps through a hero cell's cytoplasm. */
+  cellSteps: number;
+}
+
+export const QUALITY: Record<'low' | 'medium' | 'high' | 'ultra', Quality> = {
+  low: { scale: 0.62, msaa: 0, dofTaps: 16, shaftSteps: 8, shadowSize: 1024, cellSteps: 12 },
+  medium: { scale: 0.8, msaa: 2, dofTaps: 24, shaftSteps: 14, shadowSize: 1536, cellSteps: 18 },
+  high: { scale: 1, msaa: 4, dofTaps: 36, shaftSteps: 20, shadowSize: 2048, cellSteps: 26 },
+  ultra: { scale: 1.35, msaa: 4, dofTaps: 48, shaftSteps: 28, shadowSize: 4096, cellSteps: 34 },
+};
+
+export interface Look {
+  exposure: number;
+  bloom: number;
+  /** Luminance above which bloom starts to pick up. */
+  bloomKnee: number;
+  /** Blur radius at infinity, as a fraction of image height. */
+  aperture: number;
+  maxBlur: number;
+  slope: THREE.Vector3;
+  offset: THREE.Vector3;
+  power: THREE.Vector3;
+  saturation: number;
+  vignette: number;
+  grain: number;
+  aberration: number;
+}
+
+export const defaultLook = (): Look => ({
+  exposure: 1,
+  bloom: 0.08,
+  bloomKnee: 0.0,
+  aperture: 0.012,
+  maxBlur: 0.02,
+  slope: new THREE.Vector3(1, 1, 1),
+  offset: new THREE.Vector3(0, 0, 0),
+  power: new THREE.Vector3(1.3, 1.3, 1.3),
+  saturation: 1.3,
+  vignette: 0.35,
+  grain: 0.035,
+  aberration: 0.0012,
+});
+
+export interface FrameInput {
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  time: number;
+  focus: number;
+  look: Look;
+  /** Drawn first, behind everything. Must write FAR_DEPTH into alpha. */
+  background?: THREE.ShaderMaterial | undefined;
+  /** Full-screen medium (water, air). Reads `tScene`, writes fogged colour and depth. */
+  medium?: THREE.ShaderMaterial | undefined;
+  /** Low-resolution in-scattered light, bound to the medium as `tShafts`. */
+  shafts?: THREE.ShaderMaterial | undefined;
+  /** 0..1 fade to black, used by transitions. */
+  fade?: number;
+}
+
+const BLOOM_LEVELS = 6;
+
+export class Pipeline {
+  readonly renderer: THREE.WebGLRenderer;
+  quality: Quality;
+  width = 1;
+  height = 1;
+
+  /** Copy of the opaque scene with mips. Translucent materials refract this. */
+  readonly backdrop: { value: THREE.Texture | null } = { value: null };
+  readonly resolution = { value: new THREE.Vector2(1, 1) };
+
+  private scene!: THREE.WebGLRenderTarget;
+  private backdropRT!: THREE.WebGLRenderTarget;
+  private medium!: THREE.WebGLRenderTarget;
+  private shafts!: THREE.WebGLRenderTarget;
+  private shaftsBlur!: THREE.WebGLRenderTarget;
+  private dofA!: THREE.WebGLRenderTarget;
+  private dofB!: THREE.WebGLRenderTarget;
+  private dofC!: THREE.WebGLRenderTarget;
+  private lit!: THREE.WebGLRenderTarget;
+  private bloomDown: THREE.WebGLRenderTarget[] = [];
+  private bloomUp: THREE.WebGLRenderTarget[] = [];
+  private ldr!: THREE.WebGLRenderTarget;
+
+  private readonly copy = passMaterial(S.COPY, { tMap: { value: null } });
+  private readonly blur = passMaterial(S.SHAFT_BLUR, { tMap: { value: null }, uDir: { value: new THREE.Vector2() } });
+  private readonly dofPre = passMaterial(S.DOF_PREFILTER, {
+    tScene: { value: null },
+    uTexel: { value: new THREE.Vector2() },
+    uDof: { value: new THREE.Vector4() },
+  });
+  private dofGather = this.makeGather(36);
+  private dofFill = this.makeFill(36);
+  private readonly dofMix = passMaterial(S.DOF_COMPOSITE, {
+    tScene: { value: null },
+    tBlur: { value: null },
+    uDof: { value: new THREE.Vector4() },
+    uHeight: { value: 1 },
+  });
+  private readonly down = passMaterial(S.BLOOM_DOWN, {
+    tMap: { value: null },
+    uTexel: { value: new THREE.Vector2() },
+    uFirst: { value: 0 },
+    uKnee: { value: 0 },
+  });
+  private readonly up = passMaterial(S.BLOOM_UP, {
+    tMap: { value: null },
+    tBase: { value: null },
+    uTexel: { value: new THREE.Vector2() },
+    uMix: { value: 0.6 },
+  });
+  private readonly grade = passMaterial(S.GRADE, {
+    tMap: { value: null },
+    tBloom: { value: null },
+    uExposure: { value: 1 },
+    uBloom: { value: 0.05 },
+    uSlope: { value: new THREE.Vector3(1, 1, 1) },
+    uOffset: { value: new THREE.Vector3() },
+    uPower: { value: new THREE.Vector3(1, 1, 1) },
+    uSaturation: { value: 1 },
+    uVignette: { value: 0.3 },
+    uAberration: { value: 0.001 },
+    uAspect: { value: 1 },
+    uFade: { value: 0 },
+  });
+  private readonly finish = passMaterial(S.FINISH, {
+    tMap: { value: null },
+    uTexel: { value: new THREE.Vector2() },
+    uGrain: { value: 0.03 },
+    uTime: { value: 0 },
+  });
+
+  constructor(canvas: HTMLCanvasElement, quality: Quality) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.autoClear = false;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.info.autoReset = false;
+    this.quality = quality;
+    this.allocate();
+  }
+
+  private makeGather(taps: number) {
+    return passMaterial(
+      S.DOF_GATHER,
+      { tHalf: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1 } },
+      { TAPS: Math.max(8, taps) },
+    );
+  }
+
+  private makeFill(taps: number) {
+    return passMaterial(
+      S.DOF_FILL,
+      { tHalf: { value: null }, tCoc: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1 } },
+      { TAPS: Math.max(8, taps) },
+    );
+  }
+
+  private target(w: number, h: number, opts: Partial<THREE.RenderTargetOptions> = {}): THREE.WebGLRenderTarget {
+    return new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), {
+      type: THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: false,
+      generateMipmaps: false,
+      ...opts,
+    });
+  }
+
+  private allocate(): void {
+    this.dispose();
+    const { width: w, height: h, quality: q } = this;
+    this.scene = this.target(w, h, { depthBuffer: true, samples: q.msaa });
+    this.backdropRT = this.target(w / 2, h / 2, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.medium = this.target(w, h);
+    this.shafts = this.target(w / 3, h / 3);
+    this.shaftsBlur = this.target(w / 3, h / 3);
+    this.dofA = this.target(w / 2, h / 2);
+    this.dofB = this.target(w / 2, h / 2);
+    this.dofC = this.target(w / 2, h / 2);
+    this.lit = this.target(w, h);
+    this.ldr = this.target(w, h, { type: THREE.UnsignedByteType });
+    this.bloomDown = [];
+    this.bloomUp = [];
+    for (let i = 0; i < BLOOM_LEVELS; i++) {
+      const d = 2 ** (i + 1);
+      this.bloomDown.push(this.target(w / d, h / d));
+      if (i < BLOOM_LEVELS - 1) this.bloomUp.push(this.target(w / d, h / d));
+    }
+    this.backdrop.value = this.backdropRT.texture;
+    this.resolution.value.set(w, h);
+  }
+
+  dispose(): void {
+    for (const t of [this.scene, this.backdropRT, this.medium, this.shafts, this.shaftsBlur, this.dofA, this.dofB, this.dofC, this.lit, this.ldr])
+      t?.dispose();
+    for (const t of [...this.bloomDown, ...this.bloomUp]) t.dispose();
+  }
+
+  setQuality(q: Quality): void {
+    if (q.dofTaps !== this.quality.dofTaps) {
+      this.dofGather.dispose();
+      this.dofGather = this.makeGather(q.dofTaps);
+      this.dofFill.dispose();
+      this.dofFill = this.makeFill(q.dofTaps);
+    }
+    this.quality = q;
+    this.allocate();
+  }
+
+  /** `cssW/H` are layout pixels; the drawing buffer is scaled by DPR and quality. */
+  resize(cssW: number, cssH: number, dpr: number): void {
+    const scale = Math.min(dpr, 2) * this.quality.scale;
+    const w = Math.max(16, Math.round(cssW * scale));
+    const h = Math.max(16, Math.round(cssH * scale));
+    if (w === this.width && h === this.height) return;
+    this.width = w;
+    this.height = h;
+    this.renderer.setSize(w, h, false);
+    this.allocate();
+  }
+
+  render(f: FrameInput): void {
+    const r = this.renderer;
+    const { camera, scene, look } = f;
+    const w = this.width;
+    const h = this.height;
+    r.info.reset();
+
+    // 1. Opaque world.
+    r.shadowMap.needsUpdate = true;
+    r.setRenderTarget(this.scene);
+    r.setClearColor(0x000000, 1);
+    r.clear(true, true, false);
+    if (f.background) drawPass(r, f.background, this.scene);
+    camera.layers.set(LAYER.opaque);
+    r.setRenderTarget(this.scene);
+    r.render(scene, camera);
+
+    // 2. Refraction source.
+    this.copy.uniforms.tMap!.value = this.scene.texture;
+    drawPass(r, this.copy, this.backdropRT);
+
+    // 3. Translucent bodies composite themselves against the backdrop and write opaque.
+    camera.layers.set(LAYER.translucent);
+    r.setRenderTarget(this.scene);
+    r.render(scene, camera);
+
+    // 4. Participating medium.
+    let current = this.scene.texture;
+    if (f.medium) {
+      if (f.shafts && this.quality.shaftSteps > 0) {
+        f.shafts.uniforms.tScene!.value = current;
+        drawPass(r, f.shafts, this.shafts);
+        this.blur.uniforms.tMap!.value = this.shafts.texture;
+        (this.blur.uniforms.uDir!.value as THREE.Vector2).set(1 / this.shafts.width, 0);
+        drawPass(r, this.blur, this.shaftsBlur);
+        this.blur.uniforms.tMap!.value = this.shaftsBlur.texture;
+        (this.blur.uniforms.uDir!.value as THREE.Vector2).set(0, 1 / this.shafts.height);
+        drawPass(r, this.blur, this.shafts);
+        f.medium.uniforms.tShafts!.value = this.shafts.texture;
+      }
+      f.medium.uniforms.tScene!.value = current;
+      drawPass(r, f.medium, this.medium);
+      current = this.medium.texture;
+    }
+
+    // 5. Depth of field.
+    const dof = this.dofPre.uniforms.uDof!.value as THREE.Vector4;
+    dof.set(f.focus, look.aperture, look.maxBlur, w / h);
+    (this.dofMix.uniforms.uDof!.value as THREE.Vector4).copy(dof);
+    if (this.quality.dofTaps > 0 && look.aperture > 0) {
+      this.dofPre.uniforms.tScene!.value = current;
+      (this.dofPre.uniforms.uTexel!.value as THREE.Vector2).set(1 / w, 1 / h);
+      drawPass(r, this.dofPre, this.dofA);
+      this.dofGather.uniforms.tHalf!.value = this.dofA.texture;
+      (this.dofGather.uniforms.uTexel!.value as THREE.Vector2).set(1 / this.dofA.width, 1 / this.dofA.height);
+      this.dofGather.uniforms.uRadius!.value = look.maxBlur * this.dofA.height;
+      drawPass(r, this.dofGather, this.dofB);
+      const fill = this.dofFill.uniforms;
+      fill.tHalf!.value = this.dofB.texture;
+      fill.tCoc!.value = this.dofA.texture;
+      (fill.uTexel!.value as THREE.Vector2).set(1 / this.dofA.width, 1 / this.dofA.height);
+      fill.uRadius!.value = look.maxBlur * this.dofA.height;
+      drawPass(r, this.dofFill, this.dofC);
+      this.dofMix.uniforms.tScene!.value = current;
+      this.dofMix.uniforms.tBlur!.value = this.dofC.texture;
+      this.dofMix.uniforms.uHeight!.value = h;
+      drawPass(r, this.dofMix, this.lit);
+    } else {
+      this.copy.uniforms.tMap!.value = current;
+      drawPass(r, this.copy, this.lit);
+    }
+
+    // 6. Particles, already shaped as bokeh discs, on top of the blurred image.
+    camera.layers.set(LAYER.particles);
+    r.setRenderTarget(this.lit);
+    r.render(scene, camera);
+
+    // 7. Bloom.
+    let src = this.lit.texture;
+    let sw = w;
+    let sh = h;
+    for (let i = 0; i < BLOOM_LEVELS; i++) {
+      const u = this.down.uniforms;
+      u.tMap!.value = src;
+      (u.uTexel!.value as THREE.Vector2).set(1 / sw, 1 / sh);
+      u.uFirst!.value = i === 0 ? 1 : 0;
+      u.uKnee!.value = look.bloomKnee;
+      const t = this.bloomDown[i]!;
+      drawPass(r, this.down, t);
+      src = t.texture;
+      sw = t.width;
+      sh = t.height;
+    }
+    for (let i = BLOOM_LEVELS - 2; i >= 0; i--) {
+      const u = this.up.uniforms;
+      u.tMap!.value = src;
+      u.tBase!.value = this.bloomDown[i]!.texture;
+      (u.uTexel!.value as THREE.Vector2).set(1 / sw, 1 / sh);
+      const t = this.bloomUp[i]!;
+      drawPass(r, this.up, t);
+      src = t.texture;
+      sw = t.width;
+      sh = t.height;
+    }
+
+    // 8. Grade to display, then antialias and grain.
+    const g = this.grade.uniforms;
+    g.tMap!.value = this.lit.texture;
+    g.tBloom!.value = src;
+    g.uExposure!.value = look.exposure;
+    g.uBloom!.value = look.bloom;
+    (g.uSlope!.value as THREE.Vector3).copy(look.slope);
+    (g.uOffset!.value as THREE.Vector3).copy(look.offset);
+    (g.uPower!.value as THREE.Vector3).copy(look.power);
+    g.uSaturation!.value = look.saturation;
+    g.uVignette!.value = look.vignette;
+    g.uAberration!.value = look.aberration;
+    g.uAspect!.value = w / h;
+    g.uFade!.value = f.fade ?? 0;
+    drawPass(r, this.grade, this.ldr);
+    this.finish.uniforms.tMap!.value = this.ldr.texture;
+    (this.finish.uniforms.uTexel!.value as THREE.Vector2).set(1 / w, 1 / h);
+    this.finish.uniforms.uGrain!.value = look.grain;
+    this.finish.uniforms.uTime!.value = f.time;
+    drawPass(r, this.finish, null);
+  }
+
+  /** Depth texture source for particle shaders (depth is in alpha). */
+  get sceneTexture(): THREE.Texture {
+    return this.scene.texture;
+  }
+}

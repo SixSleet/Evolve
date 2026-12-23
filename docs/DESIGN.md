@@ -1,8 +1,9 @@
 # Evolve: design
 
-Play your own ancestry. You start as a single cell at a hydrothermal vent and follow one
-unbroken line of descent for almost four billion years, until a fish-like animal hauls
-itself onto a riverbank in the Late Devonian.
+You start as a single cell at a hydrothermal vent four billion years ago. Every time you
+reproduce, you choose which mutation your line carries forward. Those choices have costs,
+close some doors for good, and decide what you become: the first animal to walk on land, a
+sea scorpion, a shark, a jellyfish, or the ancestor of every plant.
 
 ## Intent
 
@@ -11,14 +12,15 @@ realistic graphics *and* realistic logic, set in real places and times, free to 
 
 What that means here:
 
-1. **You are playing your actual ancestors.** Every stage is a real clade on the line from
-   LUCA to tetrapods. Each time you follow one offspring, the siblings you leave behind are
-   the ancestors of something real (bacteria, fungi, jellyfish, insects, sharks...).
+1. **You choose how the DNA changes, from the very first cell.** Mutations form a tree with
+   branches, prerequisites, and either/or forks. Every mutation has consequences: a cost
+   you feel straight away, and paths it closes later.
 2. **Individuals never evolve; lineages do.** You cannot buy an upgrade mid-life. You
-   survive, reproduce, and follow one of several offspring that already carry a heritable
-   mutation. Every mutation has a cost.
-3. **The rules come from biology and physics**, not from game convention (see "Simulation").
-4. **It has to look like a nature documentary**, not a cartoon.
+   survive, reproduce, and follow the offspring that carries the mutation you picked.
+3. **The branches are the real tree of life.** The big forks are the ones that actually
+   happened. What you did not become is named (sharks, corals, plants, insects...).
+4. **The rules come from biology and physics**, not from game convention (see "Simulation").
+5. **It has to look like a nature documentary**, not a cartoon.
 
 ### Non-goals
 
@@ -49,32 +51,58 @@ What that means here:
 ## Stages
 
 One world unit is a different real length in each stage, so the same camera and physics
-code runs from a micrometre to a metre.
+code runs from a micrometre to a metre. The environment of a stage is shared; the body,
+diet and mutation tree depend on the lineage that arrives there.
 
-| # | Stage | Time | Place | Player | The crisis that drives selection |
-| --- | --- | --- | --- | --- | --- |
-| 1 | First cells | 4.2-3.5 Ga | Alkaline hydrothermal vent | LUCA, then an archaeon (about 1 µm) | Wandering hydrogen plumes, scalding fluid, viruses |
-| 2 | The merger | 2.45-1.9 Ga | Sunlit microbial mat | Asgard archaeon (about 1-2 µm) | The Great Oxidation: oxygen is poison until you engulf a cell that breathes it |
-| 3 | Hunters | 1.6-0.75 Ga | Between sand grains on a shallow seabed | Single-celled eukaryote, then a colony (10-100 µm) | Being eaten; the arms race for size |
-| 4 | First animals | 635-550 Ma | Ediacaran seafloor, Nilpena | Ciliated ball, then an *Ikaria*-like worm (0.1-5 mm) | Oxygen cannot diffuse into a thick body |
-| 5 | Backbone | 530-500 Ma | Cambrian shelf | *Pikaia*- then *Haikouichthys*-like (2-5 cm) | Predators with eyes |
-| 6 | Jaws | 425-385 Ma | Devonian reef | Jawed fish, then lobe-finned fish (20-80 cm) | Armoured giants, then suffocating water |
-| 7 | Landfall | 380-365 Ma | River delta | *Tiktaalik*- then *Ichthyostega*-like (1-1.5 m) | Weight, drying out, breathing air |
+| # | Stage | Time | Place | The crisis that drives selection |
+| --- | --- | --- | --- | --- |
+| 1 | First cells | 4.2-3.5 Ga | Alkaline hydrothermal vent | Wandering hydrogen plumes, scalding fluid, viruses |
+| 2 | The great poisoning | 2.45-1.9 Ga | Sunlit microbial mat | Oxygen, a new and lethal gas, rises every day |
+| 3 | Hunters | 1.6-0.75 Ga | Between sand grains on a shallow seabed | Being eaten; the arms race for size |
+| 4 | First animals | 635-550 Ma | Ediacaran seafloor, Nilpena | Oxygen cannot diffuse into a thick body |
+| 5 | The arms race | 530-500 Ma | Cambrian shelf | Predators with eyes |
+| 6 | Giants | 425-385 Ma | Devonian reef | Armoured giants, then suffocating water |
+| 7 | Landfall | 410-365 Ma | River delta | Weight, drying out, breathing air |
+
+### Lineages
+
+```
+1 vent       LUCA ---+--------------------------------+
+                     | archaeal membrane, cytoskeleton | photosystem
+2 mat             archaeon                       cyanobacterium
+                     | swallow an oxygen-breather      | be swallowed, and live
+3 sand        hunting protist                     green alga
+                     | stay together                   +--> PLANTS
+4 seafloor     first animal ----------------------------> JELLYFISH AND CORALS
+                     | notochord           | cuticle, segments, limbs
+5 Cambrian        chordate              arthropod
+                     | jaws                | grasping limbs
+6 Devonian    jawed fish --> SHARKS      sea scorpion
+                     |    --> RAY-FINNED FISH |
+                     | lobe fins, lungs    | walking legs, book lungs
+7 delta       FOUR-LEGGED ANIMALS       LAND ARTHROPODS
+```
+
+Names in capitals are endings. Each one closes with what that line became.
 
 ## The loop
 
 1. **Live.** Find energy and building blocks, avoid being killed.
 2. **Grow** to reproductive size.
-3. **Reproduce.** The camera holds on the body. Three offspring are offered, each with a
-   different heritable change; hovering one morphs the live body so the change is visible
-   before choosing.
-4. **Follow one.** Time jumps forward along the geological column.
-5. Once the stage's key innovations are present, a **major transition** opens (for example,
+3. **Reproduce** and open the **mutation tree**. Choosing a node shows the change to the
+   DNA, what it gives, what it costs and what it closes off, and morphs the live body so
+   you see the result before committing.
+4. **Follow that offspring.** Time jumps forward along the geological column.
+5. Once a stage's key innovations are present, its **major transitions** open. These are
+   the forks between lineages, and each is something you do in the world (for example,
    engulf an aerobic bacterium without digesting it).
 
-Death is not game over. Another member of your population carries on, and the population
-shrinks. If it reaches zero, the line is extinct and the stage restarts from its fossil
-record (checkpoint).
+A tree holds roughly twice as many mutations as one run can take, so two runs differ.
+
+Death is not game over. Another member of your population carries on, but the population
+shrinks, and a small population holds fewer mutants, so **fewer branches are open to you
+next time** (mutation supply, N x mu, is how adaptation is limited in nature). At zero the
+line is extinct and the stage restarts from its fossil record.
 
 ## Simulation
 
@@ -94,8 +122,9 @@ Fixed 60 Hz step, deterministic for a given seed.
   thickness is limited before that.
 - **Everyone else evolves too.** Each species has a gene pool. New individuals are mutated
   copies of ones that survived, so prey you hunt by speed gets faster.
-- **Mutations** are drawn from what is reachable from the current genome. They have
-  benefits, costs, and sometimes no effect at all.
+- **Mutations** are typed the way geneticists type them: point mutation, gene duplication,
+  regulatory change, loss of function, horizontal gene transfer, endosymbiosis, whole-genome
+  duplication. Only nodes adjacent to the current genome can be reached.
 
 ## Rendering
 
@@ -110,22 +139,28 @@ Every pass writes linear HDR colour with view depth in alpha.
 6. Depth of field, then particles drawn as true bokeh discs, then bloom.
 7. Filmic tone map, stage grade, lens effects, grain.
 
-Vertebrates come from one continuous parametric body plan, from lancelet-like to
-four-limbed, so a lineage changes shape gradually instead of swapping models. The spine
-swims with tail-beat frequency set by speed (Strouhal number about 0.3).
+Bodies are continuous parametric plans driven by the genome: one for cells, one for
+vertebrates (lancelet-like to four-limbed), one for arthropods (worm-like to sea scorpion).
+A lineage changes shape gradually instead of swapping models. The spine swims with
+tail-beat frequency set by speed (Strouhal number about 0.3).
 
 **Performance budget:** 60 fps at 1080p on a recent integrated GPU at medium quality.
 Resolution and effects scale automatically from measured frame time.
 
 ## Interface
 
-A field instrument, not a game HUD. The one bold element is a **stratigraphic column** down
-the left edge in the official colours of the International Chronostratigraphic Chart; your
-marker climbs it as you evolve. A scale bar, as on any micrograph, always shows the true
-size of what you are looking at. Species names are set in italics, as taxonomy requires.
+A field instrument, not a game HUD. The one bold element is the figure every
+palaeontologist knows: a **phylogeny drawn against the stratigraphic column**, in the
+official colours of the International Chronostratigraphic Chart. During play it is a thin
+column on the left edge that your marker climbs. When you reproduce it opens into the
+mutation tree: time runs upward, your line is the bright one, and closed branches carry the
+names of what they became. A scale bar, as on any micrograph, always shows the true size of
+what you are looking at. Species names are set in italics, as taxonomy requires.
 
 ## Testing
 
 - Unit tests for metabolism, genetics, ecology, world wrapping, and save/load.
-- A headless bot plays every stage to its transition, so "winnable" is proven, not assumed.
+- A headless bot plays every lineage to its ending, so "winnable" is proven, not assumed.
+- Every node in every mutation tree is checked: reachable, has a cost, and closes only what
+  it says it closes.
 - A browser smoke test loads every stage, checks for errors, and takes screenshots.
