@@ -318,6 +318,7 @@ export class Hud {
     fill(this.about, h('h3', { class: latin ? 'latin' : '' }, name), size ? h('p', { class: 'dim' }, size) : null, h('p', {}, text),
       h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: () => this.forget() }, icon('close')));
     this.about.hidden = false;
+    this.asideFor(true);
     clearTimeout(this.closing);
     if (seconds) this.closing = window.setTimeout(() => this.forget(), seconds * 1000);
   }
@@ -326,7 +327,13 @@ export class Hud {
   forget(): boolean {
     if (this.about.hidden) return false;
     this.about.hidden = true;
+    this.asideFor(false);
     return true;
+  }
+  /** The first steps make room for a story, and the signs keep off it at once. */
+  private asideFor(story: boolean): void {
+    this.el.classList.toggle('told', story);
+    this.measured = 0;
   }
 
   // --- gauges -------------------------------------------------------------------------------
@@ -543,7 +550,7 @@ export class Hud {
   private lead(w: World, camera: THREE.PerspectiveCamera, unwrap: Unwrap, inside: (p: THREE.Vector3) => boolean, right: number, bottom: number): void {
     if ((this.measured -= 1) <= 0) {
       this.measured = 30;
-      this.boxes = [this.aim, this.map.el, this.who.parentElement!, this.skills.el].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+      this.boxes = [this.aim, ...this.map.el.children, this.who.parentElement!, this.skills.el].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
     }
     const top = 0.13 * innerHeight + 76 * uiScale(), taken: Pointer[] = [];
     const free = (x: number, y: number) => !this.boxes.some((r) => x > r.left - 46 && x < r.right + 46 && y > r.top - 30 && y < r.bottom + 46) && !taken.some((q) => Math.abs(q.x - x) < 62 && Math.abs(q.y - y) < 60);

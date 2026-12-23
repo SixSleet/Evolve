@@ -81,7 +81,8 @@ export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout:
       const k = rng.next();
       return {
         pos: new THREE.Vector3(r.x, r.y + r.r * 0.5, r.z), quat: spin(), scale: new THREE.Vector3(r.r, r.r, r.r).multiplyScalar(wide),
-        color: kind === 'garnet' ? new THREE.Color(0.27 + 0.13 * k, 0.05 + 0.035 * k, 0.085 + 0.045 * k) : new THREE.Color(0.95, 0.74 + 0.1 * k, 0.52 + 0.18 * k),
+        // What is left of white light behind a fifth of a millimetre of it: thin garnet is pink, thick garnet the colour of wine.
+        color: kind === 'garnet' ? new THREE.Color(0.4 + 0.2 * k, 0.12 + 0.2 * k, 0.17 + 0.2 * k) : new THREE.Color(0.95, 0.76 + 0.12 * k, 0.55 + 0.25 * k),
       };
     });
     if (items.length) sets.push({ geo: grain(rng, fine, cut), items, glassy: true, gem: true });
@@ -90,9 +91,10 @@ export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout:
     const hooks = wrapped({
       cut: true,
       uniforms: { tDet: { value: base.detail }, tCol: { value: base.color }, tFilm: { value: film.color }, tBackdrop: pipeline.backdrop, uResolution: pipeline.resolution, tNoise3: kit.world.uniforms.tNoise },
-      vertexPars: 'varying vec3 vO, vOn;',
+      vertexPars: `varying vec3 vO, vOn${gem ? ', vIn' : ''};`,
       vertexLocal: 'vO = position * 2.0; vOn = normal;',
-      fragmentPars: /* glsl */ `varying vec3 vO, vOn; uniform sampler2D tDet, tCol, tFilm, tBackdrop; uniform vec2 uResolution; uniform highp sampler3D tNoise3;
+      vertexWorld: gem ? 'vIn = wpos - ibase; vIn.xz -= uTile * floor(vIn.xz / uTile + 0.5);' : '',
+      fragmentPars: /* glsl */ `varying vec3 vO, vOn${gem ? ', vIn' : ''}; uniform sampler2D tDet, tCol, tFilm, tBackdrop; uniform vec2 uResolution; uniform highp sampler3D tNoise3;
         vec4 gd; float gFilm;
         vec4 tri(sampler2D t, vec3 p, vec3 w) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }`,
       albedo: /* glsl */ `
@@ -113,15 +115,16 @@ export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout:
         // Quartz is glass with a scratched skin: part of what you see is the light behind it.
         vec2 suv = gl_FragCoord.xy / uResolution;
         float face = abs(dot(normal, normalize(vViewPosition)));
-        vec3 behind = textureLod(tBackdrop, clamp(suv - normal.xy * 0.16 * vec2(uResolution.y / uResolution.x, 1.0), 0.003, 0.997), 3.2 + 1.5 * gd.z).rgb;
+        vec3 behind = textureLod(tBackdrop, clamp(suv - normal.xy * ${gem ? '0.2' : '0.16'} * vec2(uResolution.y / uResolution.x, 1.0), 0.003, 0.997), ${gem ? '1.4 + 1.6' : '3.2 + 1.5'} * gd.z).rgb;
         float clearK = ${glassy ? '1.0' : '0.0'} * (1.0 - gFilm) * smoothstep(0.05, 0.5, max(diffuseColor.r, diffuseColor.b)) * (0.25 + 0.4 * face);
         outgoingLight = mix(outgoingLight, behind * (0.35 + diffuseColor.rgb * 1.5) + outgoingLight * 0.4, clearK);
         ${gem ? `
-        // Light that has crossed a gem has lost every colour but one, and the more of it the longer the way.
+        // Light that has crossed a gem has lost every colour but one, and the more of it the longer the way: pale at the rim, deep in the middle.
+        float way = clamp(2.0 * dot(vIn, normalize(cameraPosition - vWPos)), 5.0, 44.0);
         // Facets on the far side throw it back, so the inside is broken into bright and dark patches.
         vec3 far = reflect(normalize(vViewPosition), normal);
-        float glint = smoothstep(0.52, 0.72, texture(tNoise3, vO * 0.3 + far * 0.55).g) * (0.35 + 0.65 * smoothstep(0.35, 0.65, texture(tNoise3, vO * 0.9 + far * 0.8).r));
-        vec3 body = pow(max(gemK, vec3(0.004)), vec3(0.75 + 1.0 * face));
+        float glint = smoothstep(0.38, 0.8, texture(tNoise3, vO * 0.3 + far * 0.55).g) * (0.35 + 0.65 * smoothstep(0.3, 0.7, texture(tNoise3, vO * 0.9 + far * 0.8).r));
+        vec3 body = pow(max(gemK, vec3(0.004)), vec3(way / 17.0));
         vec3 shine = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
         outgoingLight = mix(behind * body * (0.6 + 1.1 * glint) + shine * 1.3 + (outgoingLight - shine) * body * (0.4 + 0.7 * glint), outgoingLight, gFilm);` : translucency('0.75 * (1.0 - 0.5 * gFilm)', 'diffuseColor.rgb * vec3(1.1, 0.95, 0.75)', 1.4)}`,
     });

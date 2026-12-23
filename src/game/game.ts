@@ -682,7 +682,7 @@ export class Game {
         this.sound.discover();
         this.hud.did('explore');
         this.hud.explain(name, false, '', text, 40);
-        return this.hud.note(`You found ${name.replace(/^[AT]/, (x) => x.toLowerCase())}.${run.extra > before ? ` There is room for more of your kind here: ${run.extra + 1} mutations to keep at your next ${w.stage.micro ? 'division' : 'brood'}.` : ''}`, 'good', 10);
+        return this.hud.note(`You found ${name.replace(/^[AT]/, (x) => x.toLowerCase())}.${run.extra > before ? ` ${run.extra + 1} mutations to keep at your next ${w.stage.micro ? 'division' : 'brood'}.` : ''}`, 'good', 10);
       }
       case 'gene': {
         const m = mutation(this.run!.lineage, e.id);

@@ -249,6 +249,23 @@ describe('left alone', () => {
     live(w, b, 25, () => { far = Math.max(far, w.dist(w.you, { x, y: w.you.y, z })); w.you.energy = Math.max(w.you.energy, w.body.storage * 0.6); return false; });
     expect(far).toBeLessThan(w.stage.micro ? 14 : w.traits.size * 5);
   });
+  it.each([0, 1, 2])('goes back to the water before it dries out on the shore (%i)', (map) => {
+    const w = make('tetrapod', { map }), b = mind(), F = w.layout.field, half = w.tile / 2, r = new Rng(8);
+    w.creatures.length = 0;
+    // A dry spot some way from the water, where the last order led it.
+    let spot = { x: 0, z: 0 };
+    for (let k = 0; k < 4000; k++) {
+      spot = { x: r.range(-half, half), z: r.range(-half, half) };
+      const wet = (d: number) => Array.from({ length: 12 }, (_, i) => F.height(spot.x + Math.cos(i * 0.52) * d, spot.z + Math.sin(i * 0.52) * d)).some((y) => y < -1);
+      if (F.height(spot.x, spot.z) > 0.6 && F.height(spot.x, spot.z) < 2 && wet(16) && !wet(8)) break;
+    }
+    Object.assign(w.you, { x: spot.x, z: spot.z, y: F.height(spot.x, spot.z) + w.clearance() });
+    b.give({ kind: 'go', x: spot.x, y: w.you.y, z: spot.z });
+    const { events } = live(w, b, 90);
+    expect(events.filter((e) => e.type === 'hurt' && e.cause === 'dried')).toHaveLength(0);
+    expect(w.you.moisture).toBeGreaterThan(0.4);
+  });
+
   it('looks for food again when told to, or before it starves', () => {
     const w = make('archaeon', { start: 0.95 }), b = mind();
     w.creatures.length = 0;

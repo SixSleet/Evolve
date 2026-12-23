@@ -249,6 +249,14 @@ export class Behaviour {
         }
         return i;
       }
+      // Drying out on the shore: back to the water, and that is where it stays.
+      if ((!o || calm(o)) && this.thirsty(w)) {
+        this.doing = { what: 'soak', by: 'instinct' };
+        if (this.soak(w, i)) {
+          if (this.home) this.park = true;
+          return i;
+        }
+      }
     } else {
       this.alarm = 0;
       this.shelter = null;
@@ -624,10 +632,7 @@ export class Behaviour {
     this.starving = p.energy < w.body.storage * (this.starving ? 0.45 : 0.25);
     const breath = w.here.water ? 0.098 * t.gills * w.here.oxygen > 0.0265 * w.body.scale ** 0.35 : false;
     this.winded = w.lineage.oxygen === 'need' && p.oxygen < (this.winded ? 0.8 : 0.35);
-    if (w.stage.id === 'delta') {
-      this.parched = p.moisture < (this.parched ? 0.95 : 0.42) || (!w.here.water && p.oxygen < 0.35);
-      if (this.parched && this.soak(w, i)) return false;
-    }
+    if (this.thirsty(w) && this.soak(w, i)) return false;
     if (this.winded || this.starving) {
       this.stall = 0;
       this.doing.what = this.winded && breath ? 'rest' : 'feed';
@@ -678,6 +683,11 @@ export class Behaviour {
     else this.copy(this.bot.act(w), 1, false);
   }
   private parched = false;
+  /** Too dry, or out of breath on land. Lasts until the skin is wet through again. */
+  private thirsty(w: World): boolean {
+    const p = w.you;
+    return (this.parched = w.stage.id === 'delta' && (p.moisture < (this.parched ? 0.95 : 0.42) || (!w.here.water && p.oxygen < 0.35)));
+  }
   /** Back to the nearest water before the skin dries out. */
   private soak(w: World, i: Input): boolean {
     const p = w.you, F = w.layout.field, deep = -w.traits.size * 0.12 - 0.1;
