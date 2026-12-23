@@ -11,11 +11,14 @@ export class ChaseCamera {
   orbit = 0;
   /** Shifts the subject sideways on screen, -1..1, to leave room for a panel. */
   aside = 0;
+  /** The same, upwards. */
+  above = 0;
   /** Distance to the subject: what the lens focuses on. */
   focus = 5;
   private readonly at = new THREE.Vector3(NaN, 0, 0);
   private dist = 6;
   private shift = 0;
+  private rise = 0;
   private readonly fwd = new THREE.Vector3();
   private shake = 0;
 
@@ -29,6 +32,8 @@ export class ChaseCamera {
   /** Forget the old position, for example after a birth. */
   cut(): void {
     this.at.x = NaN;
+    this.shift = this.aside;
+    this.rise = this.above;
   }
 
   bump(amount: number): void {
@@ -72,6 +77,7 @@ export class ChaseCamera {
     const k = clear < this.dist ? 14 : 2.2;
     this.dist += (clear - this.dist) * (1 - Math.exp(-dt * k));
     this.shift += (this.aside - this.shift) * (1 - Math.exp(-dt * 4));
+    this.rise += (this.above - this.rise) * (1 - Math.exp(-dt * 4));
 
     camera.position.copy(origin).addScaledVector(f, -this.dist);
     const g = field.height(camera.position.x, camera.position.z) + (w.stage.micro ? 0.45 : 0.3);
@@ -88,7 +94,8 @@ export class ChaseCamera {
     camera.lookAt(origin.x, origin.y + this.dist * 0.04, origin.z);
     // A lens shift, not a turn: the subject moves aside without a change of perspective.
     camera.updateProjectionMatrix();
-    camera.projectionMatrix.elements[8] = -this.shift * 0.42;
+    camera.projectionMatrix.elements[8] = -this.shift;
+    camera.projectionMatrix.elements[9] = -this.rise;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld();
     this.focus = Math.max(0.2, camera.position.distanceTo(target) - size * (w.stage.micro ? 0.8 : 0.12));

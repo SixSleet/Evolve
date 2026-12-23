@@ -2,7 +2,10 @@ import type { Pipeline } from '../gfx/pipeline';
 import type { World } from '../sim/world';
 import type { StageView } from './stage-view';
 
+/** A stage whose scenery has not been built yet. */
+export class NotBuilt extends Error {}
+
 export async function createView(pipeline: Pipeline, w: World): Promise<StageView> {
   if (w.stage.micro) return (await import('./micro-view')).MicroView.create(pipeline, w);
-  throw new Error(`no view for ${w.stage.id} yet`);
+  throw new NotBuilt(w.stage.id);
 }

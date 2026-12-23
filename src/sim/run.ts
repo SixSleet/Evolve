@@ -129,6 +129,14 @@ export function cross(run: Run, t: Transition): void {
   run.population = 72;
 }
 
+/** Back to the start of an earlier chapter, to take another road. */
+export function rewind(run: Run, chapter: number): void {
+  const c = run.path[chapter];
+  if (!c) throw new Error(`no chapter ${chapter}`);
+  run.path = run.path.slice(0, chapter);
+  Object.assign(run, { lineage: c.lineage, genome: [], population: 72, generation: 0, deaths: 0, offered: null, genes: {}, ending: null });
+}
+
 /** The line stops changing, and is still here today. */
 export function stay(run: Run): void {
   run.path.push({ lineage: run.lineage, genome: run.genome.slice(), deaths: run.deaths });

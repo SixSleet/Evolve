@@ -1,0 +1,44 @@
+/** The stratigraphic column, in the colours geologists use (International Chronostratigraphic Chart). */
+import { h } from './dom';
+
+export interface Era { name: string; from: number; to: number; color: string }
+
+export const ERAS: readonly Era[] = [
+  { name: 'Hadean', from: 4400, to: 4031, color: '#ae027e' },
+  { name: 'Archean', from: 4031, to: 2500, color: '#f0047f' },
+  { name: 'Paleoproterozoic', from: 2500, to: 1600, color: '#f74370' },
+  { name: 'Mesoproterozoic', from: 1600, to: 1000, color: '#fdb462' },
+  { name: 'Tonian', from: 1000, to: 720, color: '#febf4e' },
+  { name: 'Cryogenian', from: 720, to: 635, color: '#fecc5c' },
+  { name: 'Ediacaran', from: 635, to: 538.8, color: '#fed96a' },
+  { name: 'Cambrian', from: 538.8, to: 486.9, color: '#7fa056' },
+  { name: 'Ordovician', from: 486.9, to: 443.1, color: '#009270' },
+  { name: 'Silurian', from: 443.1, to: 419.6, color: '#b3e1b6' },
+  { name: 'Devonian', from: 419.6, to: 358.9, color: '#cb8c37' },
+  { name: 'Carboniferous', from: 358.9, to: 298.9, color: '#67a599' },
+  { name: 'Permian', from: 298.9, to: 251.9, color: '#f04028' },
+  { name: 'Triassic', from: 251.9, to: 201.4, color: '#812b92' },
+  { name: 'Jurassic', from: 201.4, to: 143.1, color: '#34b2c9' },
+  { name: 'Cretaceous', from: 143.1, to: 66, color: '#7fc64e' },
+  { name: 'Paleogene', from: 66, to: 23, color: '#fd9a52' },
+  { name: 'Neogene', from: 23, to: 2.6, color: '#ffe619' },
+  { name: 'Quaternary', from: 2.6, to: 0, color: '#f9f97f' },
+];
+
+export const eraAt = (ma: number): Era => ERAS.find((e) => ma <= e.from && ma >= e.to) ?? ERAS[0]!;
+const TOTAL = ERAS[0]!.from;
+export const ago = (ma: number): string => `${Math.round(ma >= 1000 ? Math.round(ma / 10) * 10 : ma).toLocaleString('en-US')} million years ago`;
+
+/** All of Earth's time with life in it, drawn to scale. Oldest at the bottom, as in the rock. */
+export class Column {
+  readonly el: HTMLElement;
+  private readonly mark: HTMLElement;
+  constructor() {
+    this.mark = h('i', { class: 'now' });
+    this.el = h('div', { class: 'column', 'aria-hidden': 'true' },
+      [...ERAS].reverse().map((e) => h('b', { title: e.name, style: { flex: String(e.from - e.to), background: e.color } })), this.mark);
+  }
+  set(ma: number): void {
+    this.mark.style.bottom = `${(1 - ma / TOTAL) * 100}%`;
+  }
+}
