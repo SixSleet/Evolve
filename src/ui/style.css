@@ -7,6 +7,7 @@
   --line: rgb(180 200 197 / 0.22);
   --good: #9adcae;
   --bad: #ff9275;
+  --dna: #9cc8ff;
   --era: #f0047f;
   --on-era: #fff;
   --col: 12px;
@@ -24,7 +25,7 @@ body {
 /* --ui: the size the player wants for text and buttons. --side: what an ultrawide screen has left and right of its middle. */
 #app { position: fixed; inset: 0; pointer-events: none; --ui: 1; --side: 0px; }
 #app.middle { --side: max(0px, calc((100vw - 100vh * 16 / 9) / 2)); }
-.hud .top, .notes, .skills, .tray, .cams, .card, .title .lead { zoom: var(--ui); }
+.hud .top, .notes, .skills, .tray, .cams, .chart, .way > *, .card, .guide, .title .lead { zoom: var(--ui); }
 h1, h2, p, dl, ol, ul { margin: 0; padding: 0; }
 h1 { font-weight: 640; font-stretch: 118%; line-height: 1.08; font-size: clamp(1.55rem, 1.1rem + 1.6vw, 2.3rem); text-wrap: balance; }
 h2 { font-weight: 620; font-stretch: 112%; font-size: 1.08rem; line-height: 1.2; }
@@ -78,13 +79,21 @@ button { cursor: pointer; border: 0; background: none; }
 .needed .done { color: var(--soft); }
 .needed .done .bead { background: var(--era); color: var(--on-era); opacity: 1; }
 
-/* Where the next step is waiting. */
-.way { position: absolute; left: 0; top: 0; display: grid; justify-items: center; width: 0; color: var(--good); font-weight: 640; font-size: 0.95rem; white-space: nowrap; pointer-events: none; }
-.way svg { width: 44px; height: 44px; margin: -22px 0 0; overflow: visible; }
-.way path { fill: var(--good); stroke: var(--deep); stroke-width: 1.5; stroke-linejoin: round; }
-.way span { margin-top: 2px; }
-.way.there svg { margin-top: -46px; animation: bob 1.1s ease-in-out infinite alternate; }
-@keyframes bob { to { margin-top: -54px; margin-bottom: 8px; } }
+/* Signs for what lies further away. A click goes there. */
+.way { position: absolute; left: 0; top: 0; padding: 0; display: grid; justify-items: center; width: 0; font-weight: 640; font-size: 0.92rem; line-height: 1.2; white-space: nowrap; pointer-events: none; --sign: var(--paper); color: var(--sign); }
+.way svg { width: 46px; height: 46px; margin: -23px 0 0; overflow: visible; pointer-events: auto; border-radius: 50%; }
+.way .tip { fill: var(--sign); stroke: var(--deep); stroke-width: 1.5; stroke-linejoin: round; }
+.way:not(.unknown, .dna) { --sign: var(--good); }
+.way circle { fill: rgb(9 26 30 / 0.86); stroke: var(--sign); stroke-width: 2; }
+.way text { fill: var(--paper); stroke: none; font-size: 16px; font-weight: 720; text-shadow: none; }
+.way.dna { --sign: var(--dna); }
+.way.dna circle { fill: var(--dna); stroke: rgb(9 26 30 / 0.86); }
+.way .strands { fill: none; stroke: var(--deep); stroke-width: 2; stroke-linecap: round; }
+.way:hover circle { stroke: #fff; stroke-width: 3; }
+.way.there svg { margin-top: -50px; }
+.way.there span { position: absolute; bottom: 52px; }
+.way.there:not(.unknown, .dna) svg { animation: bob 1.1s ease-in-out infinite alternate; }
+@keyframes bob { to { margin-top: -58px; margin-bottom: 8px; } }
 
 /* First steps, crossed off as they are done. */
 .steps { list-style: none; margin-top: 20px; display: grid; gap: 6px; font-size: 0.98rem; line-height: 1.32; }
@@ -123,15 +132,16 @@ button { cursor: pointer; border: 0; background: none; }
 .over .target { stroke-width: 2.4; }
 .over .plumb { stroke-width: 1.2; opacity: 0.4; }
 .over .hover { stroke-width: 2.2; opacity: 0.95; }
+.over .gene { stroke: var(--dna); }
 .over .hover.place { stroke-width: 1.5; opacity: 0.55; }
 .over .hover.danger.place { opacity: 0.95; }
 .over .you { fill: var(--era); stroke: var(--deep); stroke-width: 1.2; stroke-linejoin: round; }
 /* The open menu has the floor. */
 .top, .notes, .scale { transition: opacity 0.15s; }
-.asking .top, .asking .notes, .asking .scale, .asking .cams, .asking .skills { opacity: 0.25; }
+.asking .top, .asking .notes, .asking .scale, .asking .cams, .asking .skills, .asking .chart, .asking .way { opacity: 0.25; }
 .tip { position: absolute; left: 0; top: 0; max-width: 17rem; display: grid; font-size: 0.93rem; line-height: 1.3; }
 .tip b { font-size: 1rem; }
-.food, .tip .food { --t: #ffd58a; } .danger { --t: #ff9275; } .deed { --t: var(--good); } .plain { --t: var(--soft); }
+.food, .tip .food { --t: #ffd58a; } .danger { --t: #ff9275; } .deed { --t: var(--good); } .plain { --t: var(--soft); } .tip .gene, .pie .head .gene { --t: var(--dna); display: block; font-size: 0.93rem; }
 .tip span, .pie .head span { color: var(--t, var(--soft)); font-weight: 560; }
 
 /* The menu branches off what was clicked. */
@@ -230,6 +240,18 @@ button { cursor: pointer; border: 0; background: none; }
 .cams button[aria-pressed='true'] { background: var(--paper); color: var(--deep); }
 .scale { position: absolute; right: calc(var(--side) + var(--edge) + var(--pad)); bottom: calc((var(--tray) + 68px) * var(--ui)); height: 7px; border: solid var(--paper); border-width: 0 2px 2px; filter: drop-shadow(0 1px 3px rgb(5 16 19 / 0.7)); }
 .scale span { position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 0.86rem; }
+/* What the line has seen, through a round window like that of a microscope. It turns with the camera. */
+.chart { position: absolute; right: calc((var(--side) + var(--edge)) / var(--ui) + var(--pad)); bottom: calc(var(--tray) + 106px); width: min(208px, 25vh / var(--ui)); display: grid; justify-items: center; gap: 9px; transition: opacity 0.15s; }
+.disc { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 2px rgb(237 243 240 / 0.85), 0 0 0 5px rgb(9 26 30 / 0.55); }
+.chart .disc { pointer-events: auto; cursor: pointer; }
+.chart .disc:hover { box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgb(9 26 30 / 0.8); }
+.under { position: absolute; right: 0; bottom: calc(100% + 11px); width: max-content; max-width: 19rem; padding: 4px 10px 5px; border-radius: 3px; background: rgb(9 26 30 / 0.88); font-size: 0.9rem; line-height: 1.3; font-weight: 560; text-shadow: none; }
+.places { pointer-events: auto; display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 8px; padding: 4px 9px 5px 7px; border-radius: 3px; background: rgb(9 26 30 / 0.7); font-size: 0.86rem; font-weight: 600; line-height: 1.25; text-align: left; white-space: nowrap; }
+.hud .places { text-shadow: none; }
+.places .icon { width: 19px; height: 19px; }
+.places kbd { font: inherit; font-size: 0.78rem; opacity: 0.6; }
+.places small { grid-column: 2 / -1; font-size: inherit; color: var(--good); }
+.places:hover { background: rgb(23 53 59 / 0.96); }
 .compact .tray { gap: 16px; --gap: 16px; }
 .compact .needs { grid-auto-columns: minmax(96px, max-content); column-gap: 14px; }
 .compact .bar button { width: 64px; }
@@ -288,6 +310,26 @@ input { accent-color: var(--paper); }
 .dim a { color: var(--paper); text-underline-offset: 3px; }
 .trail li { border-left: 9px solid var(--c); padding: 5px 0 7px 14px; display: grid; }
 .trail span { color: var(--soft); font-size: 0.92rem; }
+
+/* The whole map, and the stories of what is on it. */
+.mappage { position: absolute; inset: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(20px, 3vw, 56px); align-items: center; padding: 0 var(--side) 0 calc(var(--side) + clamp(16px, 3vw, 48px)); background: rgb(9 26 30 / 0.62); }
+.plate { position: relative; width: min(90vh, 54vw - var(--side)); aspect-ratio: 1; cursor: pointer; }
+.spots { position: absolute; inset: 0; }
+.spot { position: absolute; display: flex; align-items: center; gap: 5px; padding: 0; transform: translate(-13px, -50%); white-space: nowrap; font-size: calc(0.93rem * var(--ui)); font-weight: 640; text-shadow: 0 0 3px var(--deep), 0 0 6px var(--deep), 0 1px 8px var(--deep); }
+.spot canvas { width: 26px; height: 26px; }
+.spot.left { flex-direction: row-reverse; transform: translate(calc(13px - 100%), -50%); }
+.spot.dna { color: var(--dna); }
+.spot:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.guide { align-self: stretch; overflow-y: auto; scrollbar-width: thin; padding: clamp(16px, 5vh, 56px) clamp(16px, 3vw, 48px) clamp(16px, 5vh, 56px) 0; display: grid; align-content: start; gap: 13px; max-width: 42rem; }
+.guide h1 { font-size: 1.7rem; }
+.guide h3 { margin: 0; font-weight: 640; font-stretch: 110%; font-size: 1.06rem; line-height: 1.25; }
+.guide ul { list-style: none; display: grid; gap: 14px; margin-top: 6px; }
+.guide li { display: grid; grid-template-columns: 1fr auto; gap: 3px 18px; align-items: start; padding-left: 13px; border-left: 4px solid var(--era); }
+.guide li h3, .guide li p { grid-column: 1; }
+.guide li p { font-size: 0.95rem; line-height: 1.45; color: var(--soft); }
+.guide li button { grid-column: 2; grid-row: 1 / span 2; padding: 0.4em 0.85em; }
+.guide li.dim { border-color: var(--mute); }
+.guide li.dna { border-color: var(--dna); }
 
 /* --- the mutation tree ------------------------------------------------------------ */
 .evolve { --tall: calc(clamp(174px, 25.5vh, 262px) * var(--ui)); --left: min(calc((100vw - var(--side) * 2) * 0.355), calc(41rem * var(--ui))); position: absolute; inset: 0; padding: 0 var(--side); display: grid; grid-template-columns: var(--left) minmax(0, 1fr) calc(clamp(300px, 25.5vw, 23.5rem) * var(--ui)); grid-template-rows: var(--tall) minmax(0, 1fr);

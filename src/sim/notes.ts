@@ -71,5 +71,8 @@ export const NOTES: Record<string, Note> = {
   plume: { role: 'Hydrogen, and heat', text: 'Water reacts with rock below the sea floor and rises again, warm, alkaline and full of hydrogen. Vents of this kind, such as Lost City in the Atlantic, are a favourite candidate for the place where life began.' },
 };
 
+NOTES['dna'] = { role: 'Genes set free by a cell that burst', text: 'When a cell bursts, its chromosome spills into the water in long loops. Other cells take up pieces of it and sometimes build them into their own genome. Resistance to antibiotics still spreads this way.' };
+NOTES['mate'] = { role: 'It comes from another line', text: 'Two mutations that turned up in different lines can only come together when these lines meet. That is what sex is good for: the young get genes from both sides.' };
+
 // What stands at a landmark tells the story of the place.
 for (const p of Object.values(PLACES).flat()) for (const [kind] of p.parts) NOTES[kind] ??= { role: PART[kind]!.role, text: p.text };

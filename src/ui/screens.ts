@@ -12,6 +12,7 @@ const button = (text: string, onclick: () => void, cls = '') => h('button', { ty
 const CONTROLS: [string, string][] = [
   ['Hold left button', 'swim after the pointer, or after whoever is under it'], ['Click in the water', 'go there, double-click to hurry'], ['Click on food', 'fetch it'], ['Click on something else', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
   ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V', 'the camera follows you, or is free'], ['Arrows, middle button', 'move a free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
+  ['N', 'explore: go to the nearest place you have not seen'], ['M', 'the whole map, and what you have found'], ['Click on the round map', 'go there'],
   ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['E', 'divide or reproduce'], ['G', 'look at your genome'], ['O', 'settings'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
 ];
 const controlList = () => h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));

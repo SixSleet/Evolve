@@ -72,6 +72,8 @@ export class EvolveScreen {
   private run!: Run;
   private base!: Traits;
   private choosing = true;
+  private gained: readonly string[] = [];
+  private taken = 0;
   private pheno!: (g: readonly string[]) => Traits;
   /** The stage on show, as this line finds it, and its mutations. */
   private at!: Line;
@@ -83,8 +85,11 @@ export class EvolveScreen {
     this.el = h('div', { class: 'evolve', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Your genome' }, h('section', { class: 'tree' }, this.map), this.line.el, this.side);
   }
 
-  open(run: Run, phenotype: (g: readonly string[]) => Traits, choosing: boolean): void {
+  /** `gained`: what the parent picked up in its life. `taken`: how many mutations this brood has been given already. */
+  open(run: Run, phenotype: (g: readonly string[]) => Traits, choosing: boolean, o: { gained: readonly string[]; taken: number } = { gained: [], taken: 0 }): void {
     this.run = run;
+    this.gained = o.gained;
+    this.taken = o.taken;
     this.pheno = phenotype;
     this.base = phenotype(run.genome);
     this.choosing = choosing;
@@ -242,8 +247,10 @@ export class EvolveScreen {
     this.tell([
       !this.choosing ? [h('h1', {}, 'Your genome so far'), onward, h('p', {}, run.genome.length ? 'Select a mutation to read what it does, or a stage of the line above to see what lies behind you and what is still to come.' : 'No mutations in this lineage yet. The first choice comes when you reproduce.')]
         : !n ? [h('h1', {}, 'Your line has learned all there is to learn here'), onward, h('p', {}, 'None of your daughters differs in a way that would help.')]
-          : [h('h1', {}, 'Your offspring are not all alike'),
-            h('p', {}, `Among ${this.crowd()} daughters, ${n} ${n === 1 ? 'mutation' : 'mutations'} turned up that ${n === 1 ? 'does' : 'do'} something useful. Pick the one your line will carry, for good: it also decides what your line can become later on.`), onward,
+          : [h('h1', {}, this.taken ? 'Take another mutation' : 'Your offspring are not all alike'),
+            this.gained.length && !this.taken ? h('p', { class: 'gain' }, `Picked up on the way, and yours from now on: ${this.gained.map((id) => mutation(run.lineage, id).name.toLowerCase()).join(' and ')}.`) : null,
+            run.extra ? h('p', { class: 'gain' }, this.taken ? `You can still take ${run.extra + 1}, this one included.` : `Your line has found new places, so there are far more daughters than usual. You can take ${run.extra + 1} mutations, one after the other.`) : null,
+            this.taken ? null : h('p', {}, `Among ${this.crowd()} daughters, ${n} ${n === 1 ? 'mutation' : 'mutations'} turned up that ${n === 1 ? 'does' : 'do'} something useful. Pick the one your line will carry, for good: it also decides what your line can become later on.`), onward,
             onward ? null : h('p', {}, classOf(run.lineage, run.genome) ? 'Your class decides what your line becomes. Its own mutations are on its part of the helix.' : `Some of them decide your class: ${CLASSES[run.lineage]!.filter((c) => openRoads(run).some((t) => t.id === c.road)).map((c) => c.name.toLowerCase()).join(', ')}. Taking one closes the others.`)],
       past], !this.choosing ? [h('button', { type: 'button', class: 'go', onclick: () => this.hooks.choose(null) }, 'Back'), go && h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.leave() }, `${road!.name} now`)]
       : [go, same('quiet', n || !go ? 'Pass on an unchanged genome' : 'Divide without a change')]);

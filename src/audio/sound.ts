@@ -196,6 +196,11 @@ export class Sound {
     [196, 246.9, 293.7, 392].forEach((f, i) => this.tone(f, f * 1.002, 1.7, 0.09, 'sine', i * 0.09));
     this.hiss(900, 1.2, 0.8, 0.25);
   }
+  /** A place nobody of the line has seen. */
+  discover(): void {
+    [196, 293.7, 440, 587.3].forEach((f, i) => this.tone(f, f * 1.003, 2.6, 0.075, 'sine', i * 0.17));
+    this.hiss(420, 0.6, 1.8, 0.3);
+  }
   divide(): void {
     this.tone(95, 190, 0.9, 0.24);
     this.hiss(320, 1, 0.8, 0.5);

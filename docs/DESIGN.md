@@ -126,6 +126,26 @@ What happens in the first cell has to matter at the end (`src/sim/heritage.ts`).
   one exchanged gene of the first cell changes a class later on in over 80% of them and the species in over 55%.
 - Inherited genes do not count again, survive an extinction and come back when a stage is replayed.
 
+## Exploration
+
+Growing and dividing alone left nothing to look for, so every stage has places and genes to find.
+
+- **Landmarks** (`src/sim/sites.ts`): five to a stage, each something that exists or is known from
+  fossils, with its own story. What stands there belongs to the layout, so it is solid, gives cover and
+  can be pointed at. `src/sim/layout.ts` places them at least 52 units apart and one of them within 78 of
+  the start, in twelve ways; the seed of a line decides which.
+- **Reward.** Experience never changes genes. A new place means room for more of the kind, more offspring
+  and so more mutations to choose from: one more at the next division, three saved up at most.
+- **Finds** (`World.finds`): two genes per generation that lie loose (cells take up DNA from burst
+  neighbours) or are carried by a stranger of the same kind (gene flow). The first leads towards the
+  way on if one does. Never one that decides a class or shuts anything out: those stay with the player.
+- **The chart** (`src/sim/chart.ts`) fills in around the body and is handed down until the line leaves
+  the stage.
+- **The map** (`src/ui/map.ts`) is painted like a geological map: the ground in the ICS colour of its age,
+  with contour lines, blank where nobody has been. The small one turns with the camera, the large one
+  holds the stories. Signs at the edge of the picture lead to the nearest place and gene, and a click on
+  a sign, on the map or on Explore sends the body there. It goes around hunters and eats on the way.
+
 ## Simulation
 
 Fixed 60 Hz step, deterministic for a given seed.
@@ -290,4 +310,4 @@ growth. "What is it?" opens a short field note on any species or rock, with its 
 - The heritage is measured on hundreds of random lines: none gets stuck, and early genes change
   what comes later in most of them.
 - A browser test plays the built game with a real mouse and keyboard: every control, one whole
-  generation, and orders and menus in every stage.
+  generation, the map with a place and a gene to find, and orders and menus in every stage.

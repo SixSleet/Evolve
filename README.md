@@ -48,6 +48,10 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | V | Switches between a camera on your body and a free one |
 | Arrow keys or middle button | Move a free camera |
 | Space, 1, 2, 3 | Stop time, or let it run faster. You can give orders while time stands still |
+| N | Explore: go to the nearest place or gene you have not found yet |
+| Round map (bottom right) | Click it to go there. It turns with the camera |
+| M | The whole map, and the stories of the places you have found |
+| ? and DNA signs at the edge | Click one to go to what it stands for |
 | F, H, R, X, B | Feed, hide, rest, get away, get air |
 | Q, W, T, A, S, D | What your mutations let you do: fire poison darts, roll up, sting, dig in, light up a scent trail. The buttons appear once you carry the gene |
 | E | Divide or reproduce, when fully grown |
@@ -55,6 +59,14 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | I | Instinct on or off. With instinct on, it runs from hunters, leaves harmful water and eats what comes close, without being told |
 | O | Settings |
 | P or Esc | Menu |
+
+## Places to find
+
+Every stage has five landmarks that really exist or are known from fossils, 35 in all: a forest of aragonite needles at the vent, garnets in the sand, a reef of cup sponges, a sunken trunk hung with sea lilies, a hot spring that turns plants into stone. They lie somewhere else for every new line, and the map stays blank until you have been there.
+
+- **Places**: the first of your line to reach one finds room for more of its kind. More offspring means more mutations, so you take one more at the next division, up to three saved up
+- **Loose DNA** (as a cell): the chromosome of a burst neighbour. Stay with it and you take up a gene, as bacteria do
+- **Strangers of your kind** (as an animal): mate with one, and your young get a gene your own line never had
 
 ## One line of DNA
 

@@ -289,8 +289,10 @@ async function screens() {
       const g = window.__game, c = document.getElementById('c').getBoundingClientRect(), out = [];
       if (Math.abs(g.camera.aspect - innerWidth / innerHeight) > 0.01 || c.width !== innerWidth || c.height !== innerHeight) out.push('canvas');
       const box = (q) => { const el = document.querySelector(q); const r = el?.getBoundingClientRect(); return r && r.width ? { q, r } : null; };
-      const all = ['.who', '.aim', '.tray', '.cams', '.scale', '.depth'].map(box).filter(Boolean);
+      const all = ['.who', '.aim', '.tray', '.cams', '.scale', '.depth', '.chart'].map(box).filter(Boolean);
       for (const { q, r } of all) if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(q);
+      const [aim, chart, scale] = ['.aim', '.chart', '.scale'].map(box);
+      if (aim.r.bottom > chart.r.top || chart.r.bottom > scale.r.top) out.push('the map covers something');
       const parts = ['.now', '.bar', '.needs'].map((q) => box(`.tray ${q}`)).filter(Boolean);
       for (let i = 1; i < parts.length; i++) if (parts[i - 1].r.right > parts[i].r.left + 1) out.push(`${parts[i - 1].q} under ${parts[i].q}`);
       return out;
@@ -355,7 +357,7 @@ async function screens() {
   await get(() => void window.__game.skipTo('luca', ['etherLipids', 'skeleton', 'granules']));
   await until(() => window.__game.mode === 'play' && document.querySelector('.aim.ready'));
   await page.waitForTimeout(400);
-  const next = await get(() => { const a = document.querySelector('.way').getBoundingClientRect(); return { says: document.querySelector('.aim').innerText.replace(/\n+/g, ', '), marked: !document.querySelector('.way').hidden && a.top > 0 && a.top < innerHeight }; });
+  const next = await get(() => { const w = document.querySelector('.way:not(.unknown, .dna)'), a = w.getBoundingClientRect(); return { says: document.querySelector('.aim').innerText.replace(/\n+/g, ', '), marked: !w.hidden && a.top > 0 && a.top < innerHeight }; });
   say(/Next step: leave the vent/.test(next.says) && next.marked, 'the next step is spelled out and marked in the water', JSON.stringify(next));
   await get(() => { const g = window.__game; g.run.offered = []; g.openEvolve(); });
   await page.waitForTimeout(300);
@@ -363,6 +365,72 @@ async function screens() {
   await page.waitForTimeout(200);
   say(await get(() => window.__game.mode === 'play' && window.__game.mind.order?.kind === 'deed'), 'with nothing left to choose, the tree leads on to the next step');
   say(await get(() => { const g = window.__game, y0 = g.world.you.y; for (let i = 0; i < 300; i++) g.world.step(g.mind.act(g.world)); return g.world.you.y - y0; }) > 6, 'and the body sets out');
+  await p.end();
+}
+
+/** The map, places to find, and genes to pick up. */
+async function explore() {
+  const p = await open('explore');
+  const { get, until, page } = p, order = () => get(() => window.__game.mind.order);
+  await get(() => void window.__game.skipTo('luca', []));
+  say(await until(() => window.__game.mode === 'play' && /^0 of 5 places found/.test(document.querySelector('.places').innerText)), 'the map says how much there is to find');
+  await page.keyboard.press(' ');
+  await page.waitForTimeout(700);
+  const disc = await get(() => {
+    const c = document.querySelector('.chart .disc'), r = c.getBoundingClientRect(), px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set();
+    for (let i = 0; i < px.length; i += 4) seen.add((px[i] >> 4) * 256 + (px[i + 1] >> 4) * 16 + (px[i + 2] >> 4));
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2, colours: seen.size };
+  });
+  say(disc.colours > 40, 'and has ground painted on it', `${disc.colours} colours`);
+  await p.click(disc.x - disc.r * 0.45, disc.y + disc.r * 0.3);
+  await page.waitForTimeout(150);
+  say((await order())?.kind === 'travel', 'a click on it sends the body there', JSON.stringify(await order()));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await page.waitForTimeout(150);
+  say(['travel', 'gather'].includes((await order())?.kind), 'N sets out for something new', JSON.stringify(await order()));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await p.press('.way.unknown svg');
+  await page.waitForTimeout(150);
+  say(!!(await order())?.site, 'a click on the sign at the edge goes to the place it stands for');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('m');
+  await until(() => document.querySelector('.mappage .spot'));
+  const big = await get(() => ({ entries: document.querySelectorAll('.guide li').length, spots: document.querySelectorAll('.spot').length, out: [...document.querySelectorAll('.spot, .plate')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight; }).length }));
+  say(big.entries >= 6 && big.spots === big.entries && !big.out, 'M opens the whole map', JSON.stringify(big));
+  await p.shot('map');
+  await page.keyboard.press('m');
+  await page.waitForTimeout(200);
+  say(await get(() => window.__game.mode === 'play'), 'and closes it');
+  await page.keyboard.press('m');
+  await until(() => document.querySelector('.mappage .spot'));
+  await p.press('.guide li button');
+  await page.waitForTimeout(200);
+  say(await get(() => window.__game.mode === 'play') && !!(await order()), 'an entry of its list leads there');
+
+  // The last steps to a landmark, and to a gene.
+  await page.keyboard.press(' ');
+  await get(() => { const g = window.__game, w = g.world, y = w.you, s = w.layout.sites.find((q) => !w.found.has(q.id)), F = w.layout.field; y.x = s.x + s.r + 7; y.z = s.z; y.y = F.height(y.x, y.z) + 6; y.energy = w.body.storage; w.creatures.forEach((c) => (c.sp.hunts ? (c.y = 900) : 0)); g.mind.clear(); g.mind.give({ kind: 'travel', x: s.x, z: s.z, site: s.id }); });
+  say(await until(() => window.__game.run.places.length === 1 && /^1 of 5/.test(document.querySelector('.places').innerText), null, 30000), 'a landmark is found by going there');
+  const told = await get(() => ({ story: document.querySelector('.about').innerText.length, bonus: document.querySelector('.places').innerText.replace(/\n+/g, ', '), saved: JSON.parse(localStorage.getItem('evolve.run.v1')).places.length }));
+  say(told.story > 120 && /2 mutations/.test(told.bonus) && told.saved === 1, 'it tells its story, and the next division gets better', JSON.stringify(told));
+  await get(() => { const g = window.__game, w = g.world, y = w.you, f = w.finds[0]; y.x = f.x + 9; y.z = f.z; y.y = f.y + 2; y.energy = w.body.storage; g.mind.clear(); g.mind.give({ kind: 'gather', id: f.id }); });
+  say(await until(() => window.__game.world.carried.length === 1, null, 40000), 'loose DNA can be taken up');
+  const gene = await get(() => { const g = window.__game; g.world.you.biomass = 1; g.world.you.health = g.world.body.maxHealth; return g.world.carried[0]; });
+  await page.waitForTimeout(200);
+  await page.keyboard.press('e');
+  await until(() => window.__game.mode === 'evolve' && document.querySelector('.node.offer'));
+  say(await get((id) => window.__game.run.genome.includes(id) && /Picked up on the way/.test(document.querySelector('.side').innerText), gene), 'and the daughters are born with it', gene);
+  await p.shot('several');
+  for (const last of [false, true]) {
+    await get(() => document.querySelector('.node.offer').click());
+    await page.waitForTimeout(250);
+    await p.press('.side .go');
+    if (!last) say(await until(() => window.__game.mode === 'evolve' && /another/.test(document.querySelector('.side h1').textContent) && document.querySelector('.node.offer')), 'a second mutation can be taken in the same division');
+  }
+  say(await until(() => window.__game.mode === 'play' && window.__game.run.generation === 1, null, 40000), 'then life goes on', await get(() => window.__game.run.genome.join()));
+  say(await get(() => { const w = window.__game.world; return w.found.size === 1 && w.chart.some(Boolean) && /^1 of 5/.test(document.querySelector('.places').innerText); }), 'with everything still on the map');
   await p.end();
 }
 
@@ -398,7 +466,7 @@ async function stages(list) {
 }
 
 const only = process.argv[2];
-const jobs = [['controls', controls], ['screens', screens], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['land', () => stages(['tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
+const jobs = [['controls', controls], ['screens', screens], ['explore', explore], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['land', () => stages(['tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
 // Two at a time: every page draws in software, and more of them only slow each other down.
 const lane = async () => {
   for (let j; (j = jobs.shift()); ) await j[1]().catch((e) => say(false, j[0], e.message.split('\n')[0]));

@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import type { Behaviour } from '../sim/behaviour';
 import { actions, conditions, doingText, orderText, wayOn, type Choice, type Label } from '../sim/choices';
+import { hidden } from '../sim/explore';
 import type { LineageId } from '../sim/trees';
 import type { World } from '../sim/world';
 import type { Hit } from '../view/pick';
 import { fill, h, svg, uiScale } from './dom';
 import { glyph } from './glyphs';
 import { icon } from './icons';
+import { MiniMap } from './map';
 import { Pie } from './pie';
 import { Skills } from './skills';
 import { metres } from './text';
-import { ago, Column, tintEra } from './time';
+import { ago, Column, eraAt, tintEra } from './time';
 
 interface Gauge { row: HTMLElement; bar: HTMLElement; limit: HTMLElement; label: HTMLElement; value: HTMLElement }
 
@@ -30,6 +32,7 @@ export interface HudHands {
   instinct(): void;
   camera(m: CameraMode): void;
   menu(): void;
+  map(): void;
   choose(c: Choice, later: boolean): void;
   depth(y: number): void;
 }
@@ -43,7 +46,7 @@ export interface Aim {
 }
 
 const HAZARD: Partial<Record<LineageId, 'heat' | 'oxygen' | 'uv'>> = { luca: 'heat', archaeon: 'oxygen', cyano: 'uv', alga: 'uv' };
-const KEY: Record<string, string> = { feed: 'F', hide: 'H', rest: 'R', avoid: 'X', breathe: 'B', divide: 'E', genome: 'G' };
+const KEY: Record<string, string> = { feed: 'F', hide: 'H', rest: 'R', avoid: 'X', breathe: 'B', explore: 'N', divide: 'E', genome: 'G' };
 const v = new THREE.Vector3(), v2 = new THREE.Vector3(), q = new THREE.Vector3();
 type Unwrap = (o: { x: number; y: number; z: number }, out: THREE.Vector3) => THREE.Vector3;
 
@@ -52,6 +55,7 @@ const STEPS: [id: string, text: string][] = [
   ['steer', 'Hold the left mouse button: it swims after the pointer'],
   ['go', 'Click a place to send it there'],
   ['thing', 'Click on something and choose what to do with it'],
+  ['explore', 'Press N, or click the map, to go where you have not been'],
   ['depth', 'Click the strip on the right edge to rise or dive'],
   ['turn', 'Hold the right mouse button to look around'],
   ['zoom', 'Turn the wheel to move closer or further away'],
@@ -144,6 +148,38 @@ class Depth {
   }
 }
 
+/** A sign at the edge of the picture for something further away, or above it once it is in view. A click goes there. */
+class Pointer {
+  readonly el: HTMLButtonElement;
+  private readonly tip: SVGGElement;
+  private readonly text = h('span');
+  /** Where it is on screen, and whether that is the thing itself. */
+  x = 0;
+  y = 0;
+
+  constructor(cls: string, name: string, tip: string, sign: SVGElement[], go: () => void) {
+    this.tip = svg('g', {}, svg('path', { class: 'tip', d: tip }));
+    this.el = h('button', { type: 'button', class: `way ${cls}`, title: name, 'aria-label': name, hidden: true, tabindex: '-1', onclick: go }, svg('svg', { viewBox: '-22 -22 44 44', 'aria-hidden': 'true' }, this.tip, sign), this.text);
+  }
+  /** `p` is the spot on screen, `free` whether nothing else is there. */
+  show(p: THREE.Vector3 | null, text: string, o: { inside: boolean; top: number; right: number; bottom: number; free: (x: number, y: number) => boolean }): void {
+    this.el.hidden = !p;
+    if (!p) return;
+    const cx = innerWidth / 2, cy = innerHeight / 2 - 40;
+    let dx = p.x - cx, dy = p.y - cy;
+    if (p.z < 0.1) [dx, dy] = [-dx, -dy];
+    // Above the middle it stays below the messages.
+    const on = o.inside && p.y > o.top && o.free(p.x, p.y);
+    let k = on ? 1 : Math.min((dx > 0 ? o.right - 90 - cx : cx - 120) / Math.max(1, Math.abs(dx)), (dy > 0 ? o.bottom - 60 - cy : cy - o.top) / Math.max(1, Math.abs(dy)));
+    if (!on) for (let i = 0; i < 24 && !o.free(cx + dx * k, cy + dy * k); i++) k *= 0.95;
+    [this.x, this.y] = [cx + dx * k, cy + dy * k];
+    this.el.style.transform = `translate(${this.x.toFixed(0)}px, ${this.y.toFixed(0)}px)`;
+    this.el.classList.toggle('there', on);
+    this.tip.setAttribute('transform', `rotate(${(on ? 180 : (Math.atan2(dy, dx) * 180) / Math.PI + 90).toFixed(0)})`);
+    if (this.text.textContent !== text) this.text.textContent = text;
+  }
+}
+
 export class Hud {
   readonly el: HTMLElement;
   readonly column = new Column();
@@ -154,9 +190,15 @@ export class Hud {
   private readonly aim = h('section', { class: 'aim', 'aria-label': 'Next step' });
   private readonly gone = h('i');
   private readonly reads = h('span');
-  /** Marks where the next step is waiting. */
-  private readonly way = h('div', { class: 'way', hidden: true });
-  private readonly wayText = h('span');
+  /** Marks where the next step is waiting, the nearest place nobody has seen, and the nearest gene to pick up. */
+  private readonly way: Pointer;
+  private readonly unknown: Pointer;
+  private readonly gene: Pointer;
+  readonly map: MiniMap;
+  private w: World | null = null;
+  /** Parts of the screen that signs keep out of, measured now and then. */
+  private boxes: DOMRect[] = [];
+  private measured = 0;
   private readonly health = gauge('Health');
   private readonly energy = gauge('Energy');
   private readonly hazard = gauge('');
@@ -197,6 +239,14 @@ export class Hud {
   constructor(private readonly hands: HudHands) {
     this.depth = new Depth((y) => hands.depth(y));
     this.skills = new Skills((c, later) => hands.choose(c, later), (why) => this.note(why, 'plain', 3));
+    this.map = new MiniMap({ choose: (c, later) => { hands.choose(c, later); this.did('explore'); }, map: () => hands.map() });
+    const go = (order: () => Choice['order']) => () => {
+      const o = order();
+      if (o) hands.choose({ id: 'explore', label: 'Go there', icon: 'go', order: o }, false);
+    };
+    this.way = new Pointer('', 'The next step is waiting there. Click to do it', 'M-14 9 0-11 14 9 0 1z', [], go(() => ((d) => d && { kind: 'deed', id: d.t.id })(this.w?.deeds.find((d) => d.progress < 1))));
+    this.unknown = new Pointer('unknown', 'A place you have not seen yet. Click to go there', 'M0-21 7-12H-7z', [svg('circle', { r: 12.5 }), svg('text', { y: 5.6, 'text-anchor': 'middle' }, '?')], go(() => ((s) => s && { kind: 'travel', x: s.x, z: s.z, site: s.id })(this.w ? hidden(this.w)[0]?.site : undefined)));
+    this.gene = new Pointer('dna', 'Genes you can pick up. Click to go there', 'M0-21 7-12H-7z', [svg('circle', { r: 12.5 }), svg('path', { class: 'strands', d: 'M-4-8C-4-4 4-4 4 0S-4 4-4 8M4-8C4-4-4-4-4 0S4 4 4 8' })], go(() => ((f) => (f ? { kind: 'gather', id: f.id } : undefined))(this.w ? this.closest(this.w) : null)));
     const rate = (r: number, id: 'pause' | 'play' | 'fast' | 'faster', name: string) =>
       h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': 'false', onclick: () => hands.rate(r) }, icon(id));
     this.rates = [rate(0, 'pause', 'Stop time (Space)'), rate(1, 'play', 'Normal speed (1)'), rate(2, 'fast', 'Twice as fast (2)'), rate(3, 'faster', 'Three times as fast (3)')];
@@ -207,8 +257,8 @@ export class Hud {
     this.over.append(this.plumb, ...this.scents, this.route, this.target, this.hover, this.you);
     this.el = h('div', { class: 'hud' },
       this.flash, this.over, this.depth.el,
-      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), this.aim), this.way,
-      this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.skills.el, this.tip, this.pie.el,
+      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), this.aim), this.unknown.el, this.gene.el, this.way.el,
+      this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.map.el, this.skills.el, this.tip, this.pie.el,
       h('div', { class: 'tray' },
         h('div', { class: 'growth' }, this.growBar, this.grown),
         h('div', { class: 'now' },
@@ -235,7 +285,9 @@ export class Hud {
       fill(this.aim, h('h2', {}, aim.title), h('p', {}, aim.text),
         aim.needs.length ? h('ul', { class: 'needed', 'aria-label': `${missing} still missing` }, aim.needs.map((n) => h('li', { class: n.done ? 'done' : '' }, h('i', { class: 'bead' }, glyph(w.lineage.id, n.id)), n.name))) : null);
     }
-    fill(this.way, svg('svg', { viewBox: '-14 -14 28 28', 'aria-hidden': 'true' }, svg('path', { d: 'M-9 6 0-7 9 6 0 1z' })), this.wayText);
+    this.w = w;
+    this.measured = 0;
+    this.map.begin(w, eraAt(year).color);
     this.notes.replaceChildren();
     this.barKey = this.queueKey = '';
     this.skills.begin(w);
@@ -261,11 +313,15 @@ export class Hud {
     if (!this.steps.querySelector('li:not(.done)')) setTimeout(() => this.taught(), 1600);
   }
 
-  explain(name: string, latin: boolean, size: string, text: string): void {
+  /** With `seconds` it closes by itself. */
+  explain(name: string, latin: boolean, size: string, text: string, seconds = 0): void {
     fill(this.about, h('h3', { class: latin ? 'latin' : '' }, name), size ? h('p', { class: 'dim' }, size) : null, h('p', {}, text),
       h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: () => this.forget() }, icon('close')));
     this.about.hidden = false;
+    clearTimeout(this.closing);
+    if (seconds) this.closing = window.setTimeout(() => this.forget(), seconds * 1000);
   }
+  private closing = 0;
   /** Closes the field note. Returns false when none was open. */
   forget(): boolean {
     if (this.about.hidden) return false;
@@ -441,14 +497,18 @@ export class Hud {
     for (const o of b.queue) {
       let p: { x: number; y: number; z: number } | null = null, r = 0;
       if (o.kind === 'go') p = o;
-      else if (o.kind === 'take') p = o.grain;
+      else if (o.kind === 'travel') p = { x: o.x, y: w.layout.field.height(o.x, o.z) + ring * 0.3, z: o.z };
+      else if (o.kind === 'gather') {
+        const f = w.finds.find((x) => x.id === o.id);
+        if (f) [p, r] = [f, micro ? 4.2 : w.traits.size * 0.6];
+      } else if (o.kind === 'take') p = o.grain;
       else if ('id' in o && typeof o.id === 'number' && o.kind !== 'avoid') {
         const c = w.creatures.find((x) => x.id === o.id);
         if (c) [p, r] = [c, micro ? c.size * 1.3 : c.size * 0.56];
       }
       if (!p) continue;
       const g = unwrap(p, new THREE.Vector3());
-      target += o.kind === 'go' ? this.flat(g, ring, w.layout.field.height(g.x, g.z), camera) : this.circle(g, Math.max(r, 0.2), camera, 8);
+      target += o.kind === 'go' || o.kind === 'travel' ? this.flat(g, ring, w.layout.field.height(g.x, g.z), camera) : this.circle(g, Math.max(r, 0.2), camera, 8);
       const s = this.project(g, camera).clone();
       if (last && s.z > 0.1) route += `M${last.x.toFixed(1)} ${last.y.toFixed(1)}L${s.x.toFixed(1)} ${s.y.toFixed(1)}`;
       last = s.z > 0.1 ? s : null;
@@ -476,22 +536,28 @@ export class Hud {
     const a = this.project(at, camera).clone(), b = this.project(v.set(at.x, ground, at.z), camera);
     return a.z > 0.1 && b.z > 0.1 ? `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}` : '';
   }
-  /** Shows where the next step is waiting, or in which direction. */
+  private closest(w: World): World['finds'][number] | null {
+    return w.finds.slice().sort((a, b) => w.dist(a, w.you) - w.dist(b, w.you))[0] ?? null;
+  }
+  /** Shows where the next step is waiting and what else there is to find, or in which direction. */
   private lead(w: World, camera: THREE.PerspectiveCamera, unwrap: Unwrap, inside: (p: THREE.Vector3) => boolean, right: number, bottom: number): void {
-    const to = wayOn(w);
-    this.way.hidden = !to;
-    if (!to) return;
-    const p = this.project(unwrap(to, v), camera), cx = innerWidth / 2, cy = innerHeight / 2 - 40;
-    let dx = p.x - cx, dy = p.y - cy;
-    if (p.z < 0.1) [dx, dy] = [-dx, -dy];
-    // Above the middle it stays below the messages.
-    const top = 0.13 * innerHeight + 76 * uiScale(), on = inside(p) && p.y > top;
-    const k = on ? 1 : Math.min((dx > 0 ? right - 90 - cx : cx - 120) / Math.max(1, Math.abs(dx)), (dy > 0 ? bottom - 60 - cy : cy - top) / Math.max(1, Math.abs(dy)));
-    this.way.style.transform = `translate(${(cx + dx * k).toFixed(0)}px, ${(cy + dy * k).toFixed(0)}px)`;
-    this.way.classList.toggle('there', on);
-    (this.way.firstElementChild as SVGElement).style.transform = `rotate(${on ? 180 : (Math.atan2(dy, dx) * 180) / Math.PI + 90}deg)`;
-    const text = metres(w.dist(w.you, to) * w.lineage.unit);
-    if (this.wayText.textContent !== text) this.wayText.textContent = text;
+    if ((this.measured -= 1) <= 0) {
+      this.measured = 30;
+      this.boxes = [this.aim, this.map.el, this.who.parentElement!, this.skills.el].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+    }
+    const top = 0.13 * innerHeight + 76 * uiScale(), taken: Pointer[] = [];
+    const free = (x: number, y: number) => !this.boxes.some((r) => x > r.left - 46 && x < r.right + 46 && y > r.top - 30 && y < r.bottom + 46) && !taken.some((q) => Math.abs(q.x - x) < 62 && Math.abs(q.y - y) < 60);
+    const point = (q: Pointer, to: { x: number; y: number; z: number } | null) => {
+      const p = to && this.project(unwrap(to, v), camera).clone();
+      q.show(p, to ? metres(w.dist(w.you, to) * w.lineage.unit) : '', { inside: !!p && inside(p), top, right, bottom, free });
+      if (to) taken.push(q);
+    };
+    point(this.way, wayOn(w));
+    // One thing at a time: the next step comes first.
+    const calm = !w.deeds.some((d) => d.progress < 1), s = calm ? hidden(w)[0] : undefined;
+    point(this.unknown, s && !s.hard ? { x: s.site.x, y: s.site.y + (w.stage.micro ? 5 : w.traits.size * 0.6), z: s.site.z } : null);
+    const f = calm ? this.closest(w) : null;
+    point(this.gene, f && { x: f.x, y: f.y + (w.stage.micro ? 4 : w.traits.size * 0.22), z: f.z });
   }
 
   private label(label: Label | null, x: number, y: number): void {
@@ -507,7 +573,7 @@ export class Hud {
     this.tip.style.transform = `translate(${(x + (flip ? -16 : 18)).toFixed(0)}px, ${(y + 16).toFixed(0)}px)${flip ? ' translateX(-100%)' : ''}`;
   }
 
-  update(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, o: { rate: number; cam: CameraMode; hit: Hit | null; label: Label | null; x: number; y: number; dt: number }): void {
+  update(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, o: { rate: number; cam: CameraMode; yaw: number; hit: Hit | null; label: Label | null; x: number; y: number; dt: number }): void {
     this.el.classList.toggle('asking', this.pie.open);
     this.gauges(w);
     this.orders(w, b, o.rate, o.cam);
@@ -516,6 +582,7 @@ export class Hud {
     this.depth.update(w, b.hand?.y ?? b.depth ?? (b.order?.kind === 'go' ? b.order.y : null), next?.kind === 'rise' ? next.height : null, o.dt);
     this.marks(w, b, camera, at, unwrap, o.hit, o.label);
     this.label(o.label, o.x, o.y);
+    this.map.update(w, b, o.yaw, camera.aspect, o.dt);
 
     // A scale bar, as on every micrograph.
     const dist = Math.max(0.01, camera.position.distanceTo(at));

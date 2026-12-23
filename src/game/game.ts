@@ -10,17 +10,22 @@ import { kinOf, past, treeOf } from '../sim/heritage';
 import { found, remember } from '../sim/kin';
 import type { Transition } from '../sim/lineages';
 import { NOTES } from '../sim/notes';
+import { pack, unpack } from '../sim/chart';
+import { describe, placeOf } from '../sim/sites';
+import { STAGES } from '../sim/stages';
 import { CLASSES, classOf, classTo } from '../sim/classes';
-import { ageOf, aimOf, conceive, cross, die, forget, legacyOf, load, newRun, openRoads, reproduce, rewind, save, spent, stay, mutation, yearOf, type Run, type Store } from '../sim/run';
+import { absorb, ageOf, aimOf, conceive, cross, die, forget, legacyOf, load, mapOf, newRun, openRoads, reproduce, rewind, save, settle, spent, stay, strays, takeOneOf, mutation, yearOf, type Run, type Store } from '../sim/run';
 import { idle, STEP, World, type Cause, type GameEvent } from '../sim/world';
 import { EvolveScreen } from '../ui/evolve';
 import { Hud, type Aim, type CameraMode } from '../ui/hud';
+import { mapPage } from '../ui/map';
 import { CENTRE } from '../ui/pie';
 import { SKILL_KEYS } from '../ui/skills';
 import { builtIn, PRESETS, qualityOf, restore, settingsPage, type Settings } from '../ui/settings';
 import { Meter } from './meter';
 import * as screens from '../ui/screens';
 import { CAUSE, explain, metres } from '../ui/text';
+import { ago, eraAt } from '../ui/time';
 import { ChaseCamera } from '../view/camera';
 import { createView } from '../view';
 import { pick, type Hit } from '../view/pick';
@@ -95,12 +100,17 @@ export class Game {
   private returnTo: (() => void) | null = null;
   /** What to tell at the start of the next life. */
   private news: string[] = [];
+  /** Mutations picked up in the life that just ended, and how many were taken since. */
+  private gained: string[] = [];
+  private taken = 0;
+  /** The large map is open. */
+  private mapped = false;
 
   constructor(private readonly root: HTMLElement, private readonly canvas: HTMLCanvasElement) {
     this.settings = restore(store.getItem(SETTINGS));
     this.pipeline = new Pipeline(canvas, qualityOf(this.settings));
     this.hud = new Hud({
-      rate: (r) => this.setRate(r), drop: (i) => this.mind.drop(i), instinct: () => this.key('instinct'), camera: (m) => this.setCamera(m), menu: () => this.pause(),
+      rate: (r) => this.setRate(r), drop: (i) => this.mind.drop(i), instinct: () => this.key('instinct'), camera: (m) => this.setCamera(m), menu: () => this.pause(), map: () => this.pause('map'),
       choose: (c, later) => this.act(c, later), depth: (y) => {
         this.mind.give({ kind: 'level', y });
         this.sound.tick();
@@ -122,7 +132,7 @@ export class Game {
     });
     // The menu closes the way it opened.
     addEventListener('keydown', (e) => {
-      if ((e.key === 'Escape' || e.key === 'p') && this.resume && !this.controls.active && !e.repeat) {
+      if ((e.key === 'Escape' || e.key === 'p' || (e.key === 'm' && this.mapped)) && this.resume && !this.controls.active && !e.repeat) {
         e.stopImmediatePropagation();
         this.resume();
       }
@@ -267,7 +277,7 @@ export class Game {
   private makeWorld(run: Run, day?: number): World {
     const w = new World({
       lineage: run.lineage, genome: run.genome.slice(), legacy: legacyOf(run), seed: run.seed + run.generation * 31 + run.path.length * 1009, age: ageOf(run), harm: this.settings.gentle ? 0.5 : 1,
-      ...(day === undefined ? {} : { start: day }),
+      map: mapOf(run), found: run.places, chart: unpack(run.chart), strays: strays(run), ...(day === undefined ? {} : { start: day }),
     });
     for (const [id, g] of Object.entries(run.genes)) w.setGenes(id, g);
     return w;
@@ -275,7 +285,7 @@ export class Game {
 
   /** Puts a world on screen. The scenery is kept when the place is the same. */
   private async stage(w: World, genome: readonly string[]): Promise<void> {
-    if (this.view && this.world?.stage.id === w.stage.id && this.world.lineage.id === w.lineage.id) this.world = w;
+    if (this.view && this.world?.layout === w.layout && this.world.lineage.id === w.lineage.id) this.world = w;
     else {
       const want = builtIn(this.settings), next = await createView(this.pipeline, w);
       this.view?.dispose();
@@ -373,6 +383,7 @@ export class Game {
     this.hud.forget();
     const cls = classOf(run.lineage, run.genome);
     this.hud.begin(w, cls ? `${w.lineage.name}, ${cls.name.toLowerCase()}` : w.lineage.name, yearOf(run), run.generation, this.aim());
+    this.hud.map.reward(w, run.extra);
     if (run.path.length === 0 && run.generation === 0 && !store.getItem(TAUGHT)) this.hud.teach();
     const last = run.genome.at(-1), at = w.abilities.findIndex((a) => a.id === last);
     if (at >= 0) this.hud.note(`New: ${w.abilities[at]!.label.toLowerCase()} (${SKILL_KEYS[at] ?? ''}). ${w.abilities[at]!.text}`, 'good', 11);
@@ -417,14 +428,18 @@ export class Game {
       return this.sound.mutate();
     }
     if (w.you.biomass < 1 || w.colony) return;
-    this.keepGenes();
+    this.keep();
+    // What was picked up on the way is part of every daughter.
+    this.gained = absorb(this.run!, w.carried);
+    this.taken = 0;
     conceive(this.run!, w.variety);
     save(this.run!, store);
     this.openEvolve();
   }
 
-  /** What this generation did to everyone else stays in their gene pools. */
-  private keepGenes(): void {
+  /** What this generation did to everyone else stays in their gene pools, and what it saw stays on the map. */
+  private keep(): void {
+    this.run!.chart = pack(this.world.chart);
     for (const sp of new Set(this.world.creatures.map((c) => c.sp.id))) {
       const g = this.world.genes(sp);
       if (g) this.run!.genes[sp] = g;
@@ -439,7 +454,7 @@ export class Game {
     this.world.you.biomass = 1;
     this.fadeTo = 0;
     this.sound.ready();
-    this.evolve.open(this.run!, (g) => this.world.phenotype(g), true);
+    this.evolve.open(this.run!, (g) => this.world.phenotype(g), true, { gained: this.gained, taken: this.taken });
     this.show(this.evolve.el, false);
   }
 
@@ -472,11 +487,18 @@ export class Game {
       this.previewing = null;
       return back();
     }
-    const run = this.run!, more = reproduce(run, id);
-    if (more) this.news.push(`${mutation(run.lineage, more).name} came with it: it runs in your family.`);
+    const run = this.run!, before = run.genome.length, again = !!id && takeOneOf(run, id, this.world.variety);
+    if (!again) reproduce(run, id);
+    for (const more of run.genome.slice(before)) if (more !== id) this.news.push(`${mutation(run.lineage, more).name} came with it: it runs in your family.`);
     save(run, store);
     this.previewing = null;
     this.sound.mutate();
+    if (again) {
+      this.taken++;
+      return this.openEvolve();
+    }
+    this.gained = [];
+    this.taken = 0;
     this.sound.divide();
     this.mode = 'birth';
     this.show(null);
@@ -513,7 +535,7 @@ export class Game {
         return { m, s: c.helps.reduce((s, k, i) => s + Math.max(0, k === 'upkeep' ? base[k] - t[k] : t[k] - base[k]) / (Math.abs(base[k]) + 0.3) / (i + 1), 0) };
       })
       .filter((x) => x.s > 0.03).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.m.name);
-    this.keepGenes();
+    this.keep();
     const loss = die(run);
     save(run, store);
     this.show(screens.dead({
@@ -557,14 +579,16 @@ export class Game {
   }
 
   /** Stops the world. With `genome`, goes straight to the mutation tree and back to the game from there. */
-  pause(to: 'menu' | 'genome' | 'settings' = 'menu'): void {
+  pause(to: 'menu' | 'genome' | 'settings' | 'map' = 'menu'): void {
     if (this.mode !== 'play') return;
     this.mode = 'screen';
     this.rest();
-    const run = this.run!;
+    const run = this.run!, { yaw } = this.cam;
+    run.chart = pack(this.world.chart);
     save(run, store);
     const resume = () => {
       this.returnTo = null;
+      this.mapped = false;
       if (this.previewing) this.view?.adopt(this.world, run.genome);
       this.previewing = null;
       this.mode = 'play';
@@ -587,7 +611,18 @@ export class Game {
         stay: () => { stay(run); save(run, store); this.finish(); },
       }));
     };
-    if (to === 'genome') look(resume);
+    if (to === 'map') {
+      const w = this.world, year = yearOf(run);
+      this.mapped = true;
+      this.resume = resume;
+      this.show(mapPage({
+        w, b: this.mind, relief: this.hud.map.relief, era: eraAt(year).color, yaw, aspect: this.camera.aspect, extra: run.extra, earlier: run.places, where: `${STAGES[w.stage.id].place}, ${ago(year)}`, back: resume,
+        choose: (c) => {
+          resume();
+          this.act(c, false);
+        },
+      }));
+    } else if (to === 'genome') look(resume);
     else if (to === 'settings') this.openSettings(resume);
     else menu();
   }
@@ -638,6 +673,22 @@ export class Game {
       case 'infected': return this.hud.note('A virus has injected its DNA. Your defences are at work.', 'warn', 5);
       case 'cured': return this.hud.note('Infection cleared.', 'good', 4);
       case 'gulp': return this.hud.note('Air.', 'good', 1.5);
+      case 'place': {
+        const run = this.run!, { name, text } = describe(placeOf(e.id)!, run.lineage), before = run.extra;
+        settle(run, e.id);
+        run.chart = pack(w.chart);
+        save(run, store);
+        this.hud.map.reward(w, run.extra);
+        this.sound.discover();
+        this.hud.did('explore');
+        this.hud.explain(name, false, '', text, 40);
+        return this.hud.note(`You found ${name.replace(/^[AT]/, (x) => x.toLowerCase())}.${run.extra > before ? ` There is room for more of your kind here: ${run.extra + 1} mutations to keep at your next ${w.stage.micro ? 'division' : 'brood'}.` : ''}`, 'good', 10);
+      }
+      case 'gene': {
+        const m = mutation(this.run!.lineage, e.id);
+        this.sound.mutate();
+        return this.hud.note(e.from === 'dna' ? `${m.name}: you have taken up the gene. All your daughters will have it.` : `${m.name}: your young will have it from the other parent.`, 'good', 10, { label: 'What does it do?', run: () => this.hud.explain(m.name, false, '', `${m.gain} ${m.cost}`) });
+      }
       case 'cells': return this.sound.divide();
       case 'met':
         if (this.run && !this.run.met.includes(e.species)) {
@@ -672,6 +723,7 @@ export class Game {
       case 'speed2': return this.setRate(2);
       case 'speed3': return this.setRate(3);
       case 'menu': return this.pause();
+      case 'map': return this.pause('map');
       case 'escape':
         if (this.hud.pie.open) return this.closeMenu();
         if (this.hud.forget()) return;
@@ -786,6 +838,7 @@ export class Game {
     if (c.why) return;
     this.sound.tick();
     if (fromMenu) this.hud.did('thing');
+    if (c.id === 'explore') this.hud.did('explore');
     switch (c.act) {
       case 'divide': case 'together': return this.confirm();
       case 'genome': return this.pause('genome');
@@ -799,7 +852,7 @@ export class Game {
 
   private explain(t: Thing): void {
     const L = this.world.lineage, label = this.name(t);
-    const id = t.kind === 'creature' ? t.c.sp.id : t.kind === 'rock' ? rockKind(this.world, t.rock.kind) : t.kind;
+    const id = t.kind === 'creature' ? t.c.sp.id : t.kind === 'rock' ? rockKind(this.world, t.rock.kind) : t.kind === 'find' ? t.find.kind : t.kind;
     const size = t.kind === 'creature' ? t.c.size * (this.world.stage.micro ? 2 : 1) : t.kind === 'rock' ? (t.rock.kind === 'grain' ? t.rock.r * 2 : t.rock.size) : 0;
     this.hud.explain(label.name, label.latin, size ? `This one: ${metres(size * L.unit)} ${t.kind === 'creature' && !this.world.stage.micro ? 'long' : 'across'}` : '', NOTES[id]?.text ?? '');
   }
@@ -896,7 +949,7 @@ export class Game {
       }
     } else if (controls.over && !controls.dragging && !controls.leading && y.alive) hit = this.at(controls.x, controls.y);
     if (!controls.dragging && !controls.leading) this.canvas.style.cursor = hit && hit.thing.kind !== 'place' ? 'pointer' : '';
-    hud.update(w, this.mind, this.camera, view.pos, unwrap, { rate: this.rate, cam: this.cameraMode, hit, label: hit && !hud.pie.open ? this.name(hit.thing) : null, x: controls.x, y: controls.y, dt });
+    hud.update(w, this.mind, this.camera, view.pos, unwrap, { rate: this.rate, cam: this.cameraMode, yaw: this.cam.yaw, hit, label: hit && !hud.pie.open ? this.name(hit.thing) : null, x: controls.x, y: controls.y, dt });
     hud.hit(this.pain > 0 ? this.painTint : NEVER, this.pain * 0.8 + (y.health < w.body.maxHealth * 0.3 && y.alive ? 0.18 + 0.1 * Math.sin(performance.now() / 200) : 0));
   }
 
