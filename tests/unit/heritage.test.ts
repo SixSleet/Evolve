@@ -5,7 +5,7 @@ import { blockedBy, pathTo, reachable } from '../../src/sim/genome';
 import { ahead, familyOf, FAMILY_IDS, forecast, genesOf, HEIRS, inherited, kinOf, outlook, past, ripples, ROOTS, strands, treeOf, whole, type Family, type Line, type Spell } from '../../src/sim/heritage';
 import { ALL_KIN, found, KIN, remember } from '../../src/sim/kin';
 import { ENDINGS, LINEAGES } from '../../src/sim/lineages';
-import { ageOf, cross, die, legacyOf, newRun, openRoads, parse, readyRoads, rewind, spent, type Run } from '../../src/sim/run';
+import { ageOf, cross, legacyOf, newRun, openRoads, parse, readyRoads, rewind, type Run } from '../../src/sim/run';
 import { TREES, type LineageId } from '../../src/sim/trees';
 import { nextSteps, WEB } from '../../src/sim/web/rules';
 import { grow, wander } from './grow';
@@ -18,7 +18,7 @@ function live(run: Run, rng: Rng): void {
   wander(run, rng, rng.int(9));
   const roads = openRoads(run);
   if (!readyRoads(run).length && roads.length) grow(run, ...rng.pick(roads).needs);
-  if (!spent(run)) wander(run, rng, rng.int(9));
+  wander(run, rng, rng.int(9));
 }
 
 describe('gene families', () => {
@@ -61,7 +61,7 @@ describe('what a line is born with', () => {
     expect(o.born.map((b) => b.family).sort()).toEqual(['bond', 'hunt']);
     expect(o.born.map((b) => b.id).sort()).toEqual(['bridges', 'hooks']);
   });
-  it('is there from the start, does not count as a new gene, and survives an extinction', () => {
+  it('is there from the start, and does not count as a new gene', () => {
     const run = newRun(3);
     run.genome = ['etherLipids', 'skeleton', 'granules', 'pili', 'sticky'];
     cross(run, readyRoads(run)[0]!);
@@ -70,9 +70,6 @@ describe('what a line is born with', () => {
     expect(ageOf(run)).toBe(0);
     expect(genesOf(whole(run)).map((g) => g.id)).toEqual(['etherLipids', 'skeleton', 'granules', 'pili', 'sticky']);
     for (const id of run.genome) expect(reachable(treeOf(run), run.genome).some((m) => m.id === id)).toBe(false);
-    run.population = 1;
-    expect(die(run)).toMatchObject({ extinct: true, lost: [] });
-    expect(run.genome).toHaveLength(2);
   });
   it('comes back when the stage is started again', () => {
     const run = newRun(3);

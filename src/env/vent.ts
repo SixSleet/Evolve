@@ -5,9 +5,10 @@ import { Rng } from '../core/rng';
 import { scan } from '../gfx/assets';
 import { globals } from '../gfx/globals';
 import { lit } from '../gfx/lit';
-import { MicroWorld } from '../gfx/micro';
+import { MicroWorld, PLUMES } from '../gfx/micro';
 import { defaultLook, LAYER, type Pipeline } from '../gfx/pipeline';
 import { strengthNow } from '../sim/conditions';
+import { force, glow as warns, riches } from '../sim/jets';
 import type { Layout } from '../sim/layout';
 import { Dust } from './dust';
 import type { Environment } from './environment';
@@ -208,6 +209,18 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
         world.plumes[i]!.set(x, z, p.width, 0.16 * strengthNow(p, c));
         world.plumeSway[i]!.set(field.height(p.x, p.z), p.phase);
       });
+      // Where the ground breaks open: a glow first, then a column of scalding fluid.
+      const jets = c.turn?.jets ?? [], first = layout.plumes.length;
+      for (let i = first; i < PLUMES; i++) {
+        const j = jets[i - first], v = world.plumes[i]!;
+        if (!j) {
+          v.w = 0;
+          continue;
+        }
+        const x = j.x - field.size * Math.round((j.x - globals.uEye.value.x) / field.size), z = j.z - field.size * Math.round((j.z - globals.uEye.value.z) / field.size);
+        v.set(x, z, j.r * 0.52, 0.12 * warns(j) + 1.15 * force(j) + 0.1 * riches(j));
+        world.plumeSway[i]!.set(j.y, -1);
+      }
     },
     update(camera, target, time, focus) {
       world.update(camera, time);

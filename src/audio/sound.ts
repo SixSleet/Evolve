@@ -196,10 +196,34 @@ export class Sound {
     this.tone(66, 214, 0.84, 0.16, 'triangle');
     this.hiss(240, 0.7, 0.8, 0.2);
   }
+  /** The ground trembles, and then hot fluid breaks out of it. `near`: 1 right here, 0 far away. */
+  jet(blows: boolean, near: number): void {
+    const k = 0.25 + 0.75 * near;
+    if (blows) {
+      this.hiss(1500, 0.35, 2.1, 0.9 * k);
+      this.hiss(260, 0.5, 2.4, 0.9 * k);
+      this.tone(58, 34, 1.6, 0.34 * k);
+    } else {
+      this.tone(38, 74, 3, 0.26 * k, 'triangle');
+      this.hiss(140, 0.8, 3, 0.4 * k);
+    }
+  }
   /** All of them, in every direction. */
   scatter(): void {
     this.hiss(1900, 0.5, 0.34, 0.85);
     this.tone(330, 130, 0.2, 0.13);
+  }
+  /** Some of them set out. */
+  send(n: number): void {
+    const k = Math.min(1, n / 40);
+    this.hiss(700 + 500 * k, 0.7, 0.24, 0.3 + 0.4 * k);
+    this.tone(250 - 60 * k, 390, 0.13, 0.07 + 0.05 * k);
+  }
+  /** A place is yours. The more there are, the higher it sounds. */
+  claim(n: number): void {
+    const f = 196 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24][Math.min(10, n)]! / 12);
+    [1, 1.5, 2].forEach((k, i) => this.tone(f * k, f * k * 1.003, 1.1, 0.085, 'sine', i * 0.09));
+    this.hiss(800, 0.9, 0.4, 0.2);
   }
   /** Something far larger than you goes down. */
   felled(): void {

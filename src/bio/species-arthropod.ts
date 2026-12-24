@@ -256,5 +256,3 @@ export function springtail(): ArthropodForm {
   f.motion.leg = [0.42, 0.3, 0.3];
   return f;
 }
-
-export const ARTHROPODS: Record<string, () => ArthropodForm> = { anomalocaris, trilobite, marrella, opabinia, stemArthropod, eurypterid, landArachnid, millipede, springtail };

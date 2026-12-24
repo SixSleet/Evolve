@@ -31,7 +31,11 @@ export interface Layout {
   plumes: Plume[];
   /** Landmarks, and where they are. */
   sites: Site[];
+  /** Ground on which nothing stands or grows, so that whoever lives there can be seen. */
+  clear?: readonly { x: number; z: number; r: number }[];
 }
+/** Whether something of this width would stand on ground that is kept clear. */
+export const onClear = (l: Layout, x: number, z: number, wide = 0): boolean => !!l.clear?.some((c) => Math.hypot(wrap(c.x - x, l.field.size), wrap(c.z - z, l.field.size)) < c.r + wide);
 
 /** So many ways to lay out the landmarks of a stage. */
 export const MAPS = 12;

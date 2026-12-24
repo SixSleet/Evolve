@@ -14,7 +14,8 @@ export interface MicroLightSpec {
   haze: number;
 }
 
-export const PLUMES = 6;
+/** Six vents, and four places where the ground breaks open. */
+export const PLUMES = 10;
 
 /** Light, haze and background for the microscopic stages. One instance is shared by every micro material. */
 export class MicroWorld {

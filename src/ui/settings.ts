@@ -1,4 +1,5 @@
 import type { Quality } from '../gfx/pipeline';
+import { LEVELS as MODES, type Mode } from '../sim/realm/realm';
 import { h } from './dom';
 
 /** Everything the player can choose. The game never changes any of it by itself. */
@@ -26,15 +27,10 @@ export interface Settings {
   /** On a screen wider than 16:9, keeps text and buttons in the middle. */
   middle: boolean;
   volume: number;
-  /** How fast the camera turns with the mouse. */
+  /** How fast the map moves and turns. */
   sensitivity: number;
-  gentle: boolean;
-  /** Without orders, the body looks after itself. */
-  instinct: boolean;
-  /** The camera stays where it is put instead of following. */
-  free: boolean;
-  /** While following, the camera turns with the body. */
-  behind: boolean;
+  /** How good the other species are at what they do. */
+  rivals: Mode;
 }
 
 type Picture = Pick<Settings, 'resolution' | 'smoothing' | 'shadows' | 'rays' | 'detail'>;
@@ -46,7 +42,7 @@ export const PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Picture> = {
 };
 export const DEFAULTS: Settings = {
   ...PRESETS.high, blur: 0.5, sharp: 0.5, grain: 0.4, bright: 1, limit: 0, showRate: false, size: 1, middle: true,
-  volume: 0.7, sensitivity: 1, gentle: false, instinct: true, free: false, behind: false,
+  volume: 0.7, sensitivity: 1, rivals: 'normal',
 };
 
 /** Reads what was saved, also by versions that only knew presets. */
@@ -59,6 +55,7 @@ export function restore(text: string | null): Settings {
   }
   const { quality, ...rest } = old, s = { ...DEFAULTS, ...(quality ? PRESETS[quality as keyof typeof PRESETS] : undefined) };
   for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (typeof rest[k] === typeof DEFAULTS[k]) Object.assign(s, { [k]: rest[k] });
+  if (!MODES[s.rivals]) s.rivals = DEFAULTS.rivals;
   return s;
 }
 
@@ -68,6 +65,7 @@ export const qualityOf = (s: Settings): Quality => ({ scale: 1, msaa: s.smoothin
 export const builtIn = (s: Settings): string => [s.shadows, s.rays, s.detail].join();
 
 const STEPS = ['Low', 'Medium', 'High', 'Ultra'];
+const RIVALS: [Mode, string][] = [['calm', 'Calm: they leave you time'], ['normal', 'Normal'], ['hard', 'Hard: as fast as you']];
 const LEVELS: { key: 'smoothing' | 'shadows' | 'rays' | 'detail'; name: string; of: [number, string][] }[] = [
   { key: 'smoothing', name: 'Smooth edges', of: [[0, 'Off'], [2, '2 samples'], [4, '4 samples']] },
   { key: 'shadows', name: 'Shadows', of: [1024, 1536, 2048, 4096].map((v, i) => [v, STEPS[i]!]) },
@@ -91,7 +89,7 @@ export function settingsPage(o: { settings: Settings; changed: () => void; drawi
   };
   const slide = (name: string, key: 'blur' | 'sharp' | 'grain' | 'bright' | 'size' | 'volume' | 'sensitivity', min: number, max: number) =>
     row(name, h('input', { type: 'range', min, max, step: 0.05, value: s[key], oninput: (e: Event) => { s[key] = Number((e.target as HTMLInputElement).value); changed(); } }));
-  const tick_ = (name: string, key: 'showRate' | 'middle' | 'gentle') =>
+  const tick_ = (name: string, key: 'showRate' | 'middle') =>
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s[key], onchange: (e: Event) => { s[key] = (e.target as HTMLInputElement).checked; changed(); } }), h('span', {}, name));
   const same = (p: Picture) => (Object.keys(p) as (keyof Picture)[]).every((k) => s[k] === p[k]);
 
@@ -109,9 +107,10 @@ export function settingsPage(o: { settings: Settings; changed: () => void; drawi
         slide('Lens blur', 'blur', 0, 1), slide('Sharpness', 'sharp', 0, 1), slide('Film grain', 'grain', 0, 1), slide('Brightness', 'bright', 0.6, 1.6),
         tick_('Show the frame rate while playing', 'showRate')),
       h('section', {}, h('h2', {}, 'Text and buttons'), slide('Size', 'size', 0.8, 1.6), tick_('Keep them in the middle of an ultrawide screen', 'middle')),
-      h('section', {}, h('h2', {}, 'Sound and game'), slide('Volume', 'volume', 0, 1), slide('Camera speed', 'sensitivity', 0.1, 2.5), tick_('Gentler world: half the damage, from the next life on', 'gentle')),
+      h('section', {}, h('h2', {}, 'Sound and game'), slide('Volume', 'volume', 0, 1), slide('Speed of the map', 'sensitivity', 0.2, 2.5),
+        pick('Other species', RIVALS.findIndex(([m]) => m === s.rivals), RIVALS.map(([, name], i) => [i, name]), (v) => (s.rivals = RIVALS[v]![0]))),
       h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: o.back }, 'Done'),
-        h('button', { type: 'button', class: 'quiet', onclick: () => { const { instinct, free, behind } = s; Object.assign(s, DEFAULTS, { instinct, free, behind }); changed(true); } }, 'Back to the defaults'))));
+        h('button', { type: 'button', class: 'quiet', onclick: () => { Object.assign(s, DEFAULTS); changed(true); } }, 'Back to the defaults'))));
     page.scrollTop = top;
   }
   draw();

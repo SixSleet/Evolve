@@ -16,7 +16,6 @@ import { underwater, WaterWorld, type WaterSpec } from '../gfx/water';
 import { deadWater, type Clock } from '../sim/conditions';
 import type { Layout } from '../sim/layout';
 import type { StageId } from '../sim/stages';
-import type { World } from '../sim/world';
 import { Dust } from './dust';
 import type { Environment } from './environment';
 import { daytime } from './daytime';
@@ -160,8 +159,10 @@ const UP = new THREE.Vector3(0, 1, 0);
 export interface Marine extends Environment {
   readonly light: LitHooks;
   readonly sight: Sight;
-  /** Shows how much of the mat is left. */
-  graze(w: World): void;
+  /** How thick the living mat lies, on a grid over the whole tile, 0..1. */
+  graze(mat: ArrayLike<number>): void;
+  /** Clears the water or the air so that everything can be made out from so far away. Until the clock runs again. */
+  clear(dist: number): void;
 }
 
 /** Sea floor of the three marine stages: water, sky, ground, everything that grows and lies on it. */
@@ -351,7 +352,6 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   };
   clock({ t: 0, day: 0.5, sun: 1, age: 0 });
 
-  let seen = -99;
   return {
     light: uw,
     lamp,
@@ -361,17 +361,23 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
     medium: water.medium,
     shafts: water.shafts,
     clock,
-    graze(w) {
-      if (w.matVersion - seen < 6 && w.matVersion >= seen) return;
-      seen = w.matVersion;
+    graze(mat) {
       const d = matTex.image.data as Uint8Array;
-      for (let i = 0; i < d.length; i++) d[i] = Math.round(w.mat[i]! * 255);
+      for (let i = 0; i < d.length; i++) d[i] = Math.round(mat[i]! * 255);
       matTex.needsUpdate = true;
+    },
+    clear(dist) {
+      const k = Math.min(1, 11 / dist), u = water.uniforms;
+      u.uExtinction.value.multiplyScalar(k);
+      u.uScatter.value.multiplyScalar(k * 0.8);
+      // Most of the picture is ground now, and hardly any of it bright water.
+      look.exposure *= 1 + 0.22 * smooth(20, 70, dist);
+      sight.range = Math.max(sight.range, dist * 2.4);
     },
     update(camera, target, time, focus) {
       globals.uTile.value = tile;
       globals.uTime.value = time;
-      globals.uEye.value.copy(camera.position);
+      globals.uEye.value.copy(target);
       water.update(camera);
       sun.target.position.copy(target);
       sun.position.copy(target).addScaledVector(water.uniforms.uSunDir.value, 110);

@@ -17,14 +17,16 @@ type Change = [effect: `${TraitKey}${'*' | '+'}`, by: number, fits?: (l: Lineage
 const micro = (l: Lineage) => STAGES[l.stage].micro;
 const ashore = (l: Lineage) => l.stage === 'delta';
 const sunlit = (l: Lineage) => l.stage === 'mat' || !!l.light;
+/** Takes up what is dissolved in the water, instead of swallowing or making it. */
+const soaks = (l: Lineage) => !l.light && (l.stage === 'vent' || l.stage === 'mat');
 
 /** What a letter can change, family by family. Only what matters to a body is in its part of the web. */
 const SMALL: Record<Family, Change[]> = {
   sense: [['sense*', 1.05], ['vision*', 1.06, (l) => l.base.vision > 0]],
   move: [['speed*', 1.025], ['turn*', 1.05], ['burst*', 1.03], ['support+', 0.02, ashore]],
   cover: [['armour+', 0.015], ['skin+', 0.025, ashore], ['shade+', 0.03, sunlit]],
-  power: [['yield*', 1.04, (l) => !l.light], ['uptake*', 1.05, (l) => !!l.fuel], ['light*', 1.04, (l) => !!l.light], ['gills*', 1.04, (l) => l.oxygen === 'need'], ['lungs*', 1.05, (l) => l.base.lungs > 0]],
-  guard: [['repair*', 1.07], ['immunity+', 0.015, micro], ['heat+', 2, (l) => l.stage === 'vent'], ['oxygen+', 0.02, (l) => l.oxygen === 'poison']],
+  power: [['yield*', 1.04, (l) => !l.light], ['uptake*', 1.05, soaks], ['light*', 1.04, (l) => !!l.light], ['gills*', 1.04, (l) => !micro(l)], ['lungs*', 1.05, (l) => l.base.lungs > 0]],
+  guard: [['repair*', 1.07], ['immunity+', 0.015, micro], ['heat+', 2, (l) => l.stage === 'vent'], ['oxygen+', 0.02, (l) => l.id === 'archaeon']],
   bond: [['growth*', 1.025], ['stealth+', 0.015]],
   hunt: [['reach+', 0.02], ['bite*', 1.05, (l) => l.base.bite > 0], ['gape*', 1.03, (l) => !l.light]],
   store: [['storage*', 1.06], ['upkeep*', 0.975], ['digest*', 1.04]],

@@ -275,6 +275,14 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
     get shafts() { return above ? undefined : water.shafts; },
     clock,
     graze() {},
+    clear(dist) {
+      const k = Math.min(1, 16 / dist), u = water.uniforms;
+      // Seen from the air it is only as deep as it is. The mud in it settles a little, for the map to be read.
+      u.uExtinction.value.multiplyScalar(above ? 0.5 : k);
+      u.uScatter.value.multiplyScalar(above ? 0.5 : k);
+      haze.uniforms.uReach!.value = 104 * Math.max(1, dist / 24);
+      sight.range = Math.max(sight.range, dist * 2.4);
+    },
     update(camera, target, time, focus) {
       above = camera.position.y > 0;
       film.visible = above;
@@ -282,7 +290,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
       water.surface.visible = !above;
       globals.uTile.value = tile;
       globals.uTime.value = time;
-      globals.uEye.value.copy(camera.position);
+      globals.uEye.value.copy(target);
       water.update(camera);
       invProj.value.copy(camera.projectionMatrixInverse);
       camWorld.value.copy(camera.matrixWorld);

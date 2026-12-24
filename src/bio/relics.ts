@@ -11,8 +11,6 @@ const TAU = Math.PI * 2;
 const UP = vec(0, 1, 0);
 /** Height of one terrace of sinter, in widths. */
 const RISE = 0.052;
-/** Where the steam of a hot spring begins, in widths above the ground. */
-export const SPRING = RISE * 5;
 
 /** *Funisia*: ropes of beads that all settled at the same time, so all of them are the same height. */
 export function funisia(seed: number): CreatureModel {

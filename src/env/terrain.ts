@@ -114,6 +114,7 @@ export class Terrain {
       ...h.uniforms,
     };
     const material = lit(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }), {
+      land: true,
       uniforms,
       vertexPars: `uniform sampler2D tHeight;\n${h.vertexPars ?? ''}`,
       vertexWorld: /* glsl */ `

@@ -1,7 +1,6 @@
 /**
- * Landmarks: places worth a trip. What stands there is part of the layout, so it is solid, gives
- * cover, can be pointed at and is drawn like everything else. The first of a line to get there finds
- * room for more of its kind, and more offspring means more mutations to choose from.
+ * Landmarks: places worth a trip, all of them from real life. What stands there is part of the layout and is drawn
+ * like everything else. Whoever settles there first gets something out of it.
  */
 import type { StageId } from './stages';
 import type { LineageId } from './trees';
@@ -19,8 +18,6 @@ export interface Place {
   parts: Part[];
   /** Allowed floor heights. */
   floor?: [number, number];
-  /** Food gathers here. */
-  larder?: true;
   /** The same spot at another time. */
   instead?: { lineage: LineageId; name: string; text: string };
 }
@@ -35,41 +32,6 @@ export interface Site {
   z: number;
   r: number;
 }
-
-/** How a kind of thing that stands at a place is called, and what it is to you. */
-export const PART: Record<string, { name: string; role: string }> = {
-  aragonite: { name: 'Aragonite', role: 'Needles of limestone, good cover' },
-  framboid: { name: 'Pyrite raspberry', role: 'Fool’s gold, good cover' },
-  magnetite: { name: 'Magnetite', role: 'Iron oxide that speeds up reactions' },
-  brucite: { name: 'Brucite', role: 'Thin plates, good cover' },
-  vesicle: { name: 'Empty bubble', role: 'A membrane with nobody inside' },
-  gasbubble: { name: 'Bubble of oxygen', role: 'Gas that the mat gave off' },
-  rust: { name: 'Lump of rust', role: 'Iron that met oxygen' },
-  gypsum: { name: 'Gypsum', role: 'Blades of crystal, good cover' },
-  purple: { name: 'Purple sulfur bacterium', role: 'Lives on light and sulfide' },
-  tuft: { name: 'Standing threads', role: 'Cyanobacteria on their way to the light' },
-  testate: { name: 'Vase shell', role: 'The house of an amoeba' },
-  mica: { name: 'Flake of mica', role: 'Good cover' },
-  garnet: { name: 'Garnet', role: 'A heavy grain, good cover' },
-  zircon: { name: 'Zircon', role: 'Older than anything alive' },
-  snow: { name: 'Marine snow', role: 'Dead cells and slime: a feast' },
-  cyst: { name: 'Resting cyst', role: 'A cell that waits' },
-  grove: { name: 'Frond', role: 'Harmless' },
-  rope: { name: 'Funisia', role: 'Harmless' },
-  stromatolite: { name: 'Stromatolite', role: 'Built by microbes, good cover' },
-  dropstone: { name: 'Stone from an iceberg', role: 'Good cover' },
-  print: { name: 'Print of an animal', role: 'It lay here and moved on' },
-  cup: { name: 'Cup sponge', role: 'Good cover' },
-  moult: { name: 'Shed shell', role: 'Its owner has outgrown it' },
-  carcass: { name: 'Dead Anomalocaris', role: 'Food for everybody' },
-  spire: { name: 'Tall sponge', role: 'Filters the water' },
-  orthocone: { name: 'Straight shell', role: 'Its owner is long gone' },
-  skull: { name: 'Dead Dunkleosteus', role: 'Food for everybody' },
-  driftwood: { name: 'Sunken trunk', role: 'Good cover' },
-  stranded: { name: 'Stranded fish', role: 'It could not get away in time' },
-  sinter: { name: 'Sinter', role: 'Silica left by the hot spring' },
-  stalk: { name: 'Rhynia', role: 'One of the first plants with stems' },
-};
 
 export const PLACES: Record<StageId, Place[]> = {
   vent: [
@@ -90,7 +52,7 @@ export const PLACES: Record<StageId, Place[]> = {
       text: 'Brucite, a hydroxide of magnesium, grows in thin plates on young chimneys, where the fluid is most alkaline. Once the vent goes cold, sea water dissolves it again.',
     },
     {
-      id: 'bubbles', name: 'The empty bubbles', r: 15, parts: [['vesicle', 26, [2, 9], -0.38, 0.5, 0, 1]], larder: true,
+      id: 'bubbles', name: 'The empty bubbles', r: 15, parts: [['vesicle', 26, [2, 9], -0.38, 0.5, 0, 1]],
       text: 'Fatty molecules close up into hollow bubbles by themselves. In 2019 a laboratory found that warm, salty and alkaline water like this helps them do it. A cell is more than a bubble, but it had to start with one.',
     },
   ],
@@ -108,7 +70,7 @@ export const PLACES: Record<StageId, Place[]> = {
       text: 'Gypsum needs sulfate, and sulfate needs oxygen. Thick beds of salt and gypsum two billion years old lie under Karelia in Russia: proof in stone that the sea had changed.',
     },
     {
-      id: 'purple', name: 'The purple colony', r: 13, parts: [['purple', 46, [2, 4.4], -0.34, 0, 0, 1]], floor: [-30, 4], larder: true,
+      id: 'purple', name: 'The purple colony', r: 13, parts: [['purple', 46, [2, 4.4], -0.34, 0, 0, 1]], floor: [-30, 4],
       text: 'Purple sulfur bacteria use light, but they take hydrogen sulfide where others take water. So they give off no oxygen, and keep the sulfur as bright grains inside the cell.',
     },
     {
@@ -130,7 +92,7 @@ export const PLACES: Record<StageId, Place[]> = {
       text: 'Garnet, magnetite and zircon are heavier than quartz, so the waves leave them behind in dark streaks. The oldest grain of zircon known, from Jack Hills in Australia, is 4.4 billion years old, almost as old as the Earth.',
     },
     {
-      id: 'snow', name: 'The fallen flake', r: 15, parts: [['snow', 7, [10, 20], -0.18, 0, 0, 0.8]], larder: true,
+      id: 'snow', name: 'The fallen flake', r: 15, parts: [['snow', 7, [10, 20], -0.18, 0, 0, 0.8]],
       text: 'Dead cells, slime and droppings stick together and sink as marine snow. Every flake is a feast, so bacteria crowd on it, and whatever eats bacteria follows them.',
     },
     {
@@ -144,7 +106,7 @@ export const PLACES: Record<StageId, Place[]> = {
       text: 'At Mistaken Point in Newfoundland, ash from a volcano buried a whole garden like this about 565 million years ago. It lies there today just as it stood, thousands of them on one surface of rock.',
     },
     {
-      id: 'ropes', name: 'The rope thicket', r: 18, parts: [['rope', 26, [13, 27], 0.02, 0, 0, 1]], larder: true,
+      id: 'ropes', name: 'The rope thicket', r: 18, parts: [['rope', 26, [13, 27], 0.02, 0, 0, 1]],
       text: 'Funisia grew in clumps of ropes that are all the same size, as if they had settled at the same moment. Corals do that after spawning together. It may be the oldest sign of sex in animals.',
     },
     {
@@ -170,7 +132,7 @@ export const PLACES: Record<StageId, Place[]> = {
       text: 'To grow, a trilobite had to climb out of its shell and wait, soft and helpless, for the next one to harden. Most trilobites in museums are not dead animals but clothes they left behind.',
     },
     {
-      id: 'carcass', name: 'The dead giant', r: 17, parts: [['carcass', 1, [36, 36], -0.05, 0.06, 0, 0]], larder: true,
+      id: 'carcass', name: 'The dead giant', r: 17, parts: [['carcass', 1, [36, 36], -0.05, 0.06, 0, 0]],
       text: 'A dead Anomalocaris feeds the neighbourhood for days. Soft bodies almost never last. The few we know were buried by a mudslide before anyone could eat them.',
     },
     {
@@ -192,11 +154,11 @@ export const PLACES: Record<StageId, Place[]> = {
       text: 'Straight shells of nautiloids, relatives of squid. When the animals died the shells sank, and the current lined them up. In Morocco whole beds of them are cut and polished into table tops.',
     },
     {
-      id: 'lilies', name: 'The lily meadow', r: 20, parts: [['crinoid', 40, [7, 17], 0.01, 0, 0, 1]], larder: true,
+      id: 'lilies', name: 'The lily meadow', r: 20, parts: [['crinoid', 40, [7, 17], 0.01, 0, 0, 1]],
       text: 'Sea lilies stood in meadows of thousands. Their stems fell apart into rings after death, so many of them that whole layers of limestone consist of little else.',
     },
     {
-      id: 'skull', name: 'The fallen tyrant', r: 19, parts: [['skull', 1, [34, 34], 0, 0.09, 0, 0]], larder: true,
+      id: 'skull', name: 'The fallen tyrant', r: 19, parts: [['skull', 1, [34, 34], 0, 0.09, 0, 0]],
       text: 'Only the head and shoulders of Dunkleosteus were armoured, and only they became fossils. The rest rotted away, so its length is still a matter of debate. It was long put at up to ten metres. A study from 2023 makes it about 3.4.',
     },
     {
@@ -206,7 +168,7 @@ export const PLACES: Record<StageId, Place[]> = {
   ],
   delta: [
     {
-      id: 'pool', name: 'The drying pool', r: 13, parts: [['stranded', 12, [1.3, 3.2], -0.06, 0, 0, 0.9]], floor: [-1.5, 0.35], larder: true,
+      id: 'pool', name: 'The drying pool', r: 13, parts: [['stranded', 12, [1.3, 3.2], -0.06, 0, 0, 0.9]], floor: [-1.5, 0.35],
       text: 'Pools shrink when the rains fail. For a long time people thought that legs evolved for walking from one pool to the next. The fossils say otherwise: legs came first, in the water, and only later proved useful on land.',
     },
     {

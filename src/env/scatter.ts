@@ -17,7 +17,7 @@ export function alignUp(n: THREE.Vector3, spin: number, out = new THREE.Quaterni
 
 /** Hooks every wrapped, instanced prop needs. */
 export function wrapped(h: LitHooks): LitHooks {
-  return { ...h, vertexWorld: `${WORLD_WRAP}\n${h.vertexWorld ?? ''}` };
+  return { land: true, ...h, vertexWorld: `${WORLD_WRAP}\n${h.vertexWorld ?? ''}` };
 }
 
 export function instances(

@@ -2,11 +2,11 @@
  * The web of DNA on the whole screen: to look around, to set a goal that new mutations go to by themselves,
  * and to put those that are waiting to use by hand.
  */
-import { ABILITIES } from '../../sim/abilities';
 import { CLASSES, classOf, classTo } from '../../sim/classes';
 import { blockedBy, isClosed } from '../../sim/genome';
 import { FAMILIES, FAMILY_IDS, familyOf, forecast, included, ROOTS, stageNo, treeOf, whole, type Family, type Line } from '../../sim/heritage';
 import { ENDINGS, LINEAGES, type EndingId } from '../../sim/lineages';
+import { powerOf } from '../../sim/realm/powers';
 import { aimOf, lettersOf, mutation, openRoads, roadsClosedBy, take, type Run } from '../../sim/run';
 import { STAGES } from '../../sim/stages';
 import type { Fx, Traits } from '../../sim/traits';
@@ -18,7 +18,6 @@ import { fill, h, uiScale, type Child } from '../dom';
 import { endGlyph, glyph } from '../glyphs';
 import { icon } from '../icons';
 import { bequest, chip, HUE, laterOn, lineAt, list } from '../line';
-import { price } from '../skills';
 import { ago } from '../time';
 import { LEAST, Mark, Painter, type Lens } from './painter';
 import { changes, effect, inline, KIND, many, strand } from './words';
@@ -720,7 +719,7 @@ export class WebScreen {
   }
   private aboutGene(s: Spot, line: Line): Child[] {
     const m = mutation(s.lineage, s.id), f = s.family!, here = this.inPlay(s), d = this.draft, tree = here ? treeOf(d) : TREES[s.lineage], own = holds(line, s.id), fresh = here && this.at.spots.get(s.key) === Is.fresh, gone = this.at.spots.get(s.key) === Is.closed;
-    const decides = CLASSES[s.lineage]!.find((c) => c.sign === m.id), signs = CLASSES[s.lineage]!.map((c) => c.sign), able = ABILITIES[s.lineage].find((a) => a.id === m.id);
+    const decides = CLASSES[s.lineage]!.find((c) => c.sign === m.id), signs = CLASSES[s.lineage]!.map((c) => c.sign), able = powerOf(s.lineage, m.id);
     // What it changes, against the same body without it. On the way there, other things change as well.
     const steps = here && !own ? (route(d, m.id) ?? [m.id]).filter((id) => !isLetter(id)) : [], small = lettersOf(d);
     const before = !here ? null : own ? this.pheno(d.genome.filter((g) => g !== m.id), small) : this.pheno([...d.genome, ...steps.filter((id) => id !== m.id)], small), after = !here ? null : own ? this.pheno(d.genome, small) : this.pheno([...d.genome, ...(steps.length ? steps : [m.id])], small);
@@ -732,7 +731,7 @@ export class WebScreen {
       h('p', { class: 'gene' }, chip(f), h('span', {}, `${KIND[m.kind]} in ${m.gene}. Family: ${FAMILIES[f].name}.${here ? '' : ` ${LINEAGES[s.lineage].name}, ${ago(STAGES[LINEAGES[s.lineage].stage].from)}.`}`)), strand(m),
       decides ? h('div', { class: 'decides' }, h('b', {}, `${own ? 'Your class' : 'Decides your class'}: ${decides.name}`), h('p', {}, decides.text), h('p', {}, `You evolve into: ${decides.becomes}.`), more ? h('p', { class: 'gain' }, `It runs in your family: ${mutation(s.lineage, more).name} comes with it.`) : null) : null,
       h('p', { class: 'gain' }, m.gain), h('p', { class: 'cost' }, m.cost),
-      able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${own ? 'Action' : 'New action'}: ${able.label}`), able.text, ' ', h('span', {}, price(able)))) : null,
+      able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${own ? 'Power' : 'New power'}: ${able.label}`), able.text, ' ', h('span', {}, `Ready again after ${able.wait} seconds.`))) : null,
       before && after ? this.traits(before, after) : null,
       road ? h('p', { class: 'dim' }, `Lies on the road of the ${road.name.toLowerCase()}, which leads to ${inline(road.becomes)}.`) : null,
       closes.length || rivals.length || (matters && m.closes) ? h('div', { class: 'closing' }, m.closes ? h('p', {}, m.closes) : null,

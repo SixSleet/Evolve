@@ -7,7 +7,7 @@ import type { MicroWorld } from '../gfx/micro';
 import type { Pipeline } from '../gfx/pipeline';
 import { breakAt, carry, daughter, drift, GROWTH, halves, Morph, share } from './fission';
 import type { MicroBody } from './micro-body';
-import { aim } from './stage-view';
+import { aim } from './aim';
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 const tv = new THREE.Vector3(), tb = new THREE.Vector3(), td = new THREE.Vector3(), ts = new THREE.Vector3();
@@ -40,11 +40,6 @@ export interface ActorState {
   /** How much of its coat of hairs is drawn, 0..1. */
   detail?: number;
 }
-
-/** How a cell closes itself off, by the gene that lets it. */
-export const SHUT: Record<string, { round: number; wall: number }> = {
-  cyst: { round: 1, wall: 1 }, zygote: { round: 1, wall: 1 }, slow: { round: 0.8, wall: 0.3 }, shell: { round: 0, wall: 0 },
-};
 
 /** Which hairs of a coat go first when it is thinned out: how much of it has to be drawn for them to show. */
 const RANK = [0, 0.5, 0.25, 0.75];

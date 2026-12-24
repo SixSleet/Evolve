@@ -1,164 +1,117 @@
-/** Mouse and keyboard. The mouse points at things; keys are shortcuts for what the buttons do. */
-export type Key =
-  | 'pause' | 'speed1' | 'speed2' | 'speed3' | 'next' | 'genome' | 'camera' | 'feed' | 'hide' | 'rest' | 'avoid' | 'breathe' | 'instinct' | 'explore' | 'event' | 'map' | 'settings' | 'escape'
-  | 'skill0' | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'skill5';
+/** Turns the mouse and the keyboard into what the game understands. */
 
+export interface Mods {
+  shift: boolean;
+  ctrl: boolean;
+}
+export type Key = 'pause' | 'faster' | 'slower' | 'card1' | 'card2' | 'card3' | 'power1' | 'power2' | 'power3' | 'power4' | 'few' | 'half' | 'all' | 'everyone' | 'next' | 'home' | 'web' | 'settings' | 'menu' | 'closer' | 'away';
 export interface Hands {
-  /** Left button. `again`: a second click on the same spot. `later`: with Shift, after everything else. */
-  click(x: number, y: number, o: { again: boolean; later: boolean }): void;
-  /** Right button, without dragging. */
-  ask(x: number, y: number): void;
+  /** The pointer is here, with no button held. */
+  hover(x: number, y: number): void;
+  leave(): void;
+  /** The left button goes down, moves, and comes up. `drawn`: it has moved far enough to be more than a click. */
+  press(x: number, y: number, m: Mods): void;
+  draw(x: number, y: number, m: Mods): void;
+  release(x: number, y: number, m: Mods, drawn: boolean): void;
+  /** Lets go of whatever the left button was doing. */
+  cancel(): void;
+  /** A short click with the right button. */
+  order(x: number, y: number, m: Mods): void;
+  /** The map is moved, or turned. */
+  pan(dx: number, dy: number, x: number, y: number): void;
   turn(dx: number, dy: number): void;
-  drag(dx: number, dy: number): void;
-  zoom(k: number): void;
-  /** Space is held down, or let go. */
-  close(on: boolean): void;
-  key(k: Key): void;
+  zoom(steps: number, x: number, y: number): void;
+  key(k: Key, m: Mods): void;
 }
 
-/** Letters by what is printed on the key, so they match the hints on every layout. */
-const LETTERS: Record<string, Key> = {
-  tab: 'next', e: 'genome', g: 'genome', v: 'camera', f: 'feed', h: 'hide', r: 'rest', x: 'avoid', b: 'breathe', i: 'instinct', n: 'explore', c: 'event', m: 'map', p: 'pause', o: 'settings', escape: 'escape',
-  q: 'skill0', w: 'skill1', t: 'skill2', a: 'skill3', s: 'skill4', d: 'skill5',
+/** So many pixels turn a click into something else. */
+const SLOP = 6;
+const KEYS: Record<string, Key> = {
+  Space: 'pause', NumpadAdd: 'faster', NumpadSubtract: 'slower', Period: 'faster', Comma: 'slower', Digit1: 'card1', Digit2: 'card2', Digit3: 'card3', Numpad1: 'card1', Numpad2: 'card2', Numpad3: 'card3',
+  KeyQ: 'power1', KeyW: 'power2', KeyE: 'power3', KeyR: 'power4', KeyZ: 'few', KeyX: 'half', KeyC: 'all', KeyA: 'everyone', Tab: 'next', KeyH: 'home', Home: 'home', KeyG: 'web', KeyO: 'settings', Escape: 'menu', PageUp: 'closer', PageDown: 'away',
 };
-const CODES: Record<string, Key> = { Digit0: 'pause', Digit1: 'speed1', Digit2: 'speed2', Digit3: 'speed3', Numpad0: 'pause', Numpad1: 'speed1', Numpad2: 'speed2', Numpad3: 'speed3' };
-const ARROWS: Record<string, [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
-const CLICK = 6;
-/** Seconds after which a press is no longer a click but a hand that leads. */
-const HOLD = 0.17;
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 
 export class Controls {
-  /** The world listens. */
+  /** Off while something else has the floor. */
   active = false;
-  /** Pointer position, and whether it is over the world rather than over a button. */
-  x = 0;
-  y = 0;
-  over = false;
-  /** Which button is dragging the view, if any. */
-  dragging: 'turn' | 'move' | null = null;
-  /** The left button is held: the body follows the pointer, as fast as it can when `hurry` is set. */
-  leading = false;
-  hurry = false;
-  private down: { button: number; x: number; y: number; t: number } | null = null;
-  private last = { t: -1e9, x: 0, y: 0 };
-  private readonly arrows = new Set<string>();
-  private space = false;
+  private down: { button: number; x: number; y: number; at: [number, number]; drawn: boolean } | null = null;
+  private readonly held = new Set<string>();
 
-  constructor(private readonly surface: HTMLElement, private readonly hands: Hands) {
-    surface.addEventListener('pointerdown', (e) => {
-      if (!this.active) return;
-      this.x = e.clientX;
-      this.y = e.clientY;
-      this.over = true;
-      const now = performance.now(), l = this.last;
-      this.down = { button: e.button, x: e.clientX, y: e.clientY, t: now };
-      if (e.button === 0) this.hurry = e.shiftKey || (now - l.t < 420 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 9);
-      // The hand keeps leading when it moves across a button.
-      surface.setPointerCapture(e.pointerId);
+  constructor(private readonly canvas: HTMLElement, private readonly to: Hands) {
+    const mods = (e: MouseEvent | KeyboardEvent): Mods => ({ shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!this.active || this.down) return;
+      // Otherwise the middle button would scroll.
       e.preventDefault();
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      canvas.setPointerCapture(e.pointerId);
+      this.down = { button: e.button, x: e.clientX, y: e.clientY, at: [e.clientX, e.clientY], drawn: false };
+      if (e.button === 0) to.press(e.clientX, e.clientY, mods(e));
     });
-    surface.addEventListener('pointermove', (e) => {
-      const dx = e.clientX - this.x, dy = e.clientY - this.y;
-      this.x = e.clientX;
-      this.y = e.clientY;
-      this.over = true;
-      const d = this.down;
-      if (!this.active || !d) return;
-      if (d.button === 0) {
-        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK * 2) this.lead();
-        return;
-      }
-      if (!this.dragging && Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK) {
-        this.dragging = d.button === 2 ? 'turn' : 'move';
-        surface.style.cursor = 'grabbing';
-      }
-      if (this.dragging === 'turn') hands.turn(dx, dy);
-      else if (this.dragging) hands.drag(dx, dy);
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.active) return;
+      const { down } = this, { clientX: x, clientY: y } = e;
+      if (!down) return to.hover(x, y);
+      down.drawn ||= Math.hypot(x - down.x, y - down.y) > SLOP;
+      if (!down.drawn) return;
+      const [lx, ly] = down.at;
+      down.at = [x, y];
+      if (down.button === 0) to.draw(x, y, mods(e));
+      else if (down.button === 1) to.turn(x - lx, y - ly);
+      else to.pan(x - lx, y - ly, x, y);
     });
     const up = (e: PointerEvent) => {
-      const d = this.down, was = this.dragging || this.leading;
-      this.down = this.dragging = null;
-      this.leading = false;
-      if (was) surface.style.cursor = '';
-      if (!this.active || !d || was || e.type === 'pointercancel' || Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK * 2) return;
-      if (d.button === 2) return hands.ask(e.clientX, e.clientY);
-      if (d.button !== 0) return;
-      const now = performance.now(), l = this.last;
-      const again = now - l.t < 420 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 9;
-      this.last = { t: again ? -1e9 : now, x: e.clientX, y: e.clientY };
-      hands.click(e.clientX, e.clientY, { again, later: e.shiftKey });
+      const { down } = this;
+      if (!down || e.button !== down.button) return;
+      this.down = null;
+      if (!this.active) return;
+      if (down.button === 0) to.release(e.clientX, e.clientY, mods(e), down.drawn);
+      else if (down.button === 2 && !down.drawn) to.order(e.clientX, e.clientY, mods(e));
+      to.hover(e.clientX, e.clientY);
     };
-    const shift = (e: KeyboardEvent) => {
-      if (e.key === 'Shift' && this.leading) this.hurry = e.type === 'keydown';
-    };
-    addEventListener('keydown', shift);
-    addEventListener('keyup', shift);
-    surface.addEventListener('pointerup', up);
-    surface.addEventListener('pointercancel', up);
-    surface.addEventListener('pointerleave', () => (this.over = false));
-    addEventListener('contextmenu', (e) => e.preventDefault());
-    surface.addEventListener('wheel', (e) => {
-      // A notch is 100 px in one browser and 3 lines in another.
-      if (this.active) hands.zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaMode ? e.deltaY * 20 : e.deltaY * 0.6)) * 0.0032));
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', () => this.release());
+    canvas.addEventListener('pointerleave', () => !this.down && to.leave());
+    canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (!this.active) return;
+      // A notch of a wheel is one step, a touchpad sends many small ones.
+      const step = e.deltaY / (e.deltaMode === 1 ? 3 : 100);
+      to.zoom(Math.max(-3, Math.min(3, step)), e.clientX, e.clientY);
     }, { passive: false });
     addEventListener('keydown', (e) => {
-      if (!this.active || e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof Element && e.target.closest('input, select'))) return;
-      if (ARROWS[e.key]) {
-        // Inside a menu the arrows move between its entries.
-        if (e.target instanceof Element && e.target.closest('.pie')) return;
-        this.arrows.add(e.key);
-        return e.preventDefault();
-      }
-      if (e.key === ' ') {
-        // Always the same, even when a button has the focus. Enter presses buttons.
+      if (!this.active || e.target instanceof HTMLInputElement) return;
+      if (ARROWS[e.code]) {
         e.preventDefault();
-        if (!e.repeat) this.hold(true);
-        return;
+        return void this.held.add(e.code);
       }
-      const k = CODES[e.code] ?? LETTERS[e.key.toLowerCase()];
-      if (!k) return;
+      const k = KEYS[e.code];
+      // What the browser does with Ctrl stays with the browser.
+      if (!k || e.altKey || ((e.ctrlKey || e.metaKey) && k !== 'everyone')) return;
+      if (k === 'pause' && e.target instanceof HTMLButtonElement) (e.target as HTMLElement).blur();
       e.preventDefault();
-      if (!e.repeat) hands.key(k);
+      if (k === 'menu' && this.down?.button === 0) return this.release();
+      if (!e.repeat || k === 'closer' || k === 'away') to.key(k, mods(e));
     });
-    addEventListener('keyup', (e) => {
-      this.arrows.delete(e.key);
-      if (e.key !== ' ' || !this.space) return;
-      e.preventDefault();
-      this.hold(false);
-    });
+    addEventListener('keyup', (e) => this.held.delete(e.code));
     addEventListener('blur', () => this.release());
   }
 
-  private hold(on: boolean): void {
-    if (this.space === on) return;
-    this.space = on;
-    this.hands.close(on);
-  }
-  private lead(): void {
-    this.leading = true;
-    this.surface.style.cursor = 'crosshair';
-  }
-  /** Once per picture: a button that stays down without moving leads as well. */
-  tick(): void {
-    if (this.active && !this.leading && this.down?.button === 0 && performance.now() - this.down.t > HOLD * 1000) this.lead();
-  }
-
-  /** Arrow keys held down: right, ahead. */
-  get pan(): [number, number] {
+  /** Where the arrow keys push the map, -1..1. */
+  get push(): [number, number] {
     let x = 0, y = 0;
-    for (const k of this.arrows) {
-      x += ARROWS[k]![0];
-      y += ARROWS[k]![1];
-    }
+    for (const k of this.held) [x, y] = [x + ARROWS[k]![0], y + ARROWS[k]![1]];
     return [x, y];
   }
-
+  /** Lets go of everything. */
   release(): void {
-    this.arrows.clear();
-    this.hold(false);
-    this.down = this.dragging = null;
-    this.leading = false;
-    this.surface.style.cursor = '';
+    if (this.down?.button === 0) this.to.cancel();
+    this.down = null;
+    this.held.clear();
+  }
+  cursor(name: string): void {
+    if (this.canvas.style.cursor !== name) this.canvas.style.cursor = name;
   }
 }

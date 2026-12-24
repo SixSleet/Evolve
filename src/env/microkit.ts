@@ -89,7 +89,7 @@ export class MicroKit {
         world.update(camera, time);
         globals.uTile.value = tile;
         globals.uTime.value = time;
-        globals.uEye.value.copy(camera.position);
+        globals.uEye.value.copy(target);
         key.target.position.copy(target);
         key.position.copy(target).addScaledVector(world.uniforms.uSunDir.value, 95);
         key.target.updateMatrixWorld();
@@ -136,7 +136,8 @@ export function ceiling(kit: MicroKit, height: number, tint: THREE.Color): THREE
   g.rotateX(Math.PI / 2);
   const m = new THREE.ShaderMaterial({
     uniforms: { ...kit.world.uniforms, ...globals, uY: { value: height }, uTintC: { value: tint } },
-    side: THREE.DoubleSide,
+    // Nothing of it from above, where it would only be in the way.
+    side: THREE.FrontSide,
     vertexShader: `uniform vec3 uEye; uniform float uY; varying vec3 vW; varying float vZ;
       void main() { vW = vec3(position.x + uEye.x, uY, position.z + uEye.z); vec4 mv = viewMatrix * vec4(vW, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform highp sampler3D tNoise; uniform float uTime; uniform vec3 uKeyColor, uSkyColor, uSunDir, uTintC; varying vec3 vW; varying float vZ;

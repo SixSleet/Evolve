@@ -4,7 +4,7 @@ import { Rng } from '../core/rng';
 import { scan } from '../gfx/assets';
 import { lit, translucency } from '../gfx/lit';
 import type { Pipeline } from '../gfx/pipeline';
-import type { Layout } from '../sim/layout';
+import { onClear, type Layout } from '../sim/layout';
 import type { Environment } from './environment';
 import { landmarks, outside, threadHooks } from './landmarks';
 import { ceiling, MicroKit } from './microkit';
@@ -43,6 +43,7 @@ function thread(rng: Rng, length: number, radius: number, rise: number, seg: num
     }
   }
   g.setAttribute('aH', new THREE.BufferAttribute(h, 1));
+  g.userData.path = curve.getPoints(14);
   return g;
 }
 
@@ -96,30 +97,29 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
 
   const n = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const half = field.size / 2;
-  /** Threads lie along the ground: the instance is tilted to the local slope. */
-  const place = (count: number, scale: [number, number], sink: number, color: (h: number) => THREE.Color): Placement[] => {
-    const out: Placement[] = [];
-    for (let i = 0; i < count; i++) {
-      const x = rng.range(-half, half), z = rng.range(-half, half);
-      if (!outside(layout, x, z)) continue;
-      field.normal(x, z, n);
-      n.lerp(up, 0.35).normalize();
-      const s = rng.range(...scale);
-      const h = field.height(x, z);
-      out.push({
-        pos: new THREE.Vector3(x, h - sink * s, z),
-        quat: new THREE.Quaternion().setFromUnitVectors(up, n).multiply(new THREE.Quaternion().setFromAxisAngle(up, rng.range(0, 6.28))),
-        scale: new THREE.Vector3(s, s, s),
-        color: color(h),
-      });
-    }
+  /** Threads lie along the ground: the instance is tilted to the local slope. None of them crosses ground that is kept clear. */
+  const v = new THREE.Vector3();
+  const place = (geo: THREE.BufferGeometry, count: number, scale: [number, number], sink: number, color: (h: number) => THREE.Color): Placement[] => {
+    const out: Placement[] = [], path = geo.userData.path as THREE.Vector3[];
+    for (let i = 0; i < count; i++)
+      for (let k = 0; k < 12; k++) {
+        const x = rng.range(-half, half), z = rng.range(-half, half);
+        field.normal(x, z, n);
+        n.lerp(up, 0.35).normalize();
+        const s = rng.range(...scale), quat = new THREE.Quaternion().setFromUnitVectors(up, n).multiply(new THREE.Quaternion().setFromAxisAngle(up, rng.range(0, 6.28)));
+        if (!outside(layout, x, z) || path.some((q) => onClear(layout, x + v.copy(q).multiplyScalar(s).applyQuaternion(quat).x, z + v.z, 2.4))) continue;
+        const h = field.height(x, z);
+        out.push({ pos: new THREE.Vector3(x, h - sink * s, z), quat, scale: new THREE.Vector3(s, s, s), color: color(h) });
+        break;
+      }
     return out;
   };
 
   const cyan = (h: number) => {
     const k = rng.next();
-    const c = h < -5 ? new THREE.Color(0.26, 0.09, 0.15) : k < 0.58 ? new THREE.Color(0.07, 0.27, 0.17) : k < 0.84 ? new THREE.Color(0.2, 0.27, 0.06) : new THREE.Color(0.36, 0.23, 0.08);
-    return c.multiplyScalar(rng.range(0.7, 1.35));
+    // Dark and olive: whoever lives between them has to stand out.
+    const c = h < -5 ? new THREE.Color(0.17, 0.06, 0.09) : k < 0.58 ? new THREE.Color(0.035, 0.12, 0.05) : k < 0.84 ? new THREE.Color(0.1, 0.13, 0.025) : new THREE.Color(0.19, 0.11, 0.035);
+    return c.multiplyScalar(rng.range(0.6, 1.3));
   };
   const add = async (geo: THREE.BufferGeometry, look: ReturnType<typeof threadHooks>, items: Placement[]) => {
     const hooks = { ...look, cut: true };
@@ -130,8 +130,9 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
     await breathe();
   };
   const big = threadHooks(1.5, 0.75), fine = threadHooks(0.9, 0.6);
-  for (let v = 0; v < 5; v++) await add(thread(rng, rng.range(46, 78), rng.range(1.5, 2.6), 0.34 * v * 0.5, 72, 9), big, place(34, [0.75, 1.3], -0.6, cyan));
-  for (let v = 0; v < 4; v++) await add(thread(rng, rng.range(20, 34), rng.range(0.4, 0.62), 0.5, 34, 6), fine, place(150, [0.7, 1.4], -0.25, cyan));
+  const lay = async (geo: THREE.BufferGeometry, look: ReturnType<typeof threadHooks>, count: number, size: [number, number], sink: number) => add(geo, look, place(geo, count, size, sink, cyan));
+  for (let i = 0; i < 5; i++) await lay(thread(rng, rng.range(40, 66), rng.range(0.9, 1.5), 0.1 * i, 90, 10), big, 40, [0.75, 1.25], -0.35);
+  for (let i = 0; i < 4; i++) await lay(thread(rng, rng.range(20, 34), rng.range(0.3, 0.5), 0.3, 40, 6), fine, 190, [0.7, 1.4], -0.2);
 
   // Bubbles of oxygen cling to the mat while the sun shines.
   const bubbleGeo = new THREE.SphereGeometry(1, 28, 20);
@@ -148,7 +149,7 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
   const bubbles: Placement[] = [];
   for (let i = 0; i < 130; i++) {
     const x = rng.range(-half, half), z = rng.range(-half, half), h = field.height(x, z);
-    if (h < 0) continue;
+    if (h < 0 || onClear(layout, x, z, 2)) continue;
     const r = rng.range(0.5, 1) ** 2 * 3.4;
     bubbles.push({ pos: new THREE.Vector3(x, h + r * 0.85, z), quat: new THREE.Quaternion(), scale: new THREE.Vector3(r, r, r) });
   }

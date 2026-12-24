@@ -4,7 +4,7 @@ import { breathe } from '../core/breath';
 import { Rng } from '../core/rng';
 import { lit, translucency, type LitHooks } from '../gfx/lit';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
-import { wrap, type Layout, type Rock } from '../sim/layout';
+import { onClear, wrap, type Layout, type Rock } from '../sim/layout';
 import { grain } from './grains';
 import { alignUp, crystalGeometry, framboidGeometry, instances, wrapped, type Placement } from './scatter';
 
@@ -110,9 +110,9 @@ function bare(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return f;
 }
 
-/** Whether a spot is outside every landmark. Nothing else grows there, so that what does can be seen. */
+/** Whether a spot is outside every landmark and every place to live. Nothing else grows there, so that what does can be seen. */
 export function outside(l: Layout, x: number, z: number, share = 0.92): boolean {
-  return l.sites.every((s) => Math.hypot(wrap(s.x - x, l.field.size), wrap(s.z - z, l.field.size)) > s.r * share);
+  return !onClear(l, x, z, 3.5 * share) && l.sites.every((s) => Math.hypot(wrap(s.x - x, l.field.size), wrap(s.z - z, l.field.size)) > s.r * share);
 }
 
 /** Middle of a thing as the simulation sees it: where bodies bump into it. */

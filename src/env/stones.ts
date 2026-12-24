@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Sight } from '../bio/flock';
 import { scan } from '../gfx/assets';
+import { globals } from '../gfx/globals';
 import { lit, litDepth, mergeHooks, scannedHooks, type LitHooks } from '../gfx/lit';
 import { scanMesh } from '../gfx/meshes';
 import { LAYER } from '../gfx/pipeline';
@@ -69,9 +70,10 @@ export class Stones {
   }
 
   draw(items: readonly Prop[], sight: Sight, tile: number): void {
+    const mid = globals.uEye.value;
     for (const s of this.sets) s.near.count = s.far.count = 0;
     for (const p of items) {
-      at.set(sight.eye.x + wrap(p.pos.x - sight.eye.x, tile), p.pos.y, sight.eye.z + wrap(p.pos.z - sight.eye.z, tile));
+      at.set(mid.x + wrap(p.pos.x - mid.x, tile), p.pos.y, mid.z + wrap(p.pos.z - mid.z, tile));
       const lod = sight.lod(at, p.size);
       if (lod < 0) continue;
       const set = this.sets[p.part % this.sets.length]!;

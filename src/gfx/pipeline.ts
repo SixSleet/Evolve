@@ -22,13 +22,6 @@ export interface Quality {
   cellSteps: number;
 }
 
-export const QUALITY: Record<'low' | 'medium' | 'high' | 'ultra', Quality> = {
-  low: { scale: 0.75, msaa: 0, dofTaps: 16, shaftSteps: 8, shadowSize: 1024, cellSteps: 12 },
-  medium: { scale: 0.9, msaa: 2, dofTaps: 24, shaftSteps: 14, shadowSize: 1536, cellSteps: 18 },
-  high: { scale: 1, msaa: 4, dofTaps: 36, shaftSteps: 20, shadowSize: 2048, cellSteps: 26 },
-  ultra: { scale: 1.35, msaa: 4, dofTaps: 48, shaftSteps: 28, shadowSize: 4096, cellSteps: 34 },
-};
-
 export interface Look {
   exposure: number;
   bloom: number;

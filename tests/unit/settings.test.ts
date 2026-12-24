@@ -14,7 +14,7 @@ describe('settings', () => {
   });
 
   it('understands what older versions saved, and drops what it does not know', () => {
-    expect(restore('{"quality":"low","volume":0.2,"free":true}')).toEqual({ ...DEFAULTS, ...PRESETS.low, volume: 0.2, free: true });
+    expect(restore('{"quality":"low","volume":0.2,"free":true}')).toEqual({ ...DEFAULTS, ...PRESETS.low, volume: 0.2 });
     expect(restore('{"quality":"auto","shadows":"many","magic":1}')).toEqual(DEFAULTS);
   });
 

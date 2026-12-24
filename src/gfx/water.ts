@@ -110,7 +110,8 @@ export class WaterWorld {
     });
 
     const surfMat = new THREE.ShaderMaterial({
-      side: THREE.DoubleSide,
+      // From below only: from above it would hide everything.
+      side: THREE.BackSide,
       defines: { WAVE_COUNT },
       uniforms: {
         ...this.uniforms,

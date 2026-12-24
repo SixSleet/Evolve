@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { globals } from './globals';
+import { globals, LANDS } from './globals';
 
 /**
  * Physically based materials with hooks.
@@ -32,7 +32,36 @@ export interface LitHooks {
   final?: string;
   /** Opens like a cutaway drawing where it would hide the player's body from the lens. */
   cut?: boolean;
+  /** Part of the landscape: shows whose ground it is, and lies in the dark where nobody of yours can see it. */
+  land?: boolean;
 }
+
+const LAND_PARS = /* glsl */ `
+uniform vec4 uLand[${LANDS}], uLandHas[${LANDS}], uLandGets[${LANDS}];
+uniform float uLandLine;
+uniform sampler2D tSeen;`;
+/** A film of cells in the colour of its holder, with a bright line around it. Whoever takes it closes the line bit by bit. */
+const LAND = /* glsl */ `
+  {
+    float seen = smoothstep(0.1, 0.9, texture2D(tSeen, vWPos.xz / uTile + 0.5).r);
+    outgoingLight = mix(vec3(dot(outgoingLight, vec3(0.3, 0.59, 0.11))) * vec3(0.8, 0.95, 1.1), outgoingLight, 0.35 + 0.65 * seen) * (0.3 + 0.7 * seen);
+    for (int i = 0; i < ${LANDS}; i++) {
+      vec4 l = uLand[i];
+      vec2 d = vWPos.xz - l.xy;
+      d -= uTile * floor(d / uTile + 0.5);
+      float q = length(d) - l.z;
+      if (l.z <= 0.0 || q > uLandLine * 6.0) continue;
+      vec4 a = uLandHas[i], b = uLandGets[i];
+      float edge = smoothstep(uLandLine * 1.5, uLandLine * 0.5, abs(q)), halo = exp(-abs(q) / (uLandLine * 3.0)) * step(q, 0.0) + exp(-abs(q) / (uLandLine * 1.4)) * step(0.0, q);
+      float film = smoothstep(0.0, -2.0, q) * a.w;
+      outgoingLight = mix(outgoingLight, dot(outgoingLight, vec3(0.4, 0.5, 0.1)) * a.rgb * 1.7, 0.42 * film);
+      outgoingLight += a.rgb * a.w * (0.035 * film + edge * 0.85 + halo * 0.12);
+      outgoingLight += vec3(1.0) * b.w * (edge * 0.55 + halo * 0.2 + 0.03 * smoothstep(0.0, -2.0, q));
+      float turn = fract(atan(d.x, -d.y) / 6.2831853);
+      float past = smoothstep(uLandLine * 2.6, uLandLine * 1.2, abs(q)) * step(turn, l.w) * step(0.001, l.w);
+      outgoingLight = mix(outgoingLight, b.rgb * 1.3, past);
+    }
+  }`;
 
 /** A hole of constant size on screen, only through what is nearer than the body. Shadows stay whole. */
 const CUTAWAY = /* glsl */ `
@@ -111,6 +140,7 @@ uniform vec3 uEye;
 uniform float uTile;
 varying vec3 vWPos;
 ${h.cut ? 'uniform vec4 uCut;' : ''}
+${h.land ? LAND_PARS : ''}
 ${h.fragmentPars ?? ''}`,
   );
   if (h.cut) s = s.replace('#include <clipping_planes_fragment>', CUTAWAY);
@@ -136,6 +166,7 @@ ${h.fragmentPars ?? ''}`,
   s = s.replace(
     '#include <opaque_fragment>',
     `${h.final ?? ''}
+  ${h.land ? LAND : ''}
   gl_FragColor = vec4(min(outgoingLight, vec3(400.0)), max(vViewPosition.z, 0.02));`,
   );
   s = s.replace('#include <tonemapping_fragment>', '').replace('#include <colorspace_fragment>', '');
@@ -154,7 +185,7 @@ function codeKey(kind: string, hooks: LitHooks): string {
       b = Math.imul(b + c, 0x5bd1e995) ^ (b >>> 13);
     }
   }
-  return `${kind}${hooks.cut ? 'c' : ''}-${n}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+  return `${kind}${hooks.cut ? 'c' : ''}${hooks.land ? 'l' : ''}-${n}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
 }
 
 export function lit(material: THREE.MeshStandardMaterial, hooks: LitHooks = {}): THREE.MeshStandardMaterial {
@@ -205,6 +236,7 @@ export function mergeHooks(...list: LitHooks[]): LitHooks {
     for (const k of keys) if (h[k]) out[k] = out[k] ? `${out[k]}\n${h[k]}` : h[k]!;
     if (h.occlusion) occ.push(`(${h.occlusion})`);
     if (h.cut) out.cut = true;
+    if (h.land) out.land = true;
   }
   if (occ.length) out.occlusion = occ.join(' * ');
   return out;

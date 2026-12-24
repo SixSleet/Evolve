@@ -59,7 +59,7 @@ uniform mat4 uCamWorld;
 uniform float uHaze;
 uniform vec4 uPlumes[PLUMES]; // x, z, radius, strength
 uniform vec3 uPlumeColor;
-uniform vec2 uPlumeB[PLUMES]; // height of the opening, phase of the sway
+uniform vec2 uPlumeB[PLUMES]; // height of the opening, phase of the sway. Below 0 it stands upright
 uniform float uPlumeTime;
 ${MICRO_LIGHT}
 /** Light scattered by a rising column of warm fluid: a leaning Gaussian tube, integrated in closed form. */
@@ -72,7 +72,7 @@ float plume(vec4 P, vec2 B, vec3 ro, vec3 rd, float dist) {
   // The axis leans further the higher it rises; two refinements find the closest approach.
   for (int k = 0; k < 2; k++) {
     float h = max(ro.y + rd.y * t - B.x, 0.0);
-    vec2 ax = 0.16 * h * vec2(sin(uPlumeTime * 0.11 + B.y + h * 0.045), cos(uPlumeTime * 0.09 + B.y * 1.7 + h * 0.038));
+    vec2 ax = 0.16 * h * step(0.0, B.y) * vec2(sin(uPlumeTime * 0.11 + B.y + h * 0.045), cos(uPlumeTime * 0.09 + B.y * 1.7 + h * 0.038));
     o = ro.xz - P.xy - ax;
     t = clamp(-dot(o, d) / a, 0.0, dist);
   }

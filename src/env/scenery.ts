@@ -5,7 +5,7 @@ import { Rng } from '../core/rng';
 import { globals } from '../gfx/globals';
 import type { LitHooks } from '../gfx/lit';
 import type { Pipeline } from '../gfx/pipeline';
-import { wrap, type Layout } from '../sim/layout';
+import { onClear, wrap, type Layout } from '../sim/layout';
 import { alignUp } from './scatter';
 import { Stones, type Prop, type StoneOptions } from './stones';
 
@@ -51,7 +51,7 @@ export class Scenery {
     if (!spots.length) return;
     // Copies: the simulation goes by the originals.
     const { rng } = this, places = spots.map(({ x, y, z, size, spin }): Place => ({ x, y, z, size, spin }));
-    const flock = await Flock.create(this.pipeline, this.scene, make, places.length, { ...this.light, cut: true }, o.texture ?? 512);
+    const flock = await Flock.create(this.pipeline, this.scene, make, places.length, { ...this.light, cut: true, land: true }, o.texture ?? 512);
     const poses = places.map((q, i) => {
       const pose = restPose();
       pose.amp = 0;
@@ -83,14 +83,14 @@ export class Scenery {
           if (h > min && h < max) break;
         }
       const x = cx + rng.gauss() * clump, z = cz + rng.gauss() * clump, y = field.height(x, z);
-      if (y > max || rocks.some((r) => r.r > 0 && Math.hypot(wrap(x - r.x, tile), wrap(z - r.z, tile)) < r.r * 0.9)) continue;
+      if (y > max || onClear(this.layout, x, z, 0.5) || rocks.some((r) => r.r > 0 && Math.hypot(wrap(x - r.x, tile), wrap(z - r.z, tile)) < r.r * 0.9)) continue;
       out.push({ x, y: y - 0.02, z, size: size[0] + (size[1] - size[0]) * rng.next() ** 1.7, spin: rng.range(0, 6.28) });
     }
     return out;
   }
 
   draw(camera: THREE.PerspectiveCamera): void {
-    const { sight, tile } = this;
+    const { sight, tile } = this, mid = globals.uEye.value;
     sight.look(camera, this.pipeline.height);
     for (const { s, items } of this.stones) s.draw(items, sight, tile);
     for (const g of this.growths) {
@@ -98,7 +98,7 @@ export class Scenery {
       g.poses.forEach((pose, i) => {
         const q = g.home[i]!;
         g.stir?.(pose, globals.uTime.value, i);
-        pose.pos.set(sight.eye.x + wrap(q.x - sight.eye.x, tile), q.y, sight.eye.z + wrap(q.z - sight.eye.z, tile));
+        pose.pos.set(mid.x + wrap(q.x - mid.x, tile), q.y, mid.z + wrap(q.z - mid.z, tile));
         g.flock.add(pose, sight);
       });
       g.flock.end();

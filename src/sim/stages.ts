@@ -13,9 +13,6 @@ export interface Stage {
   to: number;
   /** Life at low Reynolds number: no coasting, Brownian motion, ray-marched bodies. */
   micro: boolean;
-  /** Seconds per day in the game, and how long that day really was. */
-  day: number;
-  dayHours: number;
   /** Highest reachable point. In the sea this is the water surface. */
   ceiling: number;
   /** What drives selection here. */
@@ -25,37 +22,37 @@ export interface Stage {
 
 const list: Stage[] = [
   {
-    id: 'vent', index: 1, title: 'First cells', place: 'Alkaline hydrothermal vent, ocean floor', from: 4200, to: 3500, micro: true, day: 0, dayHours: 0, ceiling: 78,
+    id: 'vent', index: 1, title: 'First cells', place: 'Alkaline hydrothermal vent, ocean floor', from: 4200, to: 3500, micro: true, ceiling: 78,
     crisis: 'Hydrogen from the vent is the only fuel there is. The plumes wander, the fluid scalds, and there are viruses.',
     ground: fields.ventField,
   },
   {
-    id: 'mat', index: 2, title: 'The great poisoning', place: 'Sunlit microbial mat, shallow sea', from: 2450, to: 1900, micro: true, day: 110, dayHours: 19, ceiling: 66,
+    id: 'mat', index: 2, title: 'The great poisoning', place: 'Sunlit microbial mat, shallow sea', from: 2450, to: 1900, micro: true, ceiling: 66,
     crisis: 'Some microbes have learned to split water. Their waste is oxygen, and there is more of it every day.',
     ground: fields.matField,
   },
   {
-    id: 'sand', index: 3, title: 'Hunters', place: 'Between sand grains, shallow seabed', from: 1600, to: 750, micro: true, day: 130, dayHours: 20, ceiling: 74,
+    id: 'sand', index: 3, title: 'Hunters', place: 'Between sand grains, shallow seabed', from: 1600, to: 750, micro: true, ceiling: 74,
     crisis: 'Cells have begun to swallow other cells. Everything here is food for something larger.',
     ground: fields.grainField,
   },
   {
-    id: 'seafloor', index: 4, title: 'First animals', place: 'Ediacaran sea floor, South Australia', from: 635, to: 550, micro: false, day: 160, dayHours: 22, ceiling: 60,
+    id: 'seafloor', index: 4, title: 'First animals', place: 'Ediacaran sea floor, South Australia', from: 635, to: 550, micro: false, ceiling: 60,
     crisis: 'The water holds little oxygen, and it seeps only a millimetre or two into a body.',
     ground: fields.matgroundField,
   },
   {
-    id: 'cambrian', index: 5, title: 'The arms race', place: 'Cambrian shelf, Chengjiang, China', from: 530, to: 500, micro: false, day: 160, dayHours: 22, ceiling: 56,
+    id: 'cambrian', index: 5, title: 'The arms race', place: 'Cambrian shelf, Chengjiang, China', from: 530, to: 500, micro: false, ceiling: 56,
     crisis: 'Something can see you.',
     ground: fields.shelfField,
   },
   {
-    id: 'reef', index: 6, title: 'Giants', place: 'Devonian reef', from: 425, to: 385, micro: false, day: 170, dayHours: 22, ceiling: 46,
+    id: 'reef', index: 6, title: 'Giants', place: 'Devonian reef', from: 425, to: 385, micro: false, ceiling: 46,
     crisis: 'Armoured hunters rule the reef, and water without oxygen creeps up from the deep.',
     ground: fields.reefField,
   },
   {
-    id: 'delta', index: 7, title: 'Landfall', place: 'River delta, Laurussia', from: 410, to: 365, micro: false, day: 180, dayHours: 22, ceiling: 40,
+    id: 'delta', index: 7, title: 'Landfall', place: 'River delta, Laurussia', from: 410, to: 365, micro: false, ceiling: 40,
     crisis: 'Warm shallow water runs out of oxygen. Above it is air with nobody in it.',
     ground: fields.deltaField,
   },
