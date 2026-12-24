@@ -80,14 +80,20 @@ async function open(name, lively = false) {
       await page.mouse.move(W / 2 + dx, H / 3 + dy, { steps: 3 });
       await page.mouse.up({ button });
     },
-    /** Screen position of the nearest thing of a kind that is not hidden. */
+    /** Waits until the camera has stopped moving, which takes a while at the few pictures a second there are here. */
+    rest: () => page.waitForFunction(() => {
+      const now = window.__game.camera.matrixWorld.elements.map((x) => x.toFixed(3)).join(), same = now === window.__cam;
+      window.__cam = now;
+      return same;
+    }, null, { polling: 250, timeout: 20000 }),
+    /** Screen position of the nearest thing of a kind that nothing covers. */
     find: (kind) => page.evaluate((kind) => {
       const g = window.__game, w = g.world, V = g.view.pos.constructor, wrap = (d) => d - w.tile * Math.round(d / w.tile);
       const list = (kind === 'grain' ? w.particles.filter((q, i) => w.particleKind(i)) : kind === 'creature' ? w.creatures : w.layout.rocks.map((r) => ({ ...r, y: r.y + r.r * 0.5 }))).map((o) => ({ o, d: w.dist(o, w.you) })).sort((a, b) => a.d - b.d);
       for (const { o } of list) {
         const v = new V(g.view.pos.x + wrap(o.x - w.you.x), o.y, g.view.pos.z + wrap(o.z - w.you.z)).project(g.camera);
         const x = (v.x * 0.5 + 0.5) * innerWidth, y = (-v.y * 0.5 + 0.5) * innerHeight;
-        if (v.z > 1 || x < 330 || x > innerWidth - 330 || y < 120 || y > innerHeight - 170) continue;
+        if (v.z > 1 || x < 330 || x > innerWidth - 330 || y < 120 || y > innerHeight - 170 || document.elementFromPoint(x, y)?.id !== 'c') continue;
         const t = g.at(x, y)?.thing;
         if (t?.kind === kind) return { x, y };
       }
@@ -103,7 +109,7 @@ async function open(name, lively = false) {
   return p;
 }
 
-/** The controls, in the first stage. */
+/** The controls, with the first cell. */
 async function controls() {
   const p = await open('controls');
   const { get, until, page } = p;
@@ -128,12 +134,12 @@ async function controls() {
   say((await cam()).zoom > c.zoom, 'the wheel zooms');
 
   // Time stands still, orders are still taken.
-  await page.keyboard.press(' ');
+  await page.keyboard.press('p');
   await page.waitForTimeout(300);
   const still = () => get(() => { const { x, y, z } = window.__game.world.you; return [x, y, z, window.__game.world.clock.day].join(); });
   const s1 = await still();
   await page.waitForTimeout(700);
-  say(s1 === (await still()), 'Space stops time');
+  say(s1 === (await still()), 'P stops time');
   /** Somewhere near this point with nothing but water: food drifts about, and a click on that means something else. */
   const water = (x, y) => get(([x, y]) => {
     for (let i = 0; i < 60; i++) {
@@ -154,12 +160,12 @@ async function controls() {
   await p.shot('orders');
   const far = () => get((o) => window.__game.world.dist(o, window.__game.world.you), order);
   const d0 = await far();
-  await page.keyboard.press(' ');
+  await page.keyboard.press('p');
   say(await until(([o, d]) => window.__game.world.dist(o, window.__game.world.you) < d * 0.6, [order, d0]), 'and the body goes there', `${d0.toFixed(1)} away at first`);
 
   // The menu, in a frozen moment so that nothing swims off.
-  await page.keyboard.press(' ');
-  await page.waitForTimeout(250);
+  await page.keyboard.press('p');
+  await p.rest();
   const g = await p.find('grain');
   say(!!g, 'there is food in view');
   if (g) {
@@ -176,9 +182,9 @@ async function controls() {
     await p.click(first.x, first.y);
     await page.waitForTimeout(150);
     say(await get(() => window.__game.mind.order?.kind === 'take' && !window.__game.hud.pie.open), 'choosing from it gives the order');
-    const pool = await get(() => window.__game.world.you.pool + window.__game.world.you.biomass);
-    await page.keyboard.press(' ');
-    say(await until((q) => window.__game.world.you.pool + window.__game.world.you.biomass > q + 0.02, pool), 'and the food gets eaten');
+    await get(() => { const w = window.__game.world; w.events.length = 0; window.__meals = window.__game.meals; });
+    await page.keyboard.press('p');
+    say(await until(() => window.__game.meals > window.__meals), 'and the food gets eaten');
   }
 
   // Leading the body by hand.
@@ -233,10 +239,13 @@ async function controls() {
   await p.click(W - 6, 200);
   await page.waitForTimeout(150);
   say(await get(() => window.__game.mind.order?.kind === 'level'), 'the strip on the right sets the depth');
+  // Escape takes back one thing at a time. The card of a landmark may be open already: which map this is, is up to chance.
+  await get(() => window.__game.hud.explain('A card', false, '', 'Something to read.', 40));
   await page.keyboard.press('Escape');
+  say(await get(() => window.__game.hud.about.hidden && window.__game.mind.order?.kind === 'level'), 'Escape closes a card and leaves the order alone');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
-  say(await get(() => window.__game.mode === 'screen' && !!document.querySelector('.overlay').innerText), 'Escape cancels the order, then opens the menu');
+  say(await get(() => window.__game.mode === 'screen' && !!document.querySelector('.overlay').innerText && window.__game.mind.order?.kind === 'level'), 'the next one opens the menu');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   say(await get(() => window.__game.mode === 'play'), 'and closes it again');
@@ -294,17 +303,18 @@ async function screens() {
   await picture(kept);
 
   // Ultrawide: the world fills the screen, nothing on it leaves the window or covers something else.
-  for (const [w, hgt] of [[2560, 1080], [2560, 720]]) {
+  for (const [w, hgt] of [[2560, 1080], [2560, 720], [1366, 650], [960, 540]]) {
     await page.setViewportSize({ width: w, height: hgt });
     await page.waitForTimeout(400);
     const bad = await get(() => {
       const g = window.__game, c = document.getElementById('c').getBoundingClientRect(), out = [];
       if (Math.abs(g.camera.aspect - innerWidth / innerHeight) > 0.01 || c.width !== innerWidth || c.height !== innerHeight) out.push('canvas');
       const box = (q) => { const el = document.querySelector(q); const r = el?.getBoundingClientRect(); return r && r.width ? { q, r } : null; };
-      const all = ['.who', '.aim', '.tray', '.cams', '.scale', '.depth', '.chart'].map(box).filter(Boolean);
+      const all = ['.who', '.aim', '.tray', '.cams', '.scale', '.depth', '.chart', '.clan'].map(box).filter(Boolean);
       for (const { q, r } of all) if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(q);
-      const [aim, chart, scale] = ['.aim', '.chart', '.scale'].map(box);
+      const [aim, chart, scale, who, clan, tray] = ['.aim', '.chart', '.scale', '.who', '.clan', '.tray'].map(box);
       if (aim.r.bottom > chart.r.top || chart.r.bottom > scale.r.top) out.push('the map covers something');
+      if (who.r.bottom > clan.r.top || clan.r.bottom > tray.r.top) out.push('the family covers something');
       const parts = ['.now', '.bar', '.needs'].map((q) => box(`.tray ${q}`)).filter(Boolean);
       for (let i = 1; i < parts.length; i++) if (parts[i - 1].r.right > parts[i].r.left + 1) out.push(`${parts[i - 1].q} under ${parts[i].q}`);
       return out;
@@ -340,12 +350,16 @@ async function web() {
     return get(() => { const r = document.querySelector('.sky').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   };
 
+  /** Opens it with so many mutations to use. */
+  const enter = async (points) => {
+    await get((n) => { const g = window.__game; g.run.points = n; }, points);
+    await page.keyboard.press('g');
+    return until(() => window.__game.mode === 'screen' && window.__game.web.isOpen && window.__game.web.painter?.ready);
+  };
   await get(() => void window.__game.skipTo('luca', []));
   await until(() => window.__game.mode === 'play');
   await page.waitForTimeout(500);
-  await get(() => { const y = window.__game.world.you; y.biomass = 1; y.health = window.__game.world.body.maxHealth; });
-  await page.keyboard.press('e');
-  say(await until(() => window.__game.mode === 'evolve' && window.__game.web.painter?.ready), 'a grown cell can divide, and the web opens');
+  say(await enter(3), 'G opens the web at any time');
   await page.waitForTimeout(300);
   await still();
   const first = await get(() => {
@@ -398,7 +412,9 @@ async function web() {
   await p.shot('whole');
 
   // A major one: found by searching, taken with everything on the way to it.
-  await get(() => { window.__game.run.points = 5; window.__game.openWeb(); });
+  await page.keyboard.press('Escape');
+  await until(() => window.__game.mode === 'play');
+  await enter(5);
   await page.waitForTimeout(300);
   let mid = await search('light eater');
   const major = await side();
@@ -437,43 +453,54 @@ async function web() {
   const typed = await purse();
   await page.keyboard.press('Backspace');
   await page.waitForTimeout(150);
-  say(typed === left - 1 && await purse() === left, 'Enter takes and Backspace gives back');
+  say(typed === left - 1 && await purse() === left, 'Enter takes and Backspace gives back', JSON.stringify([left, typed]));
 
-  // A real click, which fails when something covers the button.
-  await page.keyboard.press('Escape');
+  // Beside the web there is the line as it would be. A real click, which fails when something covers the button.
+  const empty = await get(() => { const { web } = window.__game, r = document.querySelector('.sky').getBoundingClientRect(); for (let y = r.top + 60; y < r.bottom - 60; y += 17) for (let x = r.left + 330; x < r.right - 60; x += 23) if (!web.spotAt(x, y) && !web.ringAt(x, y)) return { x, y }; });
+  await p.click(empty.x, empty.y);
   await page.waitForTimeout(150);
   const next = await side();
-  say(/Your next generation/.test(next) && /What this changes later on/.test(next), 'before living on, it sums up what changes', next.slice(0, 140));
+  say(/Your next generation/.test(next) && /What this changes later on/.test(next), 'before you go on, it sums up what changes', next.slice(0, 140));
   await p.press('.web .acts .live');
-  say(await until(() => window.__game.mode === 'play' && window.__game.run.generation === 1, null, 40000), 'the daughter lives on with the new genes', JSON.stringify(await get(() => { const r = window.__game.run; return [r.genome, r.letters, r.points]; })));
+  say(await until(() => window.__game.mode === 'play' && window.__game.run.genome.includes('esterLipids') && window.__game.world.opts.genome.includes('esterLipids')), 'all of you have the new genes', JSON.stringify(await get(() => { const r = window.__game.run; return [r.genome, r.letters, r.points]; })));
   await page.waitForTimeout(300);
   const after = await get(() => { const g = window.__game, r = document.getElementById('c').getBoundingClientRect(), s = JSON.parse(localStorage.getItem('evolve.run.v1')); return { full: r.width === innerWidth && r.height === innerHeight, web: document.querySelector('.webcanvas').hidden, aim: document.querySelector('.aim').innerText.replace(/\n+/g, ', '), saved: s.genome.join() === g.run.genome.join() && s.points === g.run.points, kept: g.run.points }; });
-  say(after.full && after.web && /Your goal/.test(after.aim) && after.saved && after.kept === left, 'the world is back, with the goal on screen and the rest saved up', JSON.stringify(after));
+  say(after.full && after.web && /Change/.test(after.aim) && after.saved, 'the world is back, with the goal on screen', JSON.stringify(after));
 
-  // Any time in between: only looking.
-  await page.keyboard.press('g');
-  say(await until(() => window.__game.web.isOpen && document.querySelector('.web')), 'G opens the web at any time');
+  // What births bring goes to the goal by itself.
+  const size = () => get(() => { const r = window.__game.run; return r.genome.length + r.letters.length; });
+  await until(() => !window.__game.run.points || !window.__game.run.aim, null, 15000);
+  const had1 = await size();
+  await get(() => { const g = window.__game; g.run.births = 99; g.world.you.biomass = 1; g.world.you.pool = g.world.body.matter; g.world.you.health = g.world.body.maxHealth; });
+  say(await until((n) => window.__game.run.genome.length + window.__game.run.letters.length > n, had1), 'a birth brings the next mutation, and it goes there by itself');
+
+  // With nothing to use, it is there to look at.
+  await enter(0);
   await page.waitForTimeout(300);
   await still();
   const one = await get(() => { const r = document.querySelector('.hits button').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
   await p.click(one.x, one.y);
   await page.waitForTimeout(150);
-  say(await get(() => !window.__game.web.steps.length) && /1 mutation away/.test(await side()), 'where nothing can be taken before the next division');
+  say(await get(() => !window.__game.web.steps.length) && /1 mutation away/.test(await side()), 'without mutations nothing can be taken', (await side()).slice(0, 90));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   say(await get(() => window.__game.mode === 'play' && !window.__game.web.isOpen && document.getElementById('c').getBoundingClientRect().width === innerWidth), 'Escape goes back to the game');
 
-  // Nothing is left to take, and the way on is open: it says so, and one click takes it.
+  // The way on is open: it says so, and one click takes it.
   await get(() => void window.__game.skipTo('luca', ['etherLipids', 'skeleton', 'granules']));
   await until(() => window.__game.mode === 'play' && document.querySelector('.aim.ready'));
   await page.waitForTimeout(400);
-  const on = await get(() => { const w = document.querySelector('.way:not(.unknown, .dna, .event) svg'), r = w.getBoundingClientRect(); return { says: document.querySelector('.aim').innerText.replace(/\n+/g, ', '), marked: r.width > 0 && r.top > 0 && r.top < innerHeight }; });
+  const on = await get(() => { const w = document.querySelector('.way:not(.unknown, .dna, .event, .rival) svg'), r = w.getBoundingClientRect(); return { says: document.querySelector('.aim').innerText.replace(/\n+/g, ', '), marked: r.width > 0 && r.top > 0 && r.top < innerHeight }; });
   say(/Next step: leave the vent/.test(on.says) && on.marked, 'the next step is spelled out and marked in the water', JSON.stringify(on));
-  await get(() => { const g = window.__game; g.run.ripe = true; g.run.points = 0; g.openWeb(); });
+  await p.press('.aim .deedstep .go');
+  await page.waitForTimeout(200);
+  say(await get(() => window.__game.mind.order?.kind === 'deed'), 'one click on the card does it');
+  await get(() => window.__game.mind.clear());
+  await enter(0);
   await page.waitForTimeout(300);
   await p.press('.web .acts .leave');
   await page.waitForTimeout(200);
-  say(await get(() => window.__game.mode === 'play' && window.__game.mind.order?.kind === 'deed'), 'the web leads on to the next step');
+  say(await get(() => window.__game.mode === 'play' && window.__game.mind.order?.kind === 'deed'), 'and so does the web');
   say(await get(() => { const g = window.__game, y0 = g.world.you.y; for (let i = 0; i < 300; i++) g.world.step(g.mind.act(g.world)); return g.world.you.y - y0; }) > 6, 'and the body sets out');
   await p.end();
 }
@@ -484,7 +511,7 @@ async function explore() {
   const { get, until, page } = p, order = () => get(() => window.__game.mind.order);
   await get(() => void window.__game.skipTo('luca', []));
   say(await until(() => window.__game.mode === 'play' && /^0 of 5 places found/.test(document.querySelector('.places').innerText)), 'the map says how much there is to find');
-  await page.keyboard.press(' ');
+  await page.keyboard.press('p');
   await page.waitForTimeout(700);
   const disc = await get(() => {
     const c = document.querySelector('.chart .disc'), r = c.getBoundingClientRect(), px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set();
@@ -495,16 +522,16 @@ async function explore() {
   await p.click(disc.x - disc.r * 0.45, disc.y + disc.r * 0.3);
   await page.waitForTimeout(150);
   say((await order())?.kind === 'travel', 'a click on it sends the body there', JSON.stringify(await order()));
-  await page.keyboard.press('Escape');
+  await get(() => window.__game.mind.clear());
   await page.keyboard.press('n');
   await page.waitForTimeout(150);
   say(['travel', 'gather'].includes((await order())?.kind), 'N sets out for something new', JSON.stringify(await order()));
-  await page.keyboard.press('Escape');
+  await get(() => window.__game.mind.clear());
   await page.waitForTimeout(300);
   await p.press('.way.unknown svg');
   await page.waitForTimeout(150);
   say(!!(await order())?.site, 'a click on the sign at the edge goes to the place it stands for');
-  await page.keyboard.press('Escape');
+  await get(() => window.__game.mind.clear());
   await page.keyboard.press('m');
   await until(() => document.querySelector('.mappage .spot'));
   const big = await get(() => ({ entries: document.querySelectorAll('.guide li').length, spots: document.querySelectorAll('.spot').length, out: [...document.querySelectorAll('.spot, .plate')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight; }).length }));
@@ -520,26 +547,154 @@ async function explore() {
   say(await get(() => window.__game.mode === 'play') && !!(await order()), 'an entry of its list leads there');
 
   // The last steps to a landmark, and to a gene.
-  await page.keyboard.press(' ');
+  await page.keyboard.press('p');
   await get(() => { const g = window.__game, w = g.world, y = w.you, s = w.layout.sites.find((q) => !w.found.has(q.id)), F = w.layout.field; y.x = s.x + s.r + 7; y.z = s.z; y.y = F.height(y.x, y.z) + 6; y.energy = w.body.storage; w.creatures.forEach((c) => (c.sp.hunts ? (c.y = 900) : 0)); g.mind.clear(); g.mind.give({ kind: 'travel', x: s.x, z: s.z, site: s.id }); });
   say(await until(() => window.__game.run.places.length === 1 && /^1 of 5/.test(document.querySelector('.places').innerText), null, 30000), 'a landmark is found by going there');
   const told = await get(() => ({ story: document.querySelector('.about').innerText.length, bonus: document.querySelector('.places').innerText.replace(/\n+/g, ', '), saved: JSON.parse(localStorage.getItem('evolve.run.v1')).places.length }));
-  say(told.story > 120 && /2 mutations saved up/.test(told.bonus) && told.saved === 1, 'it tells its story, and the next division gets better', JSON.stringify(told));
-  await get(() => { const g = window.__game, w = g.world, y = w.you, f = w.finds[0]; y.x = f.x + 9; y.z = f.z; y.y = f.y + 2; y.energy = w.body.storage; g.mind.clear(); g.mind.give({ kind: 'gather', id: f.id }); });
-  say(await until(() => window.__game.world.carried.length === 1, null, 40000), 'loose DNA can be taken up');
-  const gene = await get(() => { const g = window.__game; g.world.you.biomass = 1; g.world.you.health = g.world.body.maxHealth; return g.world.carried[0]; });
-  await page.waitForTimeout(200);
-  await page.keyboard.press('e');
-  await until(() => window.__game.mode === 'evolve' && document.querySelector('.hits button'));
-  say(await get((id) => window.__game.run.genome.includes(id) && /Picked up on the way/.test(document.querySelector('.web .text').innerText), gene), 'and the daughters are born with it', gene);
-  await page.waitForTimeout(300);
-  await p.press('.web .acts .live');
-  say(await until(() => window.__game.mode === 'play' && window.__game.run.generation === 1, null, 40000), 'then life goes on', await get(() => window.__game.run.genome.join()));
-  say(await get(() => { const w = window.__game.world; return w.found.size === 1 && w.chart.some(Boolean) && /^1 of 5/.test(document.querySelector('.places').innerText); }), 'with everything still on the map');
+  say(told.story > 120 && /2 mutations to use/.test(told.bonus) && told.saved === 1, 'it tells its story, and brings two mutations', JSON.stringify(told));
+  const gene = await get(() => { const g = window.__game, w = g.world, y = w.you, f = w.finds[0]; y.x = f.x + 9; y.z = f.z; y.y = f.y + 2; y.energy = w.body.storage; g.mind.clear(); g.mind.give({ kind: 'gather', id: f.id }); return f.gene; });
+  say(await until((id) => window.__game.run.genome.includes(id) && window.__game.world.opts.genome.includes(id), gene, 40000), 'loose DNA becomes part of all of you at once', gene);
+  say(/Taken up from the water/.test(await get(() => document.querySelector('.feat')?.innerText ?? '')), 'and it says what it does');
+  say(await get(() => { const w = window.__game.world; return w.found.size === 1 && w.chart.some(Boolean) && /^1 of 5/.test(document.querySelector('.places').innerText); }), 'everything is still on the map');
   await p.end();
 }
 
-/** Every stage opens, moves and takes orders. */
+/** What the game is about: one becomes many, and you play all of them. */
+async function family() {
+  const p = await open('family', true);
+  const { get, until, page } = p;
+  await get(() => [...document.querySelectorAll('button')].find((b) => /Begin/.test(b.textContent)).click());
+  await until(() => window.__game.mode === 'play');
+  await get(() => { window.__game.world.happenings.wait = 1e9; });
+  /** So many of you, and in good health. */
+  const grow = async (n) => {
+    await get((n) => {
+      const g = window.__game, w = g.world;
+      window.__grow = setInterval(() => {
+        for (const p of w.family) Object.assign(p, { energy: w.body.storage, pool: w.body.matter, health: w.body.maxHealth, virus: 0 });
+        if (w.family.length >= n || g.mode !== 'play') return clearInterval(window.__grow);
+        for (const p of w.family.slice(0, n - w.family.length)) p.biomass = 1;
+      }, 120);
+    }, n);
+    return until((n) => window.__game.world.family.length >= n, n, 40000);
+  };
+
+  // A goal, and a first birth that brings a mutation there, without a break.
+  await page.waitForTimeout(500);
+  const cards = await get(() => [...document.querySelectorAll('.offers .offer')].map((e) => ({ text: e.innerText.replace(/\n+/g, ', '), sign: !!e.querySelector('svg use, svg path') })));
+  say(cards.length === 3 && cards.every((c) => /mutation/.test(c.text) && c.sign), 'three goals to choose from, from the first second', JSON.stringify(cards));
+  await p.press('.offers .offer');
+  await page.waitForTimeout(150);
+  const aim = await get(() => ({ aim: window.__game.run.aim, says: document.querySelector('.aim .towards')?.innerText.replace(/\n+/g, ', ') }));
+  say(!!aim.aim && /Next mutation after/.test(aim.says), 'one click makes one of them the goal', JSON.stringify(aim));
+  await get(() => { const w = window.__game.world; window.__t0 = w.time; window.__modes = new Set(); const g = window.__game, f = g.frame.bind(g); g.frame = (dt) => { window.__modes.add(g.mode); f(dt); }; });
+  say(await grow(2), 'one becomes two');
+  say(await until(() => window.__game.run.genome.length + window.__game.run.letters.length > 0), 'the first birth brings the first mutation');
+  say(await get(() => [...window.__modes].join() === 'play' && window.__game.world.time > window.__t0), 'and nothing stops for either of them');
+  say(await grow(9), 'two become nine');
+  say(await until(() => document.querySelectorAll('.clan .pip:not(.lost)').length === window.__game.world.family.length && /^\d+ of you/.test(document.querySelector('.clan p').innerText)), 'each of them is on the screen', await get(() => document.querySelector('.clan p').innerText));
+  await p.shot('nine');
+
+  // Close together, and apart.
+  const wide = () => get(() => { const w = window.__game.world, d = w.family.map((q) => w.dist(q, w.you)); return d.reduce((a, b) => a + b, 0) / d.length; });
+  await until(() => window.__game.world.flock.wait <= 0);
+  await page.keyboard.down(' ');
+  await until(() => window.__game.world.flock.tight > 0.98);
+  await page.waitForTimeout(500);
+  const close = await wide(), says = await get(() => document.querySelector('.bar [data-id="close"]').innerText.replace(/\n+/g, ' '));
+  await p.shot('close');
+  await page.keyboard.up(' ');
+  await until(() => window.__game.world.flock.wait > 0);
+  let far = 0;
+  for (let i = 0; i < 12; i++) {
+    far = Math.max(far, await wide());
+    await page.waitForTimeout(120);
+  }
+  say(far > close * 1.5, 'Space draws them close, and they shoot apart when it is let go', `${close.toFixed(1)}, then ${far.toFixed(1)}`);
+  say(/Let go/.test(says), 'and the button says so before', says);
+  const button = await get(() => { const r = document.querySelector('.bar [data-id="close"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await page.mouse.move(button.x, button.y);
+  await page.mouse.down();
+  await page.waitForTimeout(200);
+  const held = await get(() => window.__game.mind.close);
+  await page.mouse.up();
+  say(held && !(await get(() => window.__game.mind.close)), 'the button does the same as long as it is held');
+
+  // Going on as another one.
+  const who = () => get(() => window.__game.world.you.id), a = await who();
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(100);
+  const b = await who();
+  await p.press('.clan .pip:not(.led):not(.lost)');
+  await page.waitForTimeout(100);
+  say(a !== b && b !== (await who()), 'Tab and a click on one of them go on as another one');
+  const n0 = await get(() => window.__game.world.family.length), led = await who();
+  await get(() => { const w = window.__game.world; w.you.grace = 0; w.hurt(1e6, 'eaten', 'ciliate'); });
+  await page.waitForTimeout(400);
+  say(await get(() => window.__game.mode === 'play' && window.__game.world.you.alive) && led !== (await who()), 'when the one you lead is eaten, you go on as its sister', `${n0} of you before`);
+  say(await until(() => /caught one of you\. You go on as another one\. \d+ are left/.test(document.querySelector('.notes').innerText)), 'and the game says so', await get(() => document.querySelector('.notes').innerText.replace(/\n+/g, ', ')));
+
+  // Another family: fewer than you, so one click is enough.
+  await grow(12);
+  await get(() => { const w = window.__game.world, r = w.rivals; r.clear(); const q = r.come(4); for (const c of q.all) { c.x += w.you.x + 14 - q.x; c.z += w.you.z - q.z; c.y += w.you.y - q.y; } Object.assign(q, { x: w.you.x + 14, y: w.you.y, z: w.you.z }); });
+  say(await until(() => { const s = document.querySelector('.way.rival'); return s && !s.hidden && /rivals, \d+ of you/.test(s.innerText); }), 'another family is marked, with how many there are', await get(() => document.querySelector('.way.rival').innerText));
+  const pts = await get(() => { const r = window.__game.run; return r.points + r.genome.length + r.letters.length; });
+  // In a frozen moment: the sign moves with them, and there are only a few pictures a second here.
+  await page.keyboard.press('p');
+  await p.rest();
+  await p.press('.way.rival svg');
+  await page.waitForTimeout(100);
+  say(await get(() => window.__game.mind.order?.kind === 'raid'), 'a click on the sign sends all of you after them', JSON.stringify(await get(() => window.__game.mind.queue)));
+  await page.keyboard.press('p');
+  await p.shot('raid');
+  say(await until(() => document.querySelector('.feat')?.innerText.includes('wiped out a rival family'), null, 90000), 'twelve against four: they are wiped out');
+  say(await get((n) => { const r = window.__game.run; return r.points + r.genome.length + r.letters.length >= n + 2; }, pts), 'and leave two mutations');
+
+  // A shoal, and what hunts it.
+  await get(() => { window.__game.lively = false; void window.__game.skipTo('chordate', ['arches', 'doubling', 'jaws']); });
+  await until(() => window.__game.mode === 'play' && window.__game.world.lineage.id === 'chordate', null, 60000);
+  await page.waitForTimeout(400);
+  say(await grow(8), 'a shoal of eight');
+  // A hunter that takes aim shows where it is going to strike.
+  await get(() => { const w = window.__game.world, y = w.you, c = w.creatures.find((q) => q.sp.id === 'opabinia'); w.creatures.splice(0, w.creatures.length, c); for (const q of w.family) q.grace = 0; Object.assign(c, { size: 6, x: y.x + 9, y: y.y, z: y.z, hx: -1, hy: 0, hz: 0, state: 'hunt', target: -1, mark: y, timer: 9, full: 0, notice: 1.2, stamina: 1, health: 120 }); });
+  say(await until(() => (document.querySelector('.over .lane')?.getAttribute('d') ?? '').length > 20, null, 30000), 'a hunter that takes aim shows the lane it will strike through');
+  await p.shot('lane');
+
+  // Hunting what is larger than any of you.
+  const spot = await get(() => {
+    const g = window.__game, w = g.world, y = w.you, c = w.creatures.find((q) => q.sp.id === 'opabinia');
+    w.creatures.splice(0, w.creatures.length, c);
+    for (const q of w.family) q.grace = 1e9;
+    g.setRate(0);
+    const a = g.cam.yaw, up = w.layout.field.height(y.x + Math.cos(a) * 13, y.z + Math.sin(a) * 13);
+    Object.assign(c, { x: y.x + Math.cos(a) * 13, z: y.z + Math.sin(a) * 13, y: Math.max(y.y, up + 5), vx: 0, vy: 0, vz: 0, state: 'roam', mark: null, poise: 0, lunge: 0, full: 99, notice: 0 });
+    window.__prey = c;
+    return c.size / w.traits.size;
+  });
+  await page.waitForTimeout(500);
+  const at = await get(() => { const g = window.__game, w = g.world, c = window.__prey, V = g.view.pos.constructor, wrap = (d) => d - w.tile * Math.round(d / w.tile), v = new V(g.view.pos.x + wrap(c.x - w.you.x), c.y, g.view.pos.z + wrap(c.z - w.you.z)).project(g.camera); return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight }; });
+  await p.click(at.x, at.y);
+  await page.waitForTimeout(300);
+  const menu = await get(() => document.querySelector('.pie')?.innerText.replace(/\n+/g, ', ') ?? '');
+  say(/Opabinia/.test(menu) && /all of you/.test(menu), 'its menu says what it would take', menu);
+  await p.shot('prey');
+  await get(() => [...document.querySelectorAll('.pie [data-id]:not(.no)')].find((e) => /eat|bite|hunt|attack/i.test(e.dataset.id + e.innerText)).click());
+  await page.waitForTimeout(100);
+  await get(() => window.__game.setRate(1));
+  say(await until(() => window.__prey.health < window.__prey.sp.health * 0.7, null, 60000), 'all of you bite', `${spot.toFixed(1)} times your size`);
+  await p.shot('hunt');
+  say(await until(() => window.__game.mode === 'leap', null, 60000), 'they bring it down, and that is the next step');
+  say(await until(() => window.__game.mode === 'play' && window.__game.world.lineage.id === 'fish', null, 60000), 'and all of them go on as fish', await get(() => `${window.__game.world.family.length} of them`));
+
+  // Nobody left.
+  await get(() => { const w = window.__game.world; w.creatures.length = 0; for (const q of w.family.slice()) { q.grace = 0; w.hurt(1e6, 'eaten', 'cladoselache', q); } });
+  say(await until(() => window.__game.mode === 'dead' && document.querySelector('.sheetpage .go')), 'only when all of them are gone it is over');
+  await p.press('.sheetpage .go');
+  say(await until(() => window.__game.mode === 'play' && window.__game.world.you.alive), 'and relatives elsewhere carry on', await get(() => `${window.__game.world.family.length} of them`));
+  await p.end();
+}
+
+/** Every body plan opens, moves and takes orders. */
 async function stages(list) {
   const p = await open(list.join('+'));
   const { get, until, page } = p;
@@ -559,13 +714,103 @@ async function stages(list) {
       const d = await get((o) => window.__game.world.dist(o, window.__game.world.you), o);
       say(await until(([o, d]) => window.__game.world.dist(o, window.__game.world.you) < Math.max(d * 0.75, d - 6) || window.__game.mind.order?.kind !== 'go', [o, d]), `${l} goes where it is sent`);
     }
+    // In a frozen moment, so that nothing swims off.
+    await page.keyboard.press('p');
+    await p.rest();
     const seen = (await p.find('creature')) ?? (await p.find('rock'));
     if (seen) {
       await p.click(seen.x, seen.y, { button: 'right' });
       await page.waitForTimeout(200);
-      say(await get(() => window.__game.hud.pie.open), `${l} can ask about a neighbour`, await get(() => document.querySelector('.pie').innerText.replace(/\n+/g, ', ')));
+      say(await get(() => window.__game.hud.pie.open), `${l} can ask about what is there`, await get(() => document.querySelector('.pie').innerText.replace(/\n+/g, ', ')));
     }
     await p.shot(l);
+    await page.keyboard.press('p');
+  }
+  await p.end();
+}
+
+/** From one body to the next, over millions of years, without a screen or a click in between. */
+async function leaps(name, first, roads) {
+  const p = await open(name);
+  const { get, until, page } = p;
+  const id = roads[0];
+  await get(([l, id]) => { const g = window.__game; void g.skipTo(l, []).then(() => g.skipTo(l, g.world.lineage.transitions.find((t) => t.id === id).needs)); }, [first, id]);
+  await until(([l, id]) => window.__game.mode === 'play' && window.__game.world.lineage.id === l && window.__game.world.deeds.some((d) => d.t.id === id), [first, id], 60000);
+  // Every picture of a leap is looked at.
+  await get(() => {
+    const g = window.__game, draw = g.pipeline.render.bind(g.pipeline), frame = g.frame.bind(g);
+    window.__seen = [];
+    // A software renderer takes so long for a picture that every other one will do.
+    g.frame = (dt) => frame(g.leap ? dt * 2.2 : dt);
+    g.pipeline.render = (f) => {
+      draw(f);
+      if (g.leap) window.__seen.push({ at: performance.now(), part: g.leap.way.part, year: Number(document.querySelector('.passage b')?.textContent.replace(/,/g, '') ?? NaN), hud: getComputedStyle(document.querySelector('.hud')).visibility === 'visible', sound: [...g.camera.matrixWorld.elements, ...g.camera.projectionMatrix.elements, g.world.you.x, g.world.you.y, g.world.you.z, g.cam.focus].every(Number.isFinite) });
+    };
+  });
+  for (const [i, id] of roads.entries()) {
+    const was = await get((id) => { const g = window.__game, t = g.world.lineage.transitions.find((x) => x.id === id); window.__seen.length = 0; return { to: t.to, name: g.world.lineage.name, year: Number(/([\d,]+) million/.exec(document.querySelector('.who').innerText)[1].replace(/,/g, '')) }; }, id);
+    if (i === 0) {
+      // The next place is made ready beforehand, as it is with a graphics card.
+      // Without one, drawing would leave no time for it.
+      await get(async (to) => { const { pipeline: q } = window.__game, draw = q.render; q.render = () => {}; await window.__game.makeReady(to).view; q.render = draw; }, was.to);
+      // Up to where the light is, as the way on asks for, or whatever else it takes.
+      await get((id) => { const w = window.__game.world, d = w.deeds.find((q) => q.t.id === id), { kind, height } = d.t.deed; w.you.grace = 1e9; w.creatures.forEach((c) => (c.sp.hunts?.includes('you') ? (c.y = 900) : 0)); if (kind === 'rise') { const at = Math.min(w.stage.ceiling - 1, height + 5); w.you.y = at; const step = w.step.bind(w); w.step = (o) => { w.you.y = at; step(o); }; } else window.__game.crossOver(d.t); }, id);
+      say(await until(() => window.__game.mode === 'leap', null, 30000), `${was.name} sets out`);
+    } else await get((id) => { const g = window.__game; g.crossOver(g.world.lineage.transitions.find((t) => t.id === id)); }, id);
+    if (shots) for (const [part, t] of [['close', 1.2], ['turn', 1.2], ['open', 1]]) {
+      // At that moment, or as soon after it as the page finds time.
+      await until(([part, t]) => { const l = window.__game.leap?.way, at = (x) => ['close', 'wait', 'turn', 'open', 'over'].indexOf(x); return !l || at(l.part) > at(part) || (l.part === part && l.t >= t); }, [part, t], 40000);
+      await p.shot(`${id}-${part}`);
+    }
+    if (i === 1) {
+      await until(() => window.__game.leap?.way.part === 'turn');
+      await page.setViewportSize({ width: W - 80, height: H - 40 });
+    }
+    const there = await until((l) => window.__game.mode === 'play' && window.__game.run.lineage === l && !window.__game.leap, was.to, 60000);
+    const now = await get(() => { const g = window.__game, seen = window.__seen, last = JSON.parse(localStorage.getItem('evolve.run.v1')); return { seen: seen.length, secs: ((seen.at(-1).at - seen[0].at) / 1000).toFixed(1), bad: seen.filter((x) => !x.sound).length, back: seen.some((x, i) => i && x.year > seen[i - 1].year), first: seen[0]?.year, last: seen.filter((x) => Number.isFinite(x.year)).at(-1)?.year, waits: seen.filter((x) => x.part === 'wait').length, hud: seen.some((x) => x.hud && x.part !== 'open' && x.part !== 'over'), name: g.world.lineage.name, year: Number(/([\d,]+) million/.exec(document.querySelector('.who').innerText)[1].replace(/,/g, '')), card: document.querySelector('.about:not([hidden])')?.innerText.replace(/\n+/g, ' ') ?? '', saved: last.lineage, page: document.querySelector('.overlay').childElementCount, kept: !!g.pipeline.kept }; });
+    say(there && now.saved === was.to && now.page === 0 && !now.kept, `${was.name} becomes ${now.name.toLowerCase()} by itself`, `${now.seen} pictures in ${now.secs} s, ${now.waits} while it waited`);
+    const ran = now.bad === 0 && !now.back && !now.hud && Math.abs(now.first - was.year) <= 6 + (was.year - now.year) * 0.1 && Math.abs(now.last - now.year) <= 6 + (was.year - now.year) * 0.05;
+    say(ran, `the years run from ${was.year} to ${now.year}`, ran ? '' : JSON.stringify(now));
+    say(now.card.startsWith(now.name) && now.card.length > 150, 'and what has happened is told beside the game', now.card.slice(0, 60));
+    if (i === 0) say(now.waits <= 2, 'a place that was made ready does not keep anyone waiting', `${now.waits} pictures`);
+    if (i === 1) await page.setViewportSize({ width: W, height: H });
+  }
+  await p.end();
+}
+
+/** Every way on from every body plan, done by "Do it for me" in the running game. Nothing is drawn, so that it does not take all day. */
+async function ways(name, list) {
+  const p = await open(name);
+  await p.get(() => {
+    window.__game.pipeline.render = () => {};
+    window.requestAnimationFrame = () => 0;
+  });
+  for (const l of list) for (let i = 0; i < 3; i++) {
+    const r = await p.get(async ([l, i]) => {
+      const g = window.__game, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), t0 = performance.now();
+      if (g.world.lineage.id !== l || g.mode !== 'play') await g.skipTo(l, []);
+      const t = g.world.lineage.transitions[i];
+      await g.skipTo(l, t.needs);
+      for (let k = 0; k < 300 && g.mode !== 'play'; k++) await wait(20);
+      const w = g.world, button = document.querySelector('.aim .deedstep .go');
+      w.harm = 0;
+      button?.click();
+      const told = g.mind.order?.kind === 'deed';
+      let n = 0, reached = -1, most = 1;
+      for (; n < 6000 && g.run.lineage === l && !g.run.ending; n++) {
+        // Told to do it, it keeps at it.
+        if (!g.mind.order && n % 20 === 0) g.mind.give({ kind: 'deed', id: t.id });
+        for (const q of w.family) Object.assign(q, { energy: Math.max(q.energy, w.body.storage * 0.6), pool: Math.max(q.pool, w.body.matter * 0.6) });
+        g.frame(0.1);
+        most = Math.max(most, w.family.length);
+        if (reached < 0 && w.done.length) reached = n;
+        // Half a minute after the step was done nothing has happened: that is as far as it goes.
+        if (reached >= 0 && n - reached > 300) break;
+        if (n % 60 === 0) await wait(0);
+      }
+      return { id: t.id, told, went: t.to ? g.run.lineage === t.to : g.run.ending === t.ending, secs: Math.round(n / 10), reached: Math.round(reached / 10), most, took: Math.round((performance.now() - t0) / 1000) };
+    }, [l, i]).catch((e) => ({ id: `${l} ${i}`, error: e.message.split('\n').slice(0, 3).join(' ') }));
+    say(r.told && r.went, `${l} ${r.id}`, r.error ?? `${r.told ? '' : 'no button, '}${r.reached < 0 ? 'never done' : `done after ${r.reached} s`}, ${r.went ? `on after ${r.secs} s` : 'never went on'}, up to ${r.most} of you, ${r.took} s to check`);
   }
   await p.end();
 }
@@ -585,7 +830,7 @@ async function events() {
   const a = await card();
   say(/chimney wall/.test(a.text) && /away/.test(a.text) && /Go there/.test(a.button) && !a.bad, 'with what there is to get and how far it is', JSON.stringify(a));
   say(await get(() => window.__game.rate) === 1, 'time slows down for it');
-  await page.keyboard.press(' ');
+  await page.keyboard.press('p');
   await page.waitForTimeout(300);
   say(await until(() => { const s = [...document.querySelectorAll('.way.event')].find((e) => !e.hidden), r = s?.querySelector('svg').getBoundingClientRect(); return !!r && r.width > 10 && Math.abs((r.left + r.right) / 2 - window.__game.hud.event.x) < 2 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }), 'a sign shows where');
   await p.shot('card');
@@ -599,7 +844,7 @@ async function events() {
   await page.keyboard.press('m');
   await until(() => window.__game.mode === 'play');
   await get(() => { const g = window.__game, w = g.world, h = w.happenings.now[0], y = w.you; Object.assign(y, { x: h.x + h.r + 5, z: h.z, y: h.y + 1, grace: 1e9 }); });
-  await page.keyboard.press(' ');
+  await page.keyboard.press('p');
   say(await until(() => /You are there/.test(document.querySelector('section.event')?.innerText ?? '')), 'the card knows when you have arrived', (await card())?.button);
   await get(() => { const h = window.__game.world.happenings.now[0]; h.age = h.life - 1; });
   say(await until(() => !document.querySelector('section.event') && ![...document.querySelectorAll('.way.event')].some((e) => !e.hidden)), 'and it goes when it is over');
@@ -610,7 +855,7 @@ async function events() {
   await until(() => document.querySelectorAll('section.event').length === 2);
   const b = await card();
   say(b.bad && /comes this way/.test(b.text) && /Hide/.test(b.button), 'a hunter comes first', JSON.stringify(b));
-  await page.keyboard.press(' ');
+  await page.keyboard.press('p');
   await p.press('section.event.second button');
   await page.waitForTimeout(150);
   say((await order())?.kind === 'visit', 'the button of the other one still works');
@@ -622,7 +867,8 @@ async function events() {
 }
 
 const only = process.argv[2];
-const jobs = [['controls', controls], ['screens', screens], ['web', web], ['explore', explore], ['events', events], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['land', () => stages(['tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
+const jobs = [['family', family], ['controls', controls], ['screens', screens], ['web', web], ['explore', explore], ['events', events], ['early', () => stages(['archaeon', 'cyano', 'protist', 'alga'])], ['sea', () => stages(['animal', 'chordate', 'arthropod'])], ['reef', () => stages(['fish', 'scorpion'])], ['leaps', () => leaps('leaps', 'luca', ['toArchaeon', 'toProtist', 'toAnimal', 'toChordate', 'toFish', 'toTetrapod'])], ['branches', async () => { await leaps('light', 'luca', ['toCyano', 'toAlga']); await leaps('shells', 'animal', ['toArthropod', 'toScorpion', 'toArachnid']); }], ['land', () => stages(['tetrapod', 'arachnid'])],
+  ['ways', () => ways('ways', ['luca', 'archaeon', 'cyano', 'protist', 'alga', 'animal'])], ['ways2', () => ways('ways2', ['chordate', 'arthropod', 'fish', 'scorpion', 'tetrapod', 'arachnid'])]].filter(([n]) => !only || n === only);
 // Two at a time: every page draws in software, and more of them only slow each other down.
 const lane = async () => {
   for (let j; (j = jobs.shift()); ) await j[1]().catch((e) => say(false, j[0], e.message.split('\n')[0]));

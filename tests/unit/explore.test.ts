@@ -131,9 +131,8 @@ describe('genes to be found', () => {
         w.events.length = 0;
       }
       expect(told, id).toBe(genes[0]);
-      expect(w.carried).toEqual([genes[0]]);
       expect(w.finds).toHaveLength(1);
-      expect(absorb(run, w.carried)).toEqual([genes[0]]);
+      expect(absorb(run, [told])).toEqual([genes[0]]);
       expect(run.genome).toContain(genes[0]);
     }
   });
@@ -192,11 +191,15 @@ describe('what a discovery is worth', () => {
   });
 
   it('loads saves from before there was anything to find', () => {
-    const { places, chart, points, letters, ripe, aim, ...old } = newRun(9);
-    expect([places, chart, points, letters, ripe, aim]).toEqual([[], '', 0, [], false, null]);
-    expect(parse(JSON.stringify(old))).toMatchObject({ places: [], chart: '', points: 0, letters: [] });
+    const { places, chart, points, letters, births, kin, aim, ...old } = newRun(9);
+    expect([places, chart, points, letters, births, kin, aim]).toEqual([[], '', 0, [], 0, 0, null]);
+    expect(parse(JSON.stringify(old))).toMatchObject({ places: [], chart: '', points: 0, letters: [], births: 0, kin: 0 });
     // Every mutation that was still to be taken is worth a gene.
-    expect(parse(JSON.stringify({ ...old, places: ['needles', 'atlantis'], extra: 2 }))).toMatchObject({ places: ['needles'], points: 6, ripe: false });
-    expect(parse(JSON.stringify({ ...old, offered: ['granules'], extra: 0 }))).toMatchObject({ ripe: true, points: 4 });
+    expect(parse(JSON.stringify({ ...old, places: ['needles', 'atlantis'], extra: 2 }))).toMatchObject({ places: ['needles'], points: 6 });
+    expect(parse(JSON.stringify({ ...old, offered: ['granules'], extra: 0 }))).toMatchObject({ points: 4 });
+    // So are the ones that a line had with it when mutations still came once in a generation.
+    const last = parse(JSON.stringify({ ...newRun(9), ripe: true, points: 5 }))!;
+    expect(last.points).toBe(5);
+    expect(last).not.toHaveProperty('ripe');
   });
 });

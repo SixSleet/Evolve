@@ -1,11 +1,11 @@
 import { FAMILIES, strands, whole, type Line } from '../sim/heritage';
 import { ALL_KIN, type Kin } from '../sim/kin';
-import { ENDINGS, LINEAGES, type Transition } from '../sim/lineages';
+import { ENDINGS, LINEAGES } from '../sim/lineages';
 import { mutation, stayedAs, yearOf, type Loss, type Run } from '../sim/run';
 import { STAGES } from '../sim/stages';
 import { h } from './dom';
-import { bequest, chip, DnaLine, list, oldest } from './line';
-import { ago, eraAt } from './time';
+import { chip, DnaLine, list, oldest } from './line';
+import { ago, eraAt, heightOf } from './time';
 import { many } from './web/words';
 
 /** Everything the line has changed itself, letters included, from the first cell until now. */
@@ -13,10 +13,11 @@ const changesOf = (line: Line) => whole(line).reduce((n, p) => n + p.genome.leng
 const button = (text: string, onclick: () => void, cls = '') => h('button', { type: 'button', class: cls, onclick }, text);
 
 const CONTROLS: [string, string][] = [
-  ['Hold left button', 'swim after the pointer, or after whoever is under it'], ['Click in the water', 'go there, double-click to hurry'], ['Click on food', 'fetch it'], ['Click on something else', 'choose what to do with it, double-click for the obvious'], ['Right-click', 'more choices, for any place'], ['Shift and click', 'do it after everything else'],
-  ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V', 'the camera follows you, or is free'], ['Arrows, middle button', 'move a free camera'], ['Space, 1, 2, 3', 'stop time, or let it run faster'],
+  ['Hold left button', 'swim after the pointer, or after whoever is under it'], ['Hold Space', 'all of you draw close, and shoot apart when you let go'], ['Click in the water', 'go there, double-click to hurry'], ['Click on prey', 'all of you go for it'], ['Click on something else', 'choose what to do with it'], ['Right-click', 'every choice there is, for anything and any place'], ['Shift and click', 'do it after everything else'],
+  ['Tab', 'go on as another one of you'],
+  ['Hold right button', 'turn the camera'], ['Wheel', 'closer or further away'], ['V', 'the camera follows you, or is free'], ['Arrows, middle button', 'move a free camera'], ['P, 1, 2, 3', 'stop time, or let it run faster'],
   ['N', 'explore: go to the nearest place you have not seen'], ['M', 'the whole map, and what you have found'], ['Click on the round map', 'go there'],
-  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['E', 'divide or reproduce'], ['G', 'open the web of DNA'], ['O', 'settings'], ['I', 'instinct on or off'], ['P or Esc', 'menu'],
+  ['F, H, R, X, B', 'feed, hide, rest, get away, get air'], ['Q, W, T, A, S, D', 'what your mutations let you do'], ['G or E', 'open the web of DNA'], ['O', 'settings'], ['I', 'instinct on or off'], ['Esc', 'menu'],
 ];
 const controlList = () => h('details', {}, h('summary', {}, 'Controls'), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 
@@ -69,30 +70,31 @@ export function dead(o: { title: string; why: string; helps: string[]; run: Run;
       loss.extinct
         ? [h('p', {}, 'You were one of the last of your kind, and now your line has died out. A cousin that split off earlier carries on.'),
           loss.lost.length || loss.letters ? h('p', { class: 'cost' }, `Lost with you: ${list([...loss.lost.map((m) => mutation(run.lineage, m).name), ...(loss.letters ? [many(loss.letters, 'changed letter')] : [])])}.`) : null]
-        : h('p', {}, `You leave no offspring, but your siblings share your genome. ${Math.round(run.population)}% of the population is left. The smaller it gets, the fewer mutations turn up.`),
+        : h('p', {}, `You were the last one here, but relatives of yours live elsewhere and share your genes. ${Math.round(run.population)}% of them are left. When those are gone too, your line dies out.`),
       o.helps.length ? h('p', { class: 'dim' }, `Mutations that would have helped: ${o.helps.join(', ')}.`) : null,
-      h('div', { class: 'choices' }, button(loss.extinct ? 'Carry on as a cousin' : 'Carry on as a sibling', o.again, 'go'))));
+      h('div', { class: 'choices' }, button(loss.extinct ? 'Carry on as a cousin' : 'Carry on with them', o.again, 'go'))));
 }
 
-export function story(t: Transition, from: number, run: Run, go: () => void): HTMLElement & { ready: (ok: boolean) => void } {
-  const L = LINEAGES[t.to!], st = STAGES[L.stage], left = bequest(run);
-  const start = button('The world is forming', go, 'go');
-  start.disabled = true;
-  const el = h('div', { class: 'sheetpage story' },
-    h('div', { class: 'card' },
-      h('h1', {}, t.name), h('p', {}, t.story),
-      h('p', { class: 'jump' }, h('b', { style: { color: eraAt(from).color } }, ago(from)), ' to ', h('b', { style: { color: eraAt(st.from).color } }, ago(st.from))),
-      h('h2', {}, L.name), h('p', {}, L.what), h('p', { class: 'dim' }, st.crisis),
-      left ? [h('h2', {}, 'What your past left you'), left] : null,
-      h('div', { class: 'choices' }, start)),
-    new DnaLine(null).live({ line: run, view: run.lineage, picked: null }).el);
-  return Object.assign(el, {
-    ready: (ok: boolean) => {
-      start.disabled = !ok;
-      start.textContent = `Live as ${L.name}`;
-      if (ok) start.focus();
+/** The years while they run. They climb the column of time at the edge of the screen. `clear` lets them fade. */
+export function passage(): { el: HTMLElement; set: (ma: number, clear?: number) => void; fail: (again: () => void) => void } {
+  const years = h('b'), age = h('span', { class: 'age' }), el = h('div', { class: 'passage' }, h('p', {}, years, ' million years ago'), age);
+  return {
+    el,
+    set(ma, clear = 1) {
+      const { name, color } = eraAt(ma), text = Math.round(ma).toLocaleString('en-US');
+      if (years.textContent !== text) years.textContent = text;
+      if (age.textContent !== name) {
+        age.textContent = name;
+        el.style.setProperty('--c', color);
+      }
+      el.style.bottom = `${Math.min(86, Math.max(12, heightOf(ma))).toFixed(2)}%`;
+      el.style.opacity = clear.toFixed(3);
     },
-  });
+    fail(again) {
+      const note = h('div', { class: 'choices' }, h('p', {}, 'The next place could not be loaded. Check your connection.'), button('Try again', () => { note.remove(); again(); }, 'go'));
+      el.append(note);
+    },
+  };
 }
 
 function lineageTrail(run: Run): HTMLElement {

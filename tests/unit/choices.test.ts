@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actions, choices, labelOf, type Thing } from '../../src/sim/choices';
+import { actions, choices, labelOf, prey, type Thing } from '../../src/sim/choices';
 import { LINEAGE_LIST } from '../../src/sim/lineages';
 import { NOTES } from '../../src/sim/notes';
 import { SPECIES } from '../../src/sim/species';
@@ -7,8 +7,8 @@ import { layoutOf } from '../../src/sim/layout';
 import { STAGE_LIST } from '../../src/sim/stages';
 import { World } from '../../src/sim/world';
 
-const make = (lineage: ConstructorParameters<typeof World>[0]['lineage'], genome: string[] = []) => new World({ lineage, genome, seed: 5, age: 0.4 });
-const find = (w: World, id: string): Thing => {
+const make = (lineage: ConstructorParameters<typeof World>[0]['lineage'], genome: string[] = [], kin = 0) => new World({ lineage, genome, seed: 5, age: 0.4, kin });
+const find = (w: World, id: string): Extract<Thing, { kind: 'creature' }> => {
   const c = w.creatures.find((q) => q.sp.id === id)!;
   return { kind: 'creature', c, id: c.id };
 };
@@ -23,11 +23,11 @@ describe('field notes', () => {
 
 describe('choices', () => {
   it('offers to eat what fits, and explains what does not', () => {
-    const w = make('protist'), c = (find(w, 'bacterium') as Extract<Thing, { kind: 'creature' }>).c;
+    const w = make('protist'), n = make('chordate');
     expect(ids(w, find(w, 'bacterium'))[0]).toBe('eat');
     expect(labelOf(w, find(w, 'bacterium')).tone).toBe('food');
-    c.size = 3;
-    expect(choices(w, { kind: 'creature', c, id: c.id })[0]!.why).toMatch(/Too big/);
+    // Without jaws, a trilobite is too much.
+    expect(choices(n, find(n, 'trilobite'))[0]!.why).toMatch(/Too big/);
   });
   it('puts getting away first for anything that hunts you', () => {
     const w = make('protist');
@@ -41,8 +41,11 @@ describe('choices', () => {
     expect(ids(ready, find(ready, 'aerobe'))).not.toContain('eat');
   });
   it('counts the bites armour costs', () => {
-    const w = make('fish');
-    expect(labelOf(w, find(w, 'bothriolepis')).text).toMatch(/about \d+ bites/);
+    const w = make('fish'), many = make('fish', [], 9), text = (q: World) => labelOf(q, find(q, 'bothriolepis')).text;
+    expect(text(w)).toMatch(/^Prey, \d+ bites$/);
+    // Together it takes as many, but not as long.
+    expect(text(many)).toMatch(/^Prey, \d+ bites, about \d+ s for all of you$/);
+    expect(prey(w, find(w, 'bothriolepis').c)!.secs).toBeGreaterThan(3 * prey(many, find(many, 'bothriolepis').c)!.secs);
   });
   it('lets a swimmer choose the bottom, and a crawler only the way', () => {
     const f = make('fish'), a = make('animal');
@@ -50,10 +53,13 @@ describe('choices', () => {
     expect(ids(a, { kind: 'place', x: 5, y: 0, z: 5, ground: true })).toEqual(['go', 'hurry']);
   });
   it('says why an action is not possible yet', () => {
-    const w = make('luca');
-    expect(actions(w).find((a) => a.id === 'divide')!.why).toMatch(/12%/);
-    w.you.biomass = 1;
-    expect(actions(w).find((a) => a.id === 'divide')!.why).toBeUndefined();
+    const w = make('protist'), { c } = find(w, 'amoeba'), away = () => actions(w).find((a) => a.id === 'avoid')!;
+    w.creatures.splice(0, Infinity, c);
+    Object.assign(c, { x: w.you.x + 60, z: w.you.z });
+    expect(away().why).toMatch(/Nothing dangerous/);
+    c.x = w.you.x + 9;
+    expect(away()).toMatchObject({ order: { kind: 'avoid', id: c.id } });
+    expect(away().why).toBeUndefined();
   });
   it('names something to do with everything in sight, in every stage', () => {
     for (const L of LINEAGE_LIST) {

@@ -30,7 +30,7 @@ function alone(w: World, id: string, dx: number, dy = 0, dz = 0): Creature {
 }
 /** Lifts the body clear of the ground. */
 const lift = (w: World, h: number) => { w.you.y = w.layout.field.height(w.you.x, w.you.z) + h; };
-const hunt = (c: Creature) => Object.assign(c, { state: 'hunt', target: -1, timer: 9, full: 0, notice: 1.2, stamina: 1 });
+const hunt = (w: World, c: Creature) => Object.assign(c, { state: 'hunt', target: -1, mark: w.you, timer: 9, full: 0, notice: 1.2, stamina: 1 });
 
 describe('abilities', () => {
   it('belong to genes that exist, once each, and say what they cost', () => {
@@ -72,7 +72,7 @@ describe('strikes', () => {
   it('harpoons stop a hunter in its tracks, and need time to reload', () => {
     const w = make('protist', ['harpoons']), b = mind(false), a = able(w, 'harpoons');
     lift(w, 20);
-    const c = hunt(alone(w, 'ciliate', 9)), e0 = w.you.energy;
+    const c = hunt(w, alone(w, 'ciliate', 9)), e0 = w.you.energy;
     b.give({ kind: 'use', ability: a, id: c.id });
     const { events, t } = live(w, b, 3, () => c.numb > 0);
     expect(t).toBeLessThan(1);
@@ -111,7 +111,7 @@ describe('strikes', () => {
     for (const [id, gene, hunter, far] of [['chordate', 'mucus', 'anomalocaris', 6], ['cyano', 'toxin', 'host', 7]] as const) {
       const w = make(id, [gene]), b = mind(false);
       lift(w, 20);
-      const c = hunt(alone(w, hunter, far));
+      const c = hunt(w, alone(w, hunter, far));
       b.give({ kind: 'use', ability: able(w, gene) });
       const { events } = live(w, b, 0.1);
       expect(events.find((e) => e.type === 'use'), id).toMatchObject({ hits: 1 });
@@ -125,7 +125,7 @@ describe('strikes', () => {
   it('a fast start outruns ordinary swimming, away from the hunter', () => {
     const w = make('chordate', ['tailfin']), b = mind(false);
     lift(w, 20);
-    const c = hunt(alone(w, 'anomalocaris', 8)), d0 = w.dist(c, w.you);
+    const c = hunt(w, alone(w, 'anomalocaris', 8)), d0 = w.dist(c, w.you);
     c.numb = 5;
     b.give({ kind: 'use', ability: able(w, 'tailfin') });
     live(w, b, 0.5);
@@ -183,7 +183,7 @@ describe('postures', () => {
     const c = alone(w, 'anomalocaris', 34, 6);
     b.give({ kind: 'use', ability: able(w, 'enroll') });
     live(w, b, 1);
-    hunt(c);
+    hunt(w, c);
     const h = w.you.health;
     const { events } = live(w, b, 14, () => c.state === 'rest');
     expect(events.filter((e) => e.type === 'spared')).toHaveLength(1);
@@ -239,11 +239,12 @@ describe('instinct', () => {
     for (const [id, gene, hunter] of cases) {
       const w = make(id, [gene], { harm: 0.2 }), b = mind();
       const c = alone(w, hunter, 1);
-      c.x = w.you.x + w.radius(c) + w.body.radius + c.sp.sense * (id === 'animal' ? 0.15 : id === 'fish' || id === 'scorpion' ? 0.3 : 0.55);
-      hunt(c);
+      c.x = w.you.x + w.radius(c) + w.body.radius + c.sp.sense * (id === 'animal' || gene === 'harpoons' ? 0.15 : id === 'fish' || id === 'scorpion' ? 0.3 : 0.55);
+      hunt(w, c);
       let used = false;
-      live(w, b, 14, () => {
-        if (c.state !== 'hunt' && !used) hunt(c);
+      // It may dodge a few lunges before the hunter gets within reach.
+      live(w, b, 40, () => {
+        if (c.state !== 'hunt' && !used) hunt(w, c);
         used ||= (w.cool.get(gene) ?? 0) > 0 || w.posture?.id === gene;
         return used;
       });
@@ -252,7 +253,7 @@ describe('instinct', () => {
   });
   it('opens up again once it is safe', () => {
     const w = make('arthropod', ['enroll'], { harm: 0.2 }), b = mind();
-    const c = hunt(alone(w, 'anomalocaris', 12));
+    const c = hunt(w, alone(w, 'anomalocaris', 12));
     live(w, b, 14, () => w.fold === 1);
     expect(w.fold).toBe(1);
     w.replace(c);

@@ -2,7 +2,7 @@ import type { Icon } from '../sim/choices';
 import { svg } from './dom';
 
 /** Line drawings on a 24 by 24 grid. Things that belong together share a shape: a ring is a body. */
-const D: Record<Icon | 'pause' | 'play' | 'fast' | 'faster' | 'menu' | 'close' | 'follow-cam' | 'behind-cam' | 'free-cam', string> = {
+const D: Record<Icon | 'huddle' | 'pause' | 'play' | 'fast' | 'faster' | 'menu' | 'close' | 'follow-cam' | 'behind-cam' | 'free-cam', string> = {
   go: 'M12 3v13.5M8.6 13.2l3.4 3.4 3.4-3.4M5 17.6c0 1.9 3.1 3.4 7 3.4s7-1.5 7-3.4',
   hurry: 'M4.5 5.5 11 12l-6.5 6.5M12.5 5.5 19 12l-6.5 6.5',
   eat: 'M17.4 6.2A8.2 8.2 0 1 0 17.4 17.8L11.4 12zM20.4 12h.1',
@@ -40,6 +40,7 @@ const D: Record<Icon | 'pause' | 'play' | 'fast' | 'faster' | 'menu' | 'close' |
   swap: 'M2.4 12a3.7 3.7 0 1 0 7.4 0a3.7 3.7 0 1 0-7.4 0M14.2 12a3.7 3.7 0 1 0 7.4 0a3.7 3.7 0 1 0-7.4 0M8.4 6.6c2.2-1.7 5-1.7 7.2 0M8.4 17.4c2.2 1.7 5 1.7 7.2 0',
   explore: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M16.2 7.8l-2.5 5.9-5.9 2.5 2.5-5.9z',
   map: 'M3 6.6 9 4l6 2.6L21 4v13.4L15 20l-6-2.6L3 20zM9 4v13.4M15 6.6V20',
+  huddle: 'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M3 3l4.4 4.4M7.6 3.6v4h-4M21 3l-4.4 4.4M16.4 3.6v4h4M3 21l4.4-4.4M7.6 20.4v-4h-4M21 21l-4.4-4.4M16.4 20.4v-4h4',
   pause: 'M8 5v14M16 5v14',
   play: 'M8 5.2v13.6L18.6 12z',
   fast: 'M4 6v12l8-6zM12.4 6v12l8-6z',

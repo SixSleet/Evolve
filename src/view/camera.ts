@@ -28,6 +28,8 @@ export class ChaseCamera {
   free = false;
   /** While following, swings round until it looks where the body is heading. */
   behind = false;
+  /** Seconds in which it backs off or comes closer without haste, for example after a birth. */
+  calm = 0;
   /** Seconds left of the view the player just turned to. */
   private held = 0;
   /** Point a free camera looks at, view coordinates. */
@@ -51,10 +53,10 @@ export class ChaseCamera {
     return out.set(Math.cos(this.yaw) * c, Math.sin(p), Math.sin(this.yaw) * c);
   }
 
-  /** Forget the old position, for example after a birth. */
-  cut(): void {
+  /** Forgets the old position. With `steady` it goes on looking from the same angle. */
+  cut(steady = false): void {
     this.at.x = NaN;
-    this.climb = NaN;
+    if (!steady) this.climb = NaN;
     this.shift = this.aside;
     this.rise = this.above;
   }
@@ -69,6 +71,7 @@ export class ChaseCamera {
     this.pitch = cl(this.pitch - dy, -1.45, 1.2);
   }
   scale(k: number): void {
+    this.calm = 0;
     this.zoom = cl(this.zoom * k, 0.7, FAR / this.close);
   }
   setFree(on: boolean): void {
@@ -101,6 +104,7 @@ export class ChaseCamera {
     return Math.min(1, (this.close / Math.max(0.1, this.dist)) ** 1.35);
   }
 
+  /** `target` is what the lens follows. */
   update(w: World, target: THREE.Vector3, framing: { distance: number; lift: number; tilt?: number }, dt: number, time: number): void {
     const { camera, origin } = this;
     const size = w.traits.size, micro = w.stage.micro, field = w.layout.field;
@@ -153,7 +157,8 @@ export class ChaseCamera {
     this.climb += (rise - this.climb) * (1 - Math.exp(-dt * (rise > this.climb ? 6 : 1.5)));
     this.along(this.climb, f);
 
-    this.dist += (want - this.dist) * (1 - Math.exp(-dt * 7));
+    this.calm = Math.max(0, this.calm - dt);
+    this.dist += (want - this.dist) * (1 - Math.exp(-dt * (7 - 5.4 * Math.min(1, this.calm))));
     this.shift += (this.aside - this.shift) * (1 - Math.exp(-dt * 4));
     this.rise += (this.above - this.rise) * (1 - Math.exp(-dt * 4));
 
@@ -179,7 +184,8 @@ export class ChaseCamera {
     camera.updateMatrixWorld();
     const seen = camera.position.distanceTo(this.free ? origin : target);
     this.focus = Math.max(0.2, seen - size * (micro ? 0.8 : 0.12));
-    globals.uCut.value.set(target.x, target.y, target.z, Math.max(size * (micro ? 1.9 : 0.62), camera.position.distanceTo(target) * 0.1));
+    // Nothing stands between the lens and the family.
+    globals.uCut.value.set(target.x, target.y, target.z, Math.max(size * (micro ? 1.9 : 0.62), size * w.flock.loose * (micro ? 0.85 : 0.5), camera.position.distanceTo(target) * 0.1));
   }
 
   /** The lens is either under water or above it, never cut by the surface. */

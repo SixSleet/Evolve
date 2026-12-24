@@ -168,14 +168,44 @@ export class Sound {
   }
 
   private lastEat = 0;
-  eat(big: boolean): void {
-    const now = performance.now();
-    if (!big && now - this.lastEat < 70) return;
+  /** The hungrier they get for more, the higher it sounds. What the others eat is heard from further away. */
+  eat(big: boolean, frenzy = 0, mine = true): void {
+    const now = performance.now(), lift = 1 + 0.75 * frenzy, level = mine ? 1 : 0.42;
+    if (!big && now - this.lastEat < 45) return;
     this.lastEat = now;
     if (big) {
-      this.tone(210, 70, 0.32, 0.3);
-      this.hiss(500, 1.5, 0.22, 0.6);
-    } else this.tone(420 + Math.random() * 260, 760 + Math.random() * 300, 0.09, 0.06);
+      this.tone(210 * lift, 70 * lift, 0.32, 0.3 * level);
+      this.hiss(500 * lift, 1.5, 0.22, 0.6 * level);
+    } else this.tone((420 + Math.random() * 160) * lift, (760 + Math.random() * 200) * lift, 0.09, 0.065 * level);
+  }
+  /** One more of you. Many in a row make a tune. */
+  born(n: number): void {
+    const f = 262 * 2 ** ([0, 2, 4, 7, 9][n % 5]! / 12);
+    this.tone(f * 0.62, f, 0.13, 0.13);
+    this.tone(f * 2, f * 2.02, 0.28, 0.035, 'sine', 0.07);
+    this.hiss(620, 1.2, 0.1, 0.22);
+  }
+  /** One less. */
+  fell(led: boolean): void {
+    this.tone(240, 88, 0.36, led ? 0.26 : 0.13);
+    this.hiss(420, 0.8, 0.22, led ? 0.6 : 0.28);
+  }
+  /** Something large holds its breath, for as long as it takes aim. */
+  poise(): void {
+    this.tone(64, 205, 0.84, 0.24, 'triangle');
+    this.tone(66, 214, 0.84, 0.16, 'triangle');
+    this.hiss(240, 0.7, 0.8, 0.2);
+  }
+  /** All of them, in every direction. */
+  scatter(): void {
+    this.hiss(1900, 0.5, 0.34, 0.85);
+    this.tone(330, 130, 0.2, 0.13);
+  }
+  /** Something far larger than you goes down. */
+  felled(): void {
+    this.tone(74, 36, 0.8, 0.42);
+    this.hiss(240, 0.6, 0.7, 0.8);
+    [196, 293.7, 392, 493.9].forEach((f, i) => this.tone(f, f * 1.003, 1.9, 0.075, 'sine', 0.14 + i * 0.07));
   }
   hurt(k: number): void {
     this.tone(130, 48, 0.35, 0.18 + 0.25 * k);
@@ -220,10 +250,6 @@ export class Sound {
   discover(): void {
     [196, 293.7, 440, 587.3].forEach((f, i) => this.tone(f, f * 1.003, 2.6, 0.075, 'sine', i * 0.17));
     this.hiss(420, 0.6, 1.8, 0.3);
-  }
-  divide(): void {
-    this.tone(95, 190, 0.9, 0.24);
-    this.hiss(320, 1, 0.8, 0.5);
   }
   death(): void {
     [146.8, 138.6, 110].forEach((f, i) => this.tone(f, f * 0.94, 2.6, 0.14, 'sine', i * 0.28));

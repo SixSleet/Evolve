@@ -2,7 +2,9 @@
 
 **Play it in your browser: https://sixsleet.github.io/Evolve/**
 
-A browser game about the evolution of life. You start as a single cell at a hydrothermal vent, 4.2 billion years ago. Every time you reproduce, your DNA is copied with a few mistakes, and you choose which ones to keep. They all lie in one web of DNA, from the first cell to birds, trees and spiders. Most are small. A few decide what you become, and close other ways for good. Every one of them, from the very first, changes what your line can turn into billions of years later.
+A browser game about the evolution of life. You start as a single cell at a hydrothermal vent, 4.2 billion years ago. After a few seconds it divides, and from then on you are both of them: a swarm that feeds, fights and flees as one. Later that swarm grows together into the first body, and as a fish you lead a shoal.
+
+Every birth copies your DNA with a few mistakes, and you choose where they lead. They all lie in one web of DNA, from the first cell to birds, trees and spiders. Most are small. A few decide what you become, and close other ways for good. Every one of them, from the very first, changes what your line can turn into billions of years later.
 
 Runs entirely in the browser with WebGL 2. No server, no account, no tracking. Progress is saved on your own machine.
 
@@ -17,9 +19,22 @@ npm test         # tests of the simulation, the behaviour and the web of DNA
 npm run test:e2e # plays the built game with a real mouse (needs Playwright)
 ```
 
-## What is playable
+## You play the whole family
 
-| Stage | Time | You can be |
+- **Births never stop the game.** Every daughter stays with you: up to 32 cells, 24 early chordates, 20 fish, 8 of the first four-legged animals. You lead them with the mouse, and everything they do, they do together
+- **You go on for as long as one of you is left.** When the one you lead is eaten, you are its sister. Only when all of you are gone do relatives elsewhere take over
+- **Together you bring down what is far larger than any of you**, the hunters that used to eat you included. Click one, and everyone bites. Its menu says first how many bites that takes
+- **A hunter shows where it is going to strike**: a red lane that fills up. Swim out of it, or hold Space so that all of you draw close and let go: you burst apart, and it bites into nothing
+- **Other families of cells** live there too. Cells that touch poison each other, and usually the side with more of them wins. The losers leave food, two mutations and sometimes a gene. Attack when you are more, stay close or lead everyone away when you are fewer
+- **Births bring the mutations.** The first birth brings the first one, later ones take more. Pick one of three goals in the corner, or any spot in the web, and every new mutation goes there by itself
+
+Real families of cells do all of this. Algae that a flagellate feeds on turn into [colonies of eight within a hundred generations](https://bvbvf1.bib-bvb.de/vufind/PrimoRecord/cdi_proquest_miscellaneous_16518616), and cholera bacteria [stab their neighbours and take up the DNA that spills out](https://infoscience.epfl.ch/items/f2423201-c065-4620-a9a8-4681e8b9eca3).
+
+## Where and when
+
+There are no levels. When your line has what it takes and you have done what the step asks for, the water around you changes, millions of years pass, and all of you go on in the next body.
+
+| Place | Time | You can be |
 | --- | --- | --- |
 | Hydrothermal vent | 4,200 million years ago | LUCA |
 | Microbial mat | 2,450 million years ago | Asgard archaeon, cyanobacterium |
@@ -37,9 +52,11 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | --- | --- |
 | Hold the left button | It swims after the pointer: up on the screen is up in the water. Press twice and hold, or add Shift, to hurry |
 | Click in the water or on the ground | Go there and stay there. Double-click to hurry |
-| Click on food | Fetch it |
-| Click on something | A menu opens around it: eat it, follow it, keep away from it, hide behind it, ask what it is |
-| Right-click | More choices, for any place |
+| Click on food, prey or weaker rivals | All of you go for it |
+| Click on something else | A menu opens around it: attack it, follow it, keep away from it, hide behind it, ask what it is |
+| Right-click | The menu for anything: a place, food, one of your sisters |
+| Hold Space, or the first button | All of you draw close. Let go, and you burst apart |
+| Tab, or a capsule at the bottom left | Go on as another one of you |
 | Shift and click | Do it after everything else |
 | Strip on the right edge | Rise or dive |
 | Hold the right button and move | Turn the camera |
@@ -47,7 +64,7 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | Follow, Behind, Free (bottom right) | The camera stays on your body, stays on it and turns with it, or goes where you put it |
 | V | Switches between a camera on your body and a free one |
 | Arrow keys or middle button | Move a free camera |
-| Space, 1, 2, 3 | Stop time, or let it run faster. You can give orders while time stands still |
+| P, 1, 2, 3 | Stop time, or let it run faster. You can give orders while time stands still |
 | N | Explore: go to the nearest place or gene you have not found yet |
 | Round map (bottom right) | Click it to go there. It turns with the camera |
 | C | Do something about what is going on: go there, hide, swim up |
@@ -55,18 +72,17 @@ Made for a PC with a mouse. You point at things and choose what to do; your body
 | ? and DNA signs at the edge | Click one to go to what it stands for |
 | F, H, R, X, B | Feed, hide, rest, get away, get air |
 | Q, W, T, A, S, D | What your mutations let you do: fire poison darts, roll up, sting, dig in, light up a scent trail. The buttons appear once you carry the gene |
-| E | Divide or reproduce, when fully grown |
-| G | Open the web of DNA: look around, and set yourself a goal |
+| G or E | Open the web of DNA: take what births have brought, look around, and set yourself a goal |
 | I | Instinct on or off. With instinct on, it runs from hunters, leaves harmful water and eats what comes close, without being told |
 | O | Settings |
-| P or Esc | Menu |
+| Esc | Menu |
 
 ## Places to find
 
-Every stage has five landmarks that really exist or are known from fossils, 35 in all: a forest of aragonite needles at the vent, garnets in the sand, a reef of cup sponges, a sunken trunk hung with sea lilies, a hot spring that turns plants into stone. They lie somewhere else for every new line, and the map stays blank until you have been there.
+Every place on the way has five landmarks that really exist or are known from fossils, 35 in all: a forest of aragonite needles at the vent, garnets in the sand, a reef of cup sponges, a sunken trunk hung with sea lilies, a hot spring that turns plants into stone. They lie somewhere else for every new line, and the map stays blank until you have been there.
 
-- **Places**: the first of your line to reach one finds room for more of its kind. More offspring means more mutations: two more for the next division
-- **Loose DNA** (as a cell): the chromosome of a burst neighbour. Stay with it and you take up a gene, as bacteria do
+- **Places**: the first of your line to reach one finds room for more of its kind. More offspring means more mutations: two of them at once
+- **Loose DNA** (as a cell): the chromosome of a burst neighbour. Stay with it and all of you take up a gene, as bacteria do
 - **Strangers of your kind** (as an animal): mate with one, and your young get a gene your own line never had
 
 ## Things that happen
@@ -92,7 +108,7 @@ All of evolution lies in one web: 1,024 spots, held together by strands of DNA. 
 | **Body plans** | 12 | What you can be, from the first cell to the first four-legged animal |
 | **Living groups** | 25 | Where a line can end, from hot spring microbes to reptiles, birds and mammals |
 
-Every time you reproduce, two to seven mutations turn up that are worth something, more when there are many of your kind. Each one takes you to one spot next to those you have. What you do not use is kept. Nothing is final until you press "Live on", and your body in the corner shows at once what you would look like.
+Each mutation takes you to one spot next to those you have. With a goal set, new ones go there by themselves while you play. Without one they are kept until you open the web. There you can try things out and give them back: your body in the corner shows at once what you would look like, and "Pass them on" makes it real for all of you.
 
 | | |
 | --- | --- |
@@ -114,7 +130,7 @@ Each spot belongs to one of nine gene families: senses, movement, cover, energy,
 - **which class is out of reach** (never the only way on)
 - **which species you turn into**: 147 real ones, from a heat-loving microbe to the barn owl. The ones you have found are kept in a list on the title page
 
-Old genes count for more than new ones. Select a mutation and the panel says at once what it changes later on: exchanging a single gene of the first cell alters a class in more than 80% of all lines and the final species in more than half.
+Old genes count for more than new ones. Select a mutation and the panel says at once what it changes later on: exchanging a single gene of the first cell alters a class in more than 80% of all lines and the final species in more than half. The line under your name says what you are on course to become, and changes with every choice.
 
 ## Classes
 

@@ -18,14 +18,15 @@ export function daytime(c: Clock, spec: WaterSpec, base: Omit<WaterSpec, 'sun' |
   const side = Math.sqrt(1 - h * h);
   spec.sun = night ? [-0.6 * side, h, 0.8 * side] : [Math.cos(a) * side * 0.85, h, (-0.35 - 0.4 * (1 - Math.abs(Math.cos(a)))) * side];
   warm.setRGB(1, 1, 1).lerp(DUSK, (1 - smooth(0.08, 0.62, c.sun)) * 0.8);
-  if (night) spec.sunColor.copy(base.sunColor).multiply(MOON).multiplyScalar(0.05 * smooth(-0.03, -0.3, c.sun));
+  if (night) spec.sunColor.copy(base.sunColor).multiply(MOON).multiplyScalar(0.15 * smooth(-0.03, -0.3, c.sun));
   else spec.sunColor.copy(base.sunColor).multiply(warm).multiplyScalar(day);
-  const amb = 0.05 + 0.95 * glow;
+  // Brighter than a real night: you have to see who is coming.
+  const amb = 0.16 + 0.84 * glow;
   spec.deep.copy(base.deep).multiplyScalar(amb);
   spec.up.copy(base.up).multiplyScalar(amb);
   if (!night) spec.up.multiply(warm.lerp(WHITE, 0.45));
-  spec.skyTop.copy(base.skyTop).multiplyScalar(0.02 + 0.98 * glow);
-  spec.skyLow.copy(base.skyLow).multiplyScalar(0.02 + 0.98 * glow);
+  spec.skyTop.copy(base.skyTop).multiplyScalar(0.07 + 0.93 * glow);
+  spec.skyLow.copy(base.skyLow).multiplyScalar(0.07 + 0.93 * glow);
   if (!night) spec.skyLow.multiply(warm);
   return { amb, glow };
 }

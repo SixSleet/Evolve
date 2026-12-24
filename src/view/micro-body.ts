@@ -29,6 +29,8 @@ export interface Satellite {
   color: THREE.Color;
   core: THREE.Color;
   density: number;
+  /** Tells its grain from that of the others, 0..1. */
+  seed?: number;
 }
 
 export interface MicroBody {
@@ -44,6 +46,8 @@ export interface MicroBody {
   scale: number;
   /** Rolls around its long axis while swimming. */
   spin: number;
+  /** How it multiplies: a cell splits, a thread breaks, a ball or a clump lets go of a small one. */
+  way: 'split' | 'break' | 'bud';
 }
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
@@ -128,7 +132,7 @@ function furnish(b: MicroBody, rng: Rng, o: { mito: number; vesicles: number; ch
   for (let i = 0; i < o.lipid; i++) put(ORGANELLE.lipid, rng.range(0.06, 0.1), C(1, 0.88, 0.45), 1);
 }
 
-const blank = (form: CellForm): MicroBody => ({ form, organelles: [], hairs: [], others: [], pods: 0, at: V(0, 0, 0), scale: 1, spin: 1 });
+const blank = (form: CellForm): MicroBody => ({ form, organelles: [], hairs: [], others: [], pods: 0, at: V(0, 0, 0), scale: 1, spin: 1, way: 'split' });
 
 function prokaryote(lineage: 'luca' | 'archaeon' | 'cyano', has: (id: string) => boolean, rng: Rng): MicroBody {
   const f = defaultForm();
@@ -235,6 +239,7 @@ function prokaryote(lineage: 'luca' | 'archaeon' | 'cyano', has: (id: string) =>
     if (has('leaky')) for (let i = 0; i < 6; i++) b.others.push({ pos: V(rng.gauss(), rng.gauss(), rng.gauss()).normalize().multiplyScalar(rng.range(1.25, 1.7)), axis: X.clone(), radius: 0.08, half: 0, color: C(1, 0.95, 0.8), core: C(1, 1, 0.9), density: 0.4 });
     if (has('filament') || has('nitrogen')) {
       b.spin = 0;
+      b.way = 'break';
       const n = has('filament') ? 7 : 3;
       for (let i = 1; i <= n; i++) {
         const fix = has('nitrogen') && i === 2;
@@ -251,7 +256,7 @@ function prokaryote(lineage: 'luca' | 'archaeon' | 'cyano', has: (id: string) =>
   return b;
 }
 
-function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rng: Rng, cells: number): MicroBody {
+function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rng: Rng): MicroBody {
   const f = defaultForm();
   const b = blank(f);
   f.nucleoid = 0;
@@ -342,6 +347,7 @@ function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rn
     if (has('rolling')) {
       // A hollow ball of cells with daughters inside.
       b.spin = 0.35;
+      b.way = 'bud';
       const n = 90;
       b.scale = 0.2;
       b.at.set(0.95, 0, 0);
@@ -357,6 +363,7 @@ function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rn
       const n = has('apical') ? 13 : thread ? 7 : 7;
       b.scale = thread ? 0.62 : 0.6;
       b.spin = 0;
+      b.way = thread ? 'break' : 'bud';
       for (let i = 1; i <= n; i++) {
         if (!thread) {
           const a = i * 2.4, y = 1 - (2 * i) / (n + 1), r = Math.sqrt(1 - y * y);
@@ -371,28 +378,15 @@ function eukaryote(lineage: 'protist' | 'alga', has: (id: string) => boolean, rn
       }
     }
   }
-  if (cells > 1) {
-    // A rosette: every cell faces outwards, whips on the outside.
-    b.scale = 1 / Math.cbrt(cells) ** 0.85;
-    const R = 1 - b.scale * 0.35;
-    b.at.set(R, 0, 0);
-    b.spin = 0;
-    const own = b.hairs.filter((q) => q.mode === 1)[0];
-    for (let i = 1; i < cells; i++) {
-      const y = 1 - (2 * i) / cells, r = Math.sqrt(Math.max(0, 1 - y * y)), a = i * 2.39996;
-      const p = V(y, Math.cos(a) * r, Math.sin(a) * r);
-      b.others.push({ pos: p.clone().multiplyScalar(R), axis: p.clone(), radius: b.scale * 0.98, half: f.halfAxis, color: f.tint.clone().multiplyScalar(1.1), core: C(1, 0.62, 0.38), density: 0.75 });
-      if (own) b.hairs.push(hair(p.clone().multiplyScalar(R + b.scale * 1.15).sub(b.at).divideScalar(b.scale), p, { mode: 1, length: own.length * 0.8, radius: own.radius, amp: own.amp, waves: own.waves, rate: own.rate, idle: own.idle, phase: i * 1.7, color: own.color }));
-    }
-  }
   return b;
 }
 
-export function microBody(lineage: LineageId, genome: readonly string[], cells = 1): MicroBody {
+export function microBody(lineage: LineageId, genome: readonly string[]): MicroBody {
   const has = (id: string) => genome.includes(id);
   const rng = new Rng(91);
-  if (lineage === 'luca' || lineage === 'archaeon' || lineage === 'cyano') return prokaryote(lineage, has, rng);
-  return eukaryote(lineage === 'alga' ? 'alga' : 'protist', has, rng, cells);
+  const b = lineage === 'luca' || lineage === 'archaeon' || lineage === 'cyano' ? prokaryote(lineage, has, rng) : eukaryote(lineage === 'alga' ? 'alga' : 'protist', has, rng);
+  b.others.forEach((o, i) => (o.seed = (i * 0.618) % 1));
+  return b;
 }
 
 /** Bodies of the large neighbours. */
@@ -400,12 +394,12 @@ export function neighbour(id: string, seed: number): MicroBody {
   const rng = new Rng(seed);
   const has = (list: string[]) => (g: string) => list.includes(g);
   if (id === 'flagellate') {
-    const b = eukaryote('protist', has(['whip', 'mouth']), rng, 1);
+    const b = eukaryote('protist', has(['whip', 'mouth']), rng);
     b.form.tint = C(0.9, 0.78, 0.62);
     return b;
   }
   if (id === 'ciliate') {
-    const b = eukaryote('protist', has(['cilia', 'mouth', 'lysosome', 'mitochondria']), rng, 1);
+    const b = eukaryote('protist', has(['cilia', 'mouth', 'lysosome', 'mitochondria']), rng);
     b.form.halfAxis = 0.8;
     b.form.tint = C(0.8, 0.84, 0.72);
     b.form.density = 0.42;
@@ -419,7 +413,7 @@ export function neighbour(id: string, seed: number): MicroBody {
     return b;
   }
   if (id === 'amoeba') {
-    const b = eukaryote('protist', has(['pseudopods', 'lysosome', 'mitochondria', 'cyst']), rng, 1);
+    const b = eukaryote('protist', has(['pseudopods', 'lysosome', 'mitochondria', 'cyst']), rng);
     b.form.halfAxis = 0.3;
     b.form.flatten = 0.35;
     b.form.density = 0.4;
@@ -428,7 +422,7 @@ export function neighbour(id: string, seed: number): MicroBody {
     return b;
   }
   // The host: an early cell with a nucleus and mitochondria, on the prowl.
-  const b = eukaryote('protist', has(['pseudopods', 'whip', 'lysosome', 'mitochondria']), rng, 1);
+  const b = eukaryote('protist', has(['pseudopods', 'whip', 'lysosome', 'mitochondria']), rng);
   b.form.tint = C(0.92, 0.8, 0.7);
   return b;
 }

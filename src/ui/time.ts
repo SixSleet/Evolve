@@ -29,6 +29,9 @@ export const eraAt = (ma: number): Era => ERAS.find((e) => ma <= e.from && ma >=
 const TOTAL = ERAS[0]!.from;
 export const ago = (ma: number): string => `${Math.round(ma >= 1000 ? Math.round(ma / 10) * 10 : ma).toLocaleString('en-US')} million years ago`;
 
+/** Where a year is in the column, percent from the bottom. */
+export const heightOf = (ma: number): number => (1 - ma / TOTAL) * 100;
+
 /** All of Earth's time with life in it, drawn to scale. Oldest at the bottom, as in the rock. */
 export class Column {
   readonly el: HTMLElement;
@@ -39,7 +42,7 @@ export class Column {
       [...ERAS].reverse().map((e) => h('b', { title: e.name, style: { flex: String(e.from - e.to), background: e.color } })), this.mark);
   }
   set(ma: number): void {
-    this.mark.style.bottom = `${(1 - ma / TOTAL) * 100}%`;
+    this.mark.style.bottom = `${heightOf(ma)}%`;
   }
 }
 

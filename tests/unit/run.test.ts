@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CLASSES, classOf } from '../../src/sim/classes';
 import { ENDINGS, LINEAGES, LINEAGE_LIST } from '../../src/sim/lineages';
-import { aimOf, conceive, cross, die, legacyOf, load, newRun, openRoads, parse, readyRoads, reproduce, roadsClosedBy, save, spent, stay, stayedAs, yearOf, type Run, type Store } from '../../src/sim/run';
+import { aimOf, bear, births, cross, die, legacyOf, load, newRun, openRoads, parse, part, readyRoads, roadsClosedBy, save, spent, spread, stay, stayedAs, yearOf, type Run, type Store } from '../../src/sim/run';
 import { TREES } from '../../src/sim/trees';
 import { Rng } from '../../src/core/rng';
 import { nextSteps } from '../../src/sim/web/rules';
@@ -18,29 +18,58 @@ describe('a line of descent', () => {
   let run = newRun(7);
   beforeEach(() => (run = newRun(7)));
 
-  it('brings mutations once for each generation', () => {
-    const n = conceive(run, 1);
-    expect(n).toBeGreaterThanOrEqual(2);
-    expect(conceive(run, 1)).toBe(n);
-    reproduce(run);
-    expect(run).toMatchObject({ points: n, ripe: false, generation: 1 });
-    expect(conceive(run, 1)).toBeGreaterThan(n);
+  /** Births until there has been one more mutation. */
+  const wait = (r: Run, variety = 1): number => {
+    for (let n = 1; n < 200; n++) if (bear(r, variety)) return n;
+    throw new Error('it never came');
+  };
+
+  it('has its first mutation with the first birth, and later ones less and less often', () => {
+    for (const { id, brood } of LINEAGE_LIST) {
+      const r = { ...newRun(7), lineage: id }, waits = Array.from({ length: 24 }, () => wait(r));
+      expect(waits[0], id).toBe(1);
+      for (let i = 1; i < waits.length; i++) expect(waits[i], `${id} ${i}`).toBeGreaterThanOrEqual(waits[i - 1]! - 1);
+      // It never becomes hopeless.
+      expect(Math.max(...waits), id).toBeLessThanOrEqual(Math.ceil(brood * 1.6));
+      expect(r.points).toBe(24);
+    }
   });
 
-  it('brings more of them to larger populations, and to those that copy badly', () => {
-    const many = (population: number, variety = 1) => conceive({ ...newRun(3), population }, variety);
-    expect(many(100)).toBeGreaterThan(many(12));
-    expect(many(60, 1.7)).toBeGreaterThan(many(60));
+  it('waits no longer after a mutation has been used than before', () => {
+    const n = { ...run, points: 3 }, used = { ...run, letters: ['a', 'b', 'c'] };
+    expect(births(n)).toBe(births(used));
+    // What a body plan starts with does not count.
+    expect(births({ ...run, genome: ['granules', 'skeleton'], born: 2 })).toBe(births(run));
   });
 
-  it('refuses steps that lead nowhere, that are too far, or that are not paid for', () => {
+  it('changes faster if it copies badly', () => {
+    const many = (variety: number) => {
+      const r = newRun(3);
+      for (let i = 0; i < 60; i++) bear(r, variety);
+      return r.points;
+    };
+    expect(many(1.7)).toBeGreaterThan(many(1));
+  });
+
+  it('takes one step for each mutation, and refuses what leads nowhere, is too far, or is not paid for', () => {
     run.points = 9;
-    expect(() => reproduce(run, ['mutator_x'])).toThrow();
+    const [first] = nextSteps(run) as [string];
+    spread(run, [first]);
+    expect(run).toMatchObject({ points: 8, generation: 1 });
+    expect(() => spread(run, ['mutator_x'])).toThrow();
     const deep = TREES.luca.nodes.find((n) => n.needs?.length)!;
-    expect(() => reproduce(run, [deep.id])).toThrow();
-    expect(() => reproduce(run, ['granules'])).toThrow();
+    expect(() => spread(run, [deep.id])).toThrow();
+    expect(() => spread(run, ['granules'])).toThrow();
     run.points = 0;
-    expect(() => reproduce(run, [nextSteps(run)[0]!])).toThrow();
+    expect(() => spread(run, [nextSteps(run)[0]!])).toThrow();
+  });
+
+  it('grows with everyone who leaves to live elsewhere, within limits', () => {
+    run.population = 50;
+    part(run, 5);
+    expect(run.population).toBe(58);
+    part(run, 500);
+    expect(run.population).toBe(100);
   });
 
   it('dies out when too many die in a row, and falls back to an earlier genome', () => {
@@ -91,7 +120,9 @@ describe('a line of descent', () => {
   it('survives saving, and rejects damaged saves', () => {
     const store = new Memory();
     grow(run, 'granules');
-    conceive(run, 1);
+    do bear(run);
+    while (!run.births);
+    run.kin = 9;
     run.aim = 'fish/';
     save(run, store);
     expect(load(store)).toEqual(run);

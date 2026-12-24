@@ -120,6 +120,12 @@ const draw = (name: string): SVGSVGElement => {
   const [id, turn] = name.split('@');
   return svg('svg', { viewBox: '0 0 512 512', class: 'glyph', 'aria-hidden': 'true' }, svg('use', { href: `${sheet}#${id}`, ...(turn ? { transform: `rotate(${turn} 256 256)` } : {}) }));
 };
+/** Out of sight on the page from the start. The browser keeps the sheet for as long as something on the page uses it, so later drawings are there at once. */
+export function keepGlyphs(): SVGSVGElement {
+  const el = draw('dna1');
+  el.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none';
+  return el;
+}
 export const glyph = (lineage: LineageId, id: string): SVGSVGElement => draw(GLYPHS[lineage][id] ?? 'dna1');
 export const strandGlyph = (f: Family): SVGSVGElement => draw(STRANDS[f]);
 export const endGlyph = (id: EndingId): SVGSVGElement => draw(ENDS[id]);

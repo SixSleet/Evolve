@@ -15,11 +15,10 @@ export async function create({ pipeline, camera, params }: LabContext): Promise<
   const num = (k: string, d: number) => Number(params.get(k) ?? d);
   const lineage = (params.get('l') ?? 'luca') as LineageId;
   const genome = (params.get('g') ?? '').split(',').filter(Boolean);
-  const w = new World({ lineage, genome, seed: num('seed', 5), age: num('age', 0.3), start: num('day', 0.42), harm: 0 });
+  const w = new World({ lineage, genome, seed: num('seed', 5), age: num('age', 0.3), start: num('day', 0.42), harm: 0, kin: num('kin', 0) });
   const rng = new Rng(9), bot = new Bot(() => rng.next());
   bot.goal = LINEAGES[lineage].transitions[0]!.id;
   for (let i = 0; i < num('warm', 6) * 60; i++) w.step(num('still', 0) ? idle() : bot.act(w));
-  if (params.has('cells')) for (w.stayTogether(); w.you.cells < num('cells', 1); ) { w.you.biomass = 1; w.step(idle()); }
   if (params.has('px')) Object.assign(w.you, { x: num('px', 0), z: num('pz', 0) });
   if (params.has('h')) w.you.y = w.layout.field.height(w.you.x, w.you.z) + num('h', 2);
   if (params.has('near')) {
@@ -63,9 +62,9 @@ export async function create({ pipeline, camera, params }: LabContext): Promise<
   return {
     frame(t, dt) {
       if (num('live', 0)) w.step(bot.act(w));
-      const mood = { lag: 0, time: t, dt, divide: num('divide', 0), pain: num('pain', 0), painTint: pain };
+      const mood = { lag: 0, time: t, dt, pain: num('pain', 0), painTint: pain };
       view.update(w, camera, mood);
-      for (let i = 0; i < 3; i++) cam.update(w, view.pos, view.framing, 1, t);
+      for (let i = 0; i < 3; i++) cam.update(w, view.centre, view.framing, 1, t);
       if (seen) {
         const at = new THREE.Vector3(view.pos.x + wrap(seen.x - w.you.x, w.tile), seen.y + num('up', 0) * seen.size, view.pos.z + wrap(seen.z - w.you.z, w.tile));
         camera.position.copy(at).add(eye);

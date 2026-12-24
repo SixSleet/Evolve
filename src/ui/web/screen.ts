@@ -1,6 +1,6 @@
 /**
- * The web of DNA on the whole screen. Between generations it is where the mutations that turned up are put to use,
- * at any other time it is there to look around and to set a goal.
+ * The web of DNA on the whole screen: to look around, to set a goal that new mutations go to by themselves,
+ * and to put those that are waiting to use by hand.
  */
 import { ABILITIES } from '../../sim/abilities';
 import { CLASSES, classOf, classTo } from '../../sim/classes';
@@ -21,14 +21,13 @@ import { bequest, chip, HUE, laterOn, lineAt, list } from '../line';
 import { price } from '../skills';
 import { ago } from '../time';
 import { LEAST, Mark, Painter, type Lens } from './painter';
-import { changes, effect, KIND, many, strand } from './words';
+import { changes, effect, inline, KIND, many, strand } from './words';
 
 export interface WebHooks {
   /** Show this body in the window of the panel. */
   preview(genome: readonly string[], small: readonly Fx[]): void;
-  /** Hand the genome on with these changes, in this order. */
+  /** The player is done here and has taken these steps, in this order. */
   live(steps: string[]): void;
-  close(): void;
   /** Take the next great step now, with the body that is alive. */
   leave(): void;
   aim(key: string | null): void;
@@ -112,8 +111,6 @@ export class WebScreen {
   private steps: string[] = [];
   private free = new Map<string, string>();
   private pheno!: Phenotype;
-  private choosing = true;
-  private gained: readonly string[] = [];
   private at!: Standing;
   private picked: string | null = null;
   private under: string | null = null;
@@ -180,8 +177,8 @@ export class WebScreen {
 
   // --- opening and closing ------------------------------------------------------------------------
 
-  open(run: Run, phenotype: Phenotype, choosing: boolean, gained: readonly string[] = []): void {
-    Object.assign(this, { run, pheno: phenotype, choosing, gained, steps: [], picked: null, under: null, ring: null, family: null });
+  open(run: Run, phenotype: Phenotype): void {
+    Object.assign(this, { run, pheno: phenotype, steps: [], picked: null, under: null, ring: null, family: null });
     this.query.value = '';
     this.prepare();
     if (!this.canvas.isConnected) document.body.prepend(this.canvas);
@@ -195,6 +192,10 @@ export class WebScreen {
   }
   close(): void {
     this.canvas.hidden = true;
+  }
+  /** Back into the water. What has been taken is taken. */
+  done(): void {
+    this.hooks.live(this.steps);
   }
   get isOpen(): boolean {
     return !this.canvas.hidden;
@@ -266,7 +267,7 @@ export class WebScreen {
   private press(key: string): void {
     const s = WEB.spots.get(key)!;
     this.picked = key;
-    if (this.choosing && this.inPlay(s)) {
+    if (this.inPlay(s)) {
       if (this.steps.includes(s.id) || this.free.has(s.id)) return this.giveBack(s.id);
       const steps = holds(this.draft, s.id) ? null : route(this.draft, s.id);
       if (steps?.length && steps.length <= this.draft.points) return this.takeAll(steps);
@@ -325,11 +326,11 @@ export class WebScreen {
   private drawStock(): void {
     const n = this.draft.points, aim = this.run.aim ? WEB.spots.get(this.run.aim) : null, way = aim ? this.wayTo(aim.key) : null, got = !!aim && this.inPlay(aim) && holds(this.draft, aim.id);
     fill(this.stock,
-      h('p', { class: `purse ${n ? '' : 'empty'}` }, h('b', {}, n), h('span', {}, `${n === 1 ? 'mutation' : 'mutations'} ${this.choosing ? 'to use' : 'saved up'}`)),
+      h('p', { class: `purse ${n ? '' : 'empty'}` }, h('b', {}, n), h('span', {}, `${n === 1 ? 'mutation' : 'mutations'} to use`)),
       aim ? h('p', { class: 'goal' }, h('button', { type: 'button', class: 'link', title: 'Go there', onclick: () => this.flyTo(aim) }, `Your goal: ${this.lower(nameOf(aim), aim)}`),
         h('span', {}, got ? 'You have it.' : way ? `${many(lengthOf(way.laps), 'mutation')} away${way.laps.length > 1 ? `, ${many(way.laps.length - 1, 'body plan')} from here` : ''}.` : 'Out of reach by now.'),
         h('button', { type: 'button', class: 'link', onclick: () => this.setGoal(null) }, 'Forget it')) : null,
-      !this.hintGone && this.choosing && !this.run.genome.length && !this.run.letters.length && !this.run.path.length ? h('p', { class: 'hint' }, 'Drag to look around, scroll to come closer. Click a glowing spot to take it.') : null);
+      !this.hintGone && !this.run.genome.length && !this.run.letters.length && !this.run.path.length ? h('p', { class: 'hint' }, 'Drag to look around, scroll to come closer. Click a glowing spot to take it.') : null);
   }
   private lower(name: string, s: Spot): string {
     return s.tier === 'form' || s.tier === 'end' || /^[A-Z]{2}|^DNA/.test(name) ? name : name.replace(/^./, (c) => c.toLowerCase());
@@ -456,10 +457,7 @@ export class WebScreen {
     else if (e.key === '-') this.zoom(1 / 1.35);
     else if (e.key === 'Home') this.home();
     else if (e.key === 'End') this.whole();
-    else if (e.key === 'Escape' && this.choosing && this.picked) {
-      this.picked = null;
-      this.change();
-    } else return;
+    else return;
     e.preventDefault();
   }
   /** To the neighbour that lies that way. */
@@ -600,7 +598,6 @@ export class WebScreen {
     if (way.shut) return { text: `About ${many(n, 'mutation')} away. As your line is now, it could not become ${this.anOr(classTo(way.shut.lineage, way.shut.road)!.name)}: too little ${this.roots(way.shut.lineage, way.shut.road)}.`, cls: 'bad' };
     if (!now) return { text: n ? `${way.laps.length > 1 ? 'About ' : ''}${many(n, 'mutation')} away.` : 'The way is open.', cls: '' };
     const have = this.draft.points;
-    if (!this.choosing) return { text: `${many(n, 'mutation')} away.`, cls: '' };
     return n <= have ? { text: n === 1 ? 'Click to take it.' : `Click to take the whole way: ${many(n, 'mutation')}.`, cls: 'can' } : { text: `${many(n, 'mutation')} away. You have ${have}.`, cls: '' };
   }
   private anOr(name: string): string {
@@ -628,7 +625,7 @@ export class WebScreen {
       const m = s.tier === 'gene' || s.tier === 'class' ? mutation(s.lineage, s.id) : null, c = s.tier === 'class' ? CLASSES[s.lineage]!.find((k) => k.sign === s.id)! : null, st = this.stand(s);
       fill(this.tip, h('b', {}, nameOf(s)),
         s.tier === 'letter' ? h('p', { class: 'kind' }, chip(s.family!), `One letter in a gene for ${FAMILIES[s.family!].name}`) : null,
-        c ? h('p', { class: 'major' }, `Decides what you become: ${this.anOr(c.name)}. Leads to ${c.becomes.replace(/^(The|An?) /, (x) => x.toLowerCase())}.`) : null,
+        c ? h('p', { class: 'major' }, `Decides what you become: ${this.anOr(c.name)}. Leads to ${inline(c.becomes)}.`) : null,
         m ? [h('p', {}, m.gain), h('p', { class: 'cost' }, m.cost)] : null,
         s.tier === 'form' ? h('p', {}, LINEAGES[s.lineage].what) : null, s.tier === 'end' ? h('p', {}, endOf(s).living) : null,
         h('p', { class: `stand ${st.cls}` }, st.text));
@@ -645,7 +642,7 @@ export class WebScreen {
     return h('button', { type: 'button', class: cls, onclick: run }, text);
   }
   private drawSide(): void {
-    const s = this.picked ? WEB.spots.get(this.picked)! : null, run = this.run, on = this.choosing ? this.button('go live', 'Live on', () => this.hooks.live(this.steps)) : this.button('go live', 'Back', () => this.hooks.close());
+    const s = this.picked ? WEB.spots.get(this.picked)! : null, run = this.run, on = this.button('go live', this.steps.length ? 'Pass them on' : 'Back', () => this.done());
     if (!s || s.key === formOf(this.here)) {
       const { road, ready } = aimOf(run);
       return this.tell(this.now(), [ready && road && !this.steps.length ? this.button('quiet leave', `${road.name} now`, () => this.hooks.leave()) : null,
@@ -657,22 +654,18 @@ export class WebScreen {
         }) : null, on]);
     }
     const st = this.stand(s), way = [Is.own, Is.born, Is.fresh].includes(this.at.spots.get(s.key) as 3) ? null : this.wayTo(s.key), n = way ? lengthOf(way.laps) : 0, have = this.draft.points, steps = way?.laps[0]?.steps ?? [];
-    const first = this.choosing && way && n > have && have > 0 && way.laps[0]?.lineage === this.here && steps.length ? Math.min(have, steps.length) : 0;
+    const first = way && n > have && have > 0 && way.laps[0]?.lineage === this.here && steps.length ? Math.min(have, steps.length) : 0;
     const [title, ...rest] = this.about(s);
     this.tell([title, h('p', { class: `stand ${st.cls}` }, st.text), rest], [
       this.steps.includes(s.id) && this.inPlay(s) ? this.button('quiet back', 'Give it back', () => this.giveBack(s.id)) : null,
       first ? this.button('quiet some', first === 1 ? 'Take the first step' : `Take the first ${first} steps`, () => this.takeAll(steps.slice(0, first))) : null,
-      way && n > (this.choosing ? have : 0) ? (run.aim === s.key ? this.button('quiet goal', 'Forget this goal', () => this.setGoal(null)) : this.button('quiet goal', 'Make it my goal', () => this.setGoal(s.key))) : null, on]);
+      way && n > have ? (run.aim === s.key ? this.button('quiet goal', 'Forget this goal', () => this.setGoal(null)) : this.button('quiet goal', 'Make it my goal', () => this.setGoal(s.key))) : null, on]);
   }
 
   private traits(before: Traits, after: Traits): HTMLElement | null {
     const all = changes(before, after);
     return all.length ? h('ul', { class: 'traits' }, all.map((c) => h('li', { class: c.good ? 'good' : 'bad' }, h('span', {}, c.label), h('b', {}, c.text)))) : null;
   }
-  private crowd(): string {
-    return (Math.round((this.run.population / 100) * 90 + 10) * 1e6).toLocaleString('en-US');
-  }
-
   /** The line as it is, what it can do with its mutations, and where it could go. */
   private now(): Child {
     const run = this.run, d = this.draft, { road, ready } = aimOf(run), n = this.steps.length, fresh = run.genome.length === run.born && !run.letters.length && run.path.length > 0;
@@ -682,10 +675,8 @@ export class WebScreen {
     });
     const later = n ? laterOn(run, d) : null, fate = forecast(d)?.kin;
     return [
-      h('h1', {}, !this.choosing ? 'Your DNA' : n ? 'Your next generation' : 'Your offspring are not all alike'),
-      this.gained.length && !n ? h('p', { class: 'gain' }, `Picked up on the way, and yours from now on: ${list(this.gained.map((id) => mutation(run.lineage, id).name.toLowerCase()))}.`) : null,
-      this.choosing && !n ? h('p', {}, run.points ? `Among ${this.crowd()} ${STAGES[LINEAGES[this.here].stage].micro ? 'daughters' : 'young'} there are changes that do something useful. You can put ${many(run.points, 'of them', 'of them')} to use, step by step from what you have. What you do not use now is kept.` : 'None of them differs in a way that would help this time.') : null,
-      !this.choosing ? h('p', {}, run.points ? `You have ${many(run.points, 'mutation')} left over. They can be used when you next ${STAGES[LINEAGES[this.here].stage].micro ? 'divide' : 'reproduce'}.` : `Every time you ${STAGES[LINEAGES[this.here].stage].micro ? 'divide' : 'reproduce'}, a few new mutations turn up. Look around, and set yourself a goal.`) : null,
+      h('h1', {}, n ? 'Your next generation' : 'Your DNA'),
+      n ? null : h('p', {}, run.points ? `You have ${many(run.points, 'mutation')} to use. Click a glowing spot to take it. Or choose a goal further away, and every new one goes there by itself.` : 'Every birth brings the next mutation closer. Choose a goal, and each new one goes there by itself.'),
       n ? [h('ul', { class: 'picks', 'aria-label': 'Taken. Click one to give it back.' }, picks), this.traits(this.pheno(run.genome, lettersOf(run)), this.pheno(d.genome, lettersOf(d))), later] : null,
       ready && road ? h('div', { class: 'decides' }, h('b', {}, `The way on is open: ${road.name.toLowerCase()}`), h('p', {}, road.how)) : null,
       n ? null : this.ways(),
@@ -743,7 +734,7 @@ export class WebScreen {
       h('p', { class: 'gain' }, m.gain), h('p', { class: 'cost' }, m.cost),
       able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${own ? 'Action' : 'New action'}: ${able.label}`), able.text, ' ', h('span', {}, price(able)))) : null,
       before && after ? this.traits(before, after) : null,
-      road ? h('p', { class: 'dim' }, `Lies on the road of the ${road.name.toLowerCase()}, which leads to ${road.becomes.replace(/^(The|An?) /, (x) => x.toLowerCase())}.`) : null,
+      road ? h('p', { class: 'dim' }, `Lies on the road of the ${road.name.toLowerCase()}, which leads to ${inline(road.becomes)}.`) : null,
       closes.length || rivals.length || (matters && m.closes) ? h('div', { class: 'closing' }, m.closes ? h('p', {}, m.closes) : null,
         rivals.length ? h('p', {}, `You can never take: ${rivals.map((x) => x.name).join(', ')}.`) : null,
         closes.length ? h('p', { class: 'shutting' }, `Closes for good: ${closes.map((t) => classTo(s.lineage, t.id)!.name).join(' and ')}.`) : null,

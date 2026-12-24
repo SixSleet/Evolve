@@ -119,9 +119,6 @@ export function smallOf(line: Line): Fx[] {
   });
 }
 
-/** How many mutations worth keeping turn up in one generation: more offspring and more copying errors both bring more. */
-export const supply = (population: number, variety: number): number => Math.max(2, Math.min(7, Math.round((2 + population / 40) * Math.sqrt(variety))));
-
 /** One part of a longer way: what a line has when it comes to a body plan, and what it takes there. */
 export interface Lap { lineage: LineageId; has: string[]; steps: string[] }
 /** The body plans on the way from here to a later one, this one first, and the road taken out of each. Null if it cannot be reached. */

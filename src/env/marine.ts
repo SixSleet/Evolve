@@ -169,7 +169,6 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   const p = PRESET[stage];
   const { field } = layout;
   const tile = field.size;
-  globals.uTile.value = tile;
   const rng = new Rng(77);
   const spec: WaterSpec = { ...p.water, sunColor: p.water.sunColor.clone(), deep: p.water.deep.clone(), up: p.water.up.clone(), skyTop: p.water.skyTop.clone(), skyLow: p.water.skyLow.clone(), sun: [0.4, 0.85, -0.36], surfaceY: ceiling + 0.4 };
   const water = new WaterWorld(pipeline, spec);
@@ -194,7 +193,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   const [top, ground] = await Promise.all([scan(p.ground.scan), layered(p.ground.under, uw, matTex, stage === 'seafloor')]);
   const marks = layout.rocks.filter((r) => r.kind === 'print');
   const hooks = marks.length ? mergeHooks(ground, prints(marks)) : ground;
-  const terrain = new Terrain({ field, color: top.color, detail: top.detail, repeat: p.ground.repeat, tint: p.ground.tint, desaturate: p.ground.desaturate, relief: p.ground.relief, roughness: p.ground.roughness, far: 190, close: 0.85, hooks });
+  const terrain = await Terrain.create({ field, color: top.color, detail: top.detail, repeat: p.ground.repeat, tint: p.ground.tint, desaturate: p.ground.desaturate, relief: p.ground.relief, roughness: p.ground.roughness, far: 190, close: 0.85, hooks });
   terrain.mesh.layers.set(LAYER.opaque);
   water.surface.layers.set(LAYER.opaque);
   scene.add(terrain.mesh, water.surface);
@@ -238,20 +237,20 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
   // --- what grows ---
   const over = new THREE.Quaternion(), ahead = new THREE.Vector3(1, 0, 0);
   if (stage === 'seafloor') {
-    for (const [i, n] of [17, 13, 21].entries()) yard.grow(() => frond(61 + i, n), yard.planted('grove', 3, i));
-    for (let i = 0; i < 2; i++) yard.grow(() => funisia(64 + i), yard.planted('rope', 2, i), 256);
-    for (let i = 0; i < 2; i++) yard.grow(() => stromatolite(66 + i), yard.planted('stromatolite', 2, i), 1024, 0.2);
+    for (const [i, n] of [17, 13, 21].entries()) await yard.grow(() => frond(61 + i, n), yard.planted('grove', 3, i));
+    for (let i = 0; i < 2; i++) await yard.grow(() => funisia(64 + i), yard.planted('rope', 2, i), 256);
+    for (let i = 0; i < 2; i++) await yard.grow(() => stromatolite(66 + i), yard.planted('stromatolite', 2, i), 1024, 0.2);
     // Whoever left the prints is still lying on the last one.
-    yard.grow(dickinsonia, marks.slice(-1).map((r) => ({ ...r, y: r.y + r.size * 0.02 })), 1024, 1);
+    await yard.grow(dickinsonia, marks.slice(-1).map((r) => ({ ...r, y: r.y + r.size * 0.02 })), 1024, 1);
     // Funisia: thickets of upright ropes, 30 cm tall in life, here still young.
-    yard.grow(() => seaweed(21, { blades: 13, width: 0.022, tint: [0.42, 0.3, 0.2] }), yard.strewn(46, [6, 15], 9), 256);
-    yard.grow(() => seaweed(22, { blades: 26, width: 0.012, fork: true, tint: [0.16, 0.22, 0.07] }), yard.strewn(40, [2.4, 6], 7), 256);
+    await yard.grow(() => seaweed(21, { blades: 13, width: 0.022, tint: [0.42, 0.3, 0.2] }), yard.strewn(46, [6, 15], 9), 256);
+    await yard.grow(() => seaweed(22, { blades: 26, width: 0.012, fork: true, tint: [0.16, 0.22, 0.07] }), yard.strewn(40, [2.4, 6], 7), 256);
   } else if (stage === 'cambrian') {
-    for (let i = 0; i < 2; i++) yard.grow(() => archaeocyath(71 + i), yard.planted('cup', 2, i), 1024, 0.3);
-    yard.grow(() => sponge(73, { tubes: 3, slim: 2.3, tint: [0.56, 0.46, 0.3] }), yard.planted('spire', 2, 0), 512, 0.15);
-    yard.grow(() => sponge(74, { tubes: 5, slim: 3, tint: [0.62, 0.34, 0.16] }), yard.planted('spire', 2, 1), 512, 0.15);
+    for (let i = 0; i < 2; i++) await yard.grow(() => archaeocyath(71 + i), yard.planted('cup', 2, i), 1024, 0.3);
+    await yard.grow(() => sponge(73, { tubes: 3, slim: 2.3, tint: [0.56, 0.46, 0.3] }), yard.planted('spire', 2, 0), 512, 0.15);
+    await yard.grow(() => sponge(74, { tubes: 5, slim: 3, tint: [0.62, 0.34, 0.16] }), yard.planted('spire', 2, 1), 512, 0.15);
     // Shed shells: pale and empty, some of them upside down.
-    yard.lay(arthropodAt(trilobite), yard.planted('moult', 1, 0), {
+    await yard.lay(arthropodAt(trilobite), yard.planted('moult', 1, 0), {
       lean: 1,
       set: (pose, q, i) => {
         if (i % 3 === 0) pose.quat.multiply(over.setFromAxisAngle(ahead, Math.PI * 0.93));
@@ -261,7 +260,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
         q.y += q.size * (i % 3 === 0 ? 0.12 : 0.05);
       },
     });
-    yard.lay(arthropodAt(anomalocaris), yard.planted('carcass', 1, 0), {
+    await yard.lay(arthropodAt(anomalocaris), yard.planted('carcass', 1, 0), {
       texture: 2048, lean: 0.8,
       set: (pose, q) => {
         pose.quat.multiply(over.setFromAxisAngle(ahead, 0.85));
@@ -270,15 +269,15 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
         q.y += q.size * 0.1;
       },
     });
-    yard.grow(() => sponge(31, { tubes: 6, slim: 1.35, tint: [0.62, 0.4, 0.13] }), yard.planted('sponge', 3, 0));
-    yard.grow(() => sponge(32, { tubes: 2, slim: 1.1, tint: [0.5, 0.42, 0.3] }), yard.planted('sponge', 3, 1));
-    yard.grow(() => sponge(34, { tubes: 9, slim: 2.3, tint: [0.5, 0.2, 0.12] }), yard.planted('sponge', 3, 2));
-    yard.grow(() => seaweed(35, { blades: 30, width: 0.014, fork: true, tint: [0.3, 0.09, 0.08] }), yard.planted('tube', 2, 0), 256);
-    yard.grow(() => seaweed(36, { blades: 15, width: 0.045, tint: [0.18, 0.24, 0.07] }), yard.planted('tube', 2, 1), 256);
-    yard.grow(() => seaweed(37, { blades: 22, width: 0.018, fork: true, tint: [0.2, 0.2, 0.06] }), yard.strewn(80, [1.2, 3.4], 6), 256);
+    await yard.grow(() => sponge(31, { tubes: 6, slim: 1.35, tint: [0.62, 0.4, 0.13] }), yard.planted('sponge', 3, 0));
+    await yard.grow(() => sponge(32, { tubes: 2, slim: 1.1, tint: [0.5, 0.42, 0.3] }), yard.planted('sponge', 3, 1));
+    await yard.grow(() => sponge(34, { tubes: 9, slim: 2.3, tint: [0.5, 0.2, 0.12] }), yard.planted('sponge', 3, 2));
+    await yard.grow(() => seaweed(35, { blades: 30, width: 0.014, fork: true, tint: [0.3, 0.09, 0.08] }), yard.planted('tube', 2, 0), 256);
+    await yard.grow(() => seaweed(36, { blades: 15, width: 0.045, tint: [0.18, 0.24, 0.07] }), yard.planted('tube', 2, 1), 256);
+    await yard.grow(() => seaweed(37, { blades: 22, width: 0.018, fork: true, tint: [0.2, 0.2, 0.06] }), yard.strewn(80, [1.2, 3.4], 6), 256);
   } else {
-    for (let i = 0; i < 2; i++) yard.grow(() => orthocone(81 + i), yard.planted('orthocone', 2, i), 512, 0.9);
-    yard.lay((lod) => helmet(fishAt(dunkleosteus)(lod), 0.355), yard.planted('skull', 1, 0), {
+    for (let i = 0; i < 2; i++) await yard.grow(() => orthocone(81 + i), yard.planted('orthocone', 2, i), 512, 0.9);
+    await yard.lay((lod) => helmet(fishAt(dunkleosteus)(lod), 0.355), yard.planted('skull', 1, 0), {
       texture: 2048, lean: 0.8,
       set: (pose, q) => {
         pose.quat.multiply(over.setFromAxisAngle(ahead, 0.42));
@@ -296,27 +295,27 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
         return [Math.max(0, y), z] as const;
       };
       const seats = [-0.36, -0.14, 0.12, 0.3].map((u) => [u * trunk.size[0], ...top(u)] as const);
-      yard.grow(() => crinoid(49, 14), sunk.flatMap((r) => seats.map(([x, y, z], i) => {
+      await yard.grow(() => crinoid(49, 14), sunk.flatMap((r) => seats.map(([x, y, z], i) => {
         const k = r.size / trunk.size[0];
         at.set(x * k, y * k * 0.7 - 0.25, z * k * 0.7).applyQuaternion(turn.setFromAxisAngle(UP, r.spin));
         return { x: r.x + at.x, y: r.y + at.y, z: r.z + at.z, size: r.size * (0.2 + 0.05 * ((i * 7 + r.variant) % 4)), spin: i * 2 };
       })), 256, 0);
     }
     const old = (r: { size: number }) => r.size > 24;
-    yard.grow(() => domeCoral(45, true, true), layout.rocks.filter((r) => r.kind === 'dome' && old(r)), 2048);
-    for (let i = 0; i < 2; i++) yard.grow(() => domeCoral(41 + i, true), yard.planted('dome', 2, i).filter((r) => !old(r)));
-    yard.grow(() => domeCoral(43, false), yard.planted('stromatoporoid', 2, 0));
-    yard.grow(() => domeCoral(44, false), yard.planted('stromatoporoid', 2, 1));
-    yard.grow(() => hornCorals(45), yard.planted('horn', 2, 0));
-    yard.grow(() => hornCorals(46), yard.planted('horn', 2, 1));
-    yard.grow(() => crinoid(47, 16), yard.planted('crinoid', 3, 0), 256);
-    yard.grow(() => crinoid(48, 12), yard.planted('crinoid', 3, 1), 256);
-    yard.grow(() => crinoid(50, 20), yard.planted('crinoid', 3, 2), 256);
-    yard.grow(() => sponge(51, { tubes: 5, tint: [0.6, 0.24, 0.1] }), yard.planted('sponge', 2, 0));
-    yard.grow(() => sponge(52, { tubes: 3, slim: 0.8, tint: [0.42, 0.3, 0.42] }), yard.planted('sponge', 2, 1));
-    yard.grow(() => seaweed(53, { blades: 24, width: 0.02, fork: true, tint: [0.28, 0.09, 0.1] }), yard.strewn(110, [1, 3], 5, 2), 256);
-    yard.grow(() => seaweed(54, { blades: 18, width: 0.05, tint: [0.13, 0.2, 0.05] }), yard.strewn(90, [1.2, 4], 6, 0), 256);
-    yard.grow(() => domeCoral(55, true), yard.strewn(70, [0.7, 2.6], 5, 2), 256);
+    await yard.grow(() => domeCoral(45, true, true), layout.rocks.filter((r) => r.kind === 'dome' && old(r)), 2048);
+    for (let i = 0; i < 2; i++) await yard.grow(() => domeCoral(41 + i, true), yard.planted('dome', 2, i).filter((r) => !old(r)));
+    await yard.grow(() => domeCoral(43, false), yard.planted('stromatoporoid', 2, 0));
+    await yard.grow(() => domeCoral(44, false), yard.planted('stromatoporoid', 2, 1));
+    await yard.grow(() => hornCorals(45), yard.planted('horn', 2, 0));
+    await yard.grow(() => hornCorals(46), yard.planted('horn', 2, 1));
+    await yard.grow(() => crinoid(47, 16), yard.planted('crinoid', 3, 0), 256);
+    await yard.grow(() => crinoid(48, 12), yard.planted('crinoid', 3, 1), 256);
+    await yard.grow(() => crinoid(50, 20), yard.planted('crinoid', 3, 2), 256);
+    await yard.grow(() => sponge(51, { tubes: 5, tint: [0.6, 0.24, 0.1] }), yard.planted('sponge', 2, 0));
+    await yard.grow(() => sponge(52, { tubes: 3, slim: 0.8, tint: [0.42, 0.3, 0.42] }), yard.planted('sponge', 2, 1));
+    await yard.grow(() => seaweed(53, { blades: 24, width: 0.02, fork: true, tint: [0.28, 0.09, 0.1] }), yard.strewn(110, [1, 3], 5, 2), 256);
+    await yard.grow(() => seaweed(54, { blades: 18, width: 0.05, tint: [0.13, 0.2, 0.05] }), yard.strewn(90, [1.2, 4], 6, 0), 256);
+    await yard.grow(() => domeCoral(55, true), yard.strewn(70, [0.7, 2.6], 5, 2), 256);
   }
 
   const dust = new Dust(pipeline, {
@@ -346,8 +345,8 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
     look.exposure = p.exposure * (1 + 2.5 * (1 - glow) ** 2);
     if (stage === 'reef') {
       const { line, pulse } = deadWater(c.t, c.age);
-      water.murk.value.set(Math.min(line - 1, spec.surfaceY - 6.5), 2.6, 0.16, smooth(0, 0.12, pulse));
-      water.murkColor.value.setRGB(0.036, 0.047, 0.026).multiplyScalar(0.35 + 0.65 * amb);
+      water.murk.value.set(Math.min(line - 1, spec.surfaceY - 6.5), 2.6, 0.085, smooth(0, 0.12, pulse));
+      water.murkColor.value.setRGB(0.06, 0.082, 0.04).multiplyScalar(0.35 + 0.65 * amb);
     }
   };
   clock({ t: 0, day: 0.5, sun: 1, age: 0 });
@@ -370,6 +369,7 @@ export async function createMarine(pipeline: Pipeline, scene: THREE.Scene, stage
       matTex.needsUpdate = true;
     },
     update(camera, target, time, focus) {
+      globals.uTile.value = tile;
       globals.uTime.value = time;
       globals.uEye.value.copy(camera.position);
       water.update(camera);

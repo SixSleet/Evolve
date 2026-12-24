@@ -109,5 +109,5 @@ export const TRAIT_LABEL: Partial<Record<TraitKey, [string, 'more' | 'less']>> =
   light: ['energy from light', 'more'], growth: ['growth', 'more'], sense: ['smell and touch range', 'more'], vision: ['sight', 'more'], gape: ['largest prey', 'more'], bite: ['bite', 'more'],
   digest: ['digestion', 'more'], reach: ['reach', 'more'], armour: ['armour', 'more'], stealth: ['stealth', 'more'], sting: ['sting', 'more'], immunity: ['virus defence', 'more'],
   repair: ['healing', 'more'], heat: ['heat limit', 'more'], oxygen: ['oxygen tolerance', 'more'], gills: ['oxygen from water', 'more'], lungs: ['oxygen from air', 'more'],
-  shade: ['sunburn protection', 'more'], support: ['weight support', 'more'], skin: ['drying resistance', 'more'], mutation: ['new mutants per generation', 'more'],
+  shade: ['sunburn protection', 'more'], support: ['weight support', 'more'], skin: ['drying resistance', 'more'], mutation: ['mutation rate', 'more'],
 };

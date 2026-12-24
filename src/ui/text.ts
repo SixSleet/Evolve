@@ -1,4 +1,5 @@
 import type { Cause, World } from '../sim/world';
+import type { Species } from '../sim/species';
 import type { TraitKey } from '../sim/traits';
 
 export const CAUSE: Record<Cause, { title: string; short: string; tint: [number, number, number]; helps: TraitKey[] }> = {
@@ -11,14 +12,18 @@ export const CAUSE: Record<Cause, { title: string; short: string; tint: [number,
   stung: { title: 'You were stung to death', short: 'Stung', tint: [1, 0.3, 0.3], helps: ['armour', 'speed', 'sense'] },
   suffocated: { title: 'You suffocated', short: 'No oxygen', tint: [0.35, 0.45, 0.8], helps: ['gills', 'lungs', 'upkeep'] },
   dried: { title: 'You dried out', short: 'Drying out', tint: [0.95, 0.75, 0.4], helps: ['skin', 'support', 'speed'] },
+  rival: { title: 'Rivals killed you', short: 'Poisoned by rivals', tint: [1, 0.36, 0.2], helps: ['armour', 'repair', 'growth'] },
   digested: { title: 'You were digested', short: 'Being digested', tint: [0.9, 0.8, 0.3], helps: ['speed', 'burst', 'armour'] },
 };
+
+/** "an amoeba", "a Dunkleosteus" */
+export const anOf = (sp: Pick<Species, 'name' | 'latin'>): string => `${/^[AEIOU]/i.test(sp.name) ? 'an' : 'a'} ${sp.latin ? sp.name : sp.name.toLowerCase()}`;
 
 /** What went wrong, with the numbers. */
 export function explain(w: World, cause: Cause, by?: string): string {
   const t = w.traits, c = w.here;
   const who = by ? w.creatures.find((q) => q.sp.id === by)?.sp : undefined;
-  const name = who ? `${/^[AEIOU]/.test(who.name) ? 'an' : 'a'} ${who.latin ? who.name : who.name.toLowerCase()}` : 'something larger';
+  const name = who ? anOf(who) : 'something larger';
   switch (cause) {
     case 'heat': return `The fluid around you reached ${Math.round(c.temperature)} °C. Your proteins and membrane hold up to ${Math.round(t.heat)} °C.`;
     case 'starved': return w.lineage.fuel ? `You burned your last reserves. There was too little ${w.lineage.fuel} where you were.` : w.lineage.light ? 'You burned your last reserves. There was too little light where you were.' : 'You burned your last reserves before you found another meal.';
@@ -29,6 +34,7 @@ export function explain(w: World, cause: Cause, by?: string): string {
     case 'stung': return `You touched ${name}.`;
     case 'suffocated': return `The water held ${Math.round(c.oxygen * 100)}% of the oxygen it could, and your body needed more.`;
     case 'dried': return 'Your skin lost water faster than you could replace it.';
+    case 'rival': return 'Cells of another family touched you, and their poison works on contact. The side with more cells on the spot wins.';
     case 'digested': return `You were swallowed by ${name}, and its enzymes did the rest.`;
   }
 }

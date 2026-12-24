@@ -1,10 +1,10 @@
 /** Terrain shapes for every stage. Pure functions so the headless simulation can use them. */
-import { Heightfield } from '../core/heightfield';
+import type { Ground } from '../core/heightfield';
 import { fbm2, perlin2, ridged2, smoothstep, worley2 } from '../core/tilenoise';
 
 /** Mineral pore in a vent chimney. Units: micrometres. */
-export function ventField(): Heightfield {
-  return new Heightfield(240, 512, (u, v) => {
+export function ventField(): Ground {
+  return { size: 240, res: 512, shape: (u, v) => {
     const wu = u + fbm2(u, v, 4, 2, 5) * 0.03;
     const wv = v + fbm2(u, v, 4, 2, 6) * 0.03;
     const base = fbm2(wu, wv, 3, 3, 1) * 13;
@@ -16,12 +16,12 @@ export function ventField(): Heightfield {
     const crust = dome(17, 21) * 3.4 + dome(41, 31) * 1.25;
     const crack = Math.pow(1 - Math.abs(perlin2(wu, wv, 7, 41)), 9) * -4.5;
     return base + mound + crust * (0.6 + 0.4 * smoothstep(-6, 14, base)) + crack + ridged2(u, v, 30, 2, 51) * 0.7;
-  });
+  } };
 }
 
 /** Shallow reef: rippled sand channels between low mounds. Unit-free; the caller picks the tile size. */
-export function reefField(size = 260): Heightfield {
-  return new Heightfield(size, 512, (u, v) => {
+export function reefField(size = 260): Ground {
+  return { size, res: 512, shape: (u, v) => {
     const k = size / 260;
     const wu = u + fbm2(u, v, 3, 2, 61) * 0.05;
     const wv = v + fbm2(u, v, 3, 2, 62) * 0.05;
@@ -33,12 +33,12 @@ export function reefField(size = 260): Heightfield {
     const phase = (wv * 34 + fbm2(u, v, 5, 2, 67) * 1.3) * Math.PI * 2;
     const ripple = (1 - Math.abs(Math.sin(phase))) ** 1.4 * 0.42 * smoothstep(3.5, 0.5, mound);
     return (base + mound + lump + ripple) * k;
-  });
+  } };
 }
 
 /** Microbial mat: a felt of filaments with cones and torn, rolled edges. Units: micrometres. */
-export function matField(): Heightfield {
-  return new Heightfield(240, 512, (u, v) => {
+export function matField(): Ground {
+  return { size: 240, res: 512, shape: (u, v) => {
     const wu = u + fbm2(u, v, 4, 2, 105) * 0.04;
     const wv = v + fbm2(u, v, 4, 2, 106) * 0.04;
     const base = fbm2(wu, wv, 3, 3, 101) * 11;
@@ -50,35 +50,35 @@ export function matField(): Heightfield {
     const pit = smoothstep(0.42, 0.12, t) * -13;
     const felt = Math.abs(perlin2(wu, wv, 31, 107)) * 1.7 + Math.abs(perlin2(wu, wv, 67, 108)) * 0.8;
     return base + cone + pit + felt;
-  });
+  } };
 }
 
 /** Floor of the pore space under a layer of sand grains. One unit is ten micrometres. */
-export function grainField(): Heightfield {
-  return new Heightfield(250, 512, (u, v) => {
+export function grainField(): Ground {
+  return { size: 250, res: 512, shape: (u, v) => {
     const base = fbm2(u, v, 3, 3, 121) * 7;
     const d = worley2(u, v, 9, 122);
     // Half-buried grains.
     const bed = Math.sqrt(Math.max(0, 1 - Math.min(1, d * d * 1.15))) * 9;
     return base + bed + fbm2(u, v, 24, 3, 123) * 1.2;
-  });
+  } };
 }
 
 /** Ediacaran mat ground: "elephant skin" wrinkles over gentle ripples. One unit is two millimetres. */
-export function matgroundField(): Heightfield {
-  return new Heightfield(260, 512, (u, v) => {
+export function matgroundField(): Ground {
+  return { size: 260, res: 512, shape: (u, v) => {
     const wu = u + fbm2(u, v, 3, 2, 141) * 0.05;
     const wv = v + fbm2(u, v, 3, 2, 142) * 0.05;
     const base = fbm2(wu, wv, 2, 3, 143) * 5;
     const ripple = Math.sin((wv * 9 + fbm2(u, v, 4, 2, 144) * 0.9) * Math.PI * 2) * 1.5;
     const wrinkle = (1 - Math.abs(perlin2(wu, wv, 46, 145))) ** 5 * 0.55 + (1 - Math.abs(perlin2(wu, wv, 23, 146))) ** 6 * 0.7;
     return base + ripple + wrinkle;
-  });
+  } };
 }
 
 /** Cambrian shelf: soft mud, low hummocks, a few channels. One unit is one centimetre. */
-export function shelfField(): Heightfield {
-  return new Heightfield(260, 512, (u, v) => {
+export function shelfField(): Ground {
+  return { size: 260, res: 512, shape: (u, v) => {
     const wu = u + fbm2(u, v, 3, 2, 161) * 0.05;
     const wv = v + fbm2(u, v, 3, 2, 162) * 0.05;
     const base = fbm2(wu, wv, 2, 3, 163) * 9;
@@ -86,15 +86,15 @@ export function shelfField(): Heightfield {
     const bumps = fbm2(u, v, 17, 3, 165) * 1.1;
     const pits = smoothstep(0.35, 0.1, worley2(u, v, 21, 166)) * -0.5;
     return base + channel + bumps + pits;
-  });
+  } };
 }
 
 /**
  * River delta. Water level is y = 0. A deep channel runs along z near x = 0; the bank rises
  * through mudflats with pools to the first forest around x = size / 2.
  */
-export function deltaField(size = 300): Heightfield {
-  return new Heightfield(size, 512, (u, v) => {
+export function deltaField(size = 300): Ground {
+  return { size, res: 512, shape: (u, v) => {
     const bend = Math.sin(v * Math.PI * 2) * 0.05 + fbm2(u, v, 3, 2, 181) * 0.05;
     const d = Math.abs(((u + bend + 0.5) % 1 + 1) % 1 - 0.5) * 2; // 0 mid-channel, 1 mid-forest
     const channel = -13 * smoothstep(0.42, 0.08, d);
@@ -104,5 +104,5 @@ export function deltaField(size = 300): Heightfield {
     const pool = smoothstep(0.34, 0.12, worley2(u, v, 7, 184)) * -2.2 * smoothstep(0.3, 0.45, d) * smoothstep(0.8, 0.62, d);
     const lump = fbm2(u, v, 12, 3, 185) * (0.5 + 0.9 * smoothstep(0.5, 0.9, d));
     return -1.6 + channel + flat + creek + pool + lump;
-  });
+  } };
 }

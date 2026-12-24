@@ -367,12 +367,12 @@ export class MiniMap {
     this.settled = 0;
     this.disc.setAttribute('aria-label', 'Map of what your line has seen. Click it to go somewhere.');
   }
-  /** `points`: mutations saved up for the next division. */
+  /** `points`: mutations that wait to be used. */
   reward(w: World, points: number): void {
     const { sites } = w.layout;
     this.count.textContent = `${sites.filter((s) => w.found.has(s.id)).length} of ${sites.length} places found`;
     this.bonus.hidden = !points;
-    this.bonus.textContent = `${points} ${points === 1 ? 'mutation' : 'mutations'} saved up`;
+    this.bonus.textContent = `${points} ${points === 1 ? 'mutation' : 'mutations'} to use`;
   }
   private near(x: number, y: number): Mark | null {
     return this.marks.map((q) => ({ m: q.m, d: Math.hypot(q.x - x, q.y - y) })).filter((q) => q.d < 13).sort((a, b) => a.d - b.d)[0]?.m ?? null;
@@ -414,7 +414,7 @@ export class MiniMap {
 
 /** The large map, with the world standing still behind it. */
 export function mapPage(o: { w: World; b: Behaviour; relief: Relief; era: string; yaw: number; aspect: number; points: number; earlier: readonly string[]; where: string; choose: (c: Choice) => void; back: () => void }): HTMLElement {
-  const { w } = o, { sites } = w.layout, all = marksOf(w, sites.length), known = sites.filter((s) => w.found.has(s.id)).length, micro = w.stage.micro;
+  const { w } = o, { sites } = w.layout, all = marksOf(w, sites.length), known = sites.filter((s) => w.found.has(s.id)).length;
   const disc = h('canvas', { class: 'disc', role: 'img', 'aria-label': 'Map of everything your line has seen here' }), spots = h('div', { class: 'spots' }), plate = h('div', { class: 'plate' }, disc, spots);
   const away = (m: Mark) => `${metres(m.d * w.lineage.unit)} away`;
   const go = (m: Mark) => h('button', { type: 'button', class: 'quiet', onclick: () => o.choose(going(w, m)) }, 'Go there');
@@ -428,7 +428,7 @@ export function mapPage(o: { w: World; b: Behaviour; relief: Relief; era: string
     return h('li', { class: was ? '' : 'dim' }, h('h3', {}, was ? m.name : 'Not found yet'), h('p', {}, was ? describe(s!.place, w.lineage.id).text : m.hard ? `${away(m)}, where this body cannot live.` : `${away(m)}.`), go(m));
   };
   const older = o.earlier.filter((id) => !sites.some((s) => s.id === id)).map((id) => placeOf(id)!);
-  const more = o.points ? `You have ${o.points} ${o.points === 1 ? 'mutation' : 'mutations'} saved up for your next ${micro ? 'division' : 'brood'}.` : '';
+  const more = o.points ? `You have ${o.points} ${o.points === 1 ? 'mutation' : 'mutations'} to use.` : '';
 
   const draw = () => {
     const size = plate.clientWidth;
@@ -461,6 +461,6 @@ export function mapPage(o: { w: World; b: Behaviour; relief: Relief; era: string
       h('p', { class: 'dim' }, `${known < sites.length ? `Whoever reaches a new place first finds room for more of its kind, and more offspring means more mutations: ${FIND} for every place.` : 'Your line knows every place there is to find here.'} ${more}`),
       h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: o.back }, 'Back')),
       h('ul', { class: 'found' }, all.slice().sort((a, b) => Number(!!b.event) - Number(!!a.event)).map(entry)),
-      older.length ? h('details', {}, h('summary', {}, `Found in earlier stages: ${older.length}`), h('dl', {}, older.map((p) => [h('dt', {}, p.name), h('dd', {}, p.text)]))) : null,
+      older.length ? h('details', {}, h('summary', {}, `Found in earlier waters: ${older.length}`), h('dl', {}, older.map((p) => [h('dt', {}, p.name), h('dd', {}, p.text)]))) : null,
       h('p', { class: 'dim' }, `Contour lines every ${metres(o.relief.step * w.lineage.unit)}.`)));
 }

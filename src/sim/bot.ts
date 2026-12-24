@@ -3,17 +3,30 @@
  * its own senses, the state of its body, and the water around it. Tests use it to prove that
  * every road can be walked; the title screen uses it to keep the world alive.
  */
-import { idle, type Input, type World } from './world';
+import { idle, type Creature, type Input, type World } from './world';
 import type { Transition } from './lineages';
 import { wrap } from './layout';
 import { take, type Run } from './run';
 import { isLetter, nextSteps, route } from './web/rules';
+
+/** So many of a family go for something larger than themselves. */
+export const PACK = 5;
 
 export class Bot {
   private heading = 0;
   private rise = 0;
   private timer = 0;
   private readonly input = idle();
+  /** Seconds it has pushed against something, seconds left of going another way, and which way that is. */
+  private stuck = 0;
+  private detour = 0;
+  private other = 0;
+  /** Which side it passes stones on. */
+  private side = 0;
+  /** Seconds until it looks for fresh ground again. */
+  private look = 0;
+  /** Called the others close in the step before. */
+  private held = false;
   /** Set when the bot should work on this transition. */
   goal: string | null = null;
   /** Keeps to this height when set, instead of wherever feeding is best. */
@@ -24,8 +37,8 @@ export class Bot {
   act(w: World): Input {
     const p = w.you, t = w.traits, L = w.lineage, c = w.here;
     const i = this.input;
-    i.act = false;
-    i.burst = false;
+    i.act = i.burst = i.close = false;
+    i.prey = -2;
     this.timer -= 1 / 60;
     if (this.timer <= 0) {
       // With nothing to follow, long straight stretches find more than turning about.
@@ -34,6 +47,8 @@ export class Bot {
       this.heading += (this.rnd() - 0.5) * (lost ? 1.1 : 1.8);
       this.rise = (this.rnd() - 0.5) * 0.5;
     }
+    if (L.graze) this.pasture(w);
+    else if (!w.scents.some((s) => s.kind === 'food' || s.kind === 'fuel')) this.roam(w);
     let x = Math.cos(this.heading) * 0.8, y = this.rise, z = Math.sin(this.heading) * 0.8;
     const floor = w.layout.field.height(p.x, p.z);
     const h = p.y - floor;
@@ -49,22 +64,25 @@ export class Bot {
     };
 
     const rich = p.energy / w.body.storage;
-    const want = { food: p.pool < 30 ? 2.4 : 0.9, fuel: rich < 0.85 ? 2.2 : 0.6 };
+    const want = { food: w.family.some((q) => q.pool < w.body.matter * 0.7) ? 2.4 : 0.9, fuel: rich < 0.85 ? 2.2 : 0.6 };
     let eaten = false;
+    // Nobody goes for something larger than itself without company.
+    const mark = deed?.kind === 'hunt' && p.health > w.body.maxHealth * 0.35 && (deed.ratio < 1 || w.family.length >= PACK) ? this.game(w) : null;
     for (const s of w.scents) {
-      if (s.kind === 'food' && !eaten) {
+      if (s.kind === 'food' && !eaten && !mark) {
         eaten = true;
         const d = add(s.x, s.y, s.z, want.food + (rich < 0.4 ? 1.5 : 0));
-        if (!micro && d < t.size * 1.1) i.act = p.bite <= 0;
+        // Too large to go down whole? Then it takes a bite first.
+        if (micro ? t.bite > 0 && d < t.size * 1.6 : d < t.size * 1.1) i.act = p.bite <= 0;
         if (!micro && d < t.size * 6 && p.stamina > 0.5) i.burst = true;
       } else if (s.kind === 'fuel') add(s.x, s.y, s.z, want.fuel);
       else if (s.kind === 'deed' && deed && (deed.kind === 'engulf' || deed.kind === 'swallowed')) add(s.x, s.y, s.z, 4);
-      else if (s.kind === 'deed' && deed?.kind === 'hunt' && !eaten && p.health > w.body.maxHealth * 0.35) {
-        eaten = true;
-        const d = add(s.x, s.y, s.z, 4);
-        if (d < t.size * 1.2 + 1) i.act = p.bite <= 0;
-        if (d < t.size * 6 && p.stamina > 0.4) i.burst = true;
-      }
+    }
+    if (mark) {
+      const d = add(mark.x, mark.y, mark.z, 4);
+      if (!w.fits(mark)) i.prey = mark.id;
+      if (d < t.size * 1.2 + 1) i.act = p.bite <= 0;
+      if (d < t.size * 6 && p.stamina > 0.4) i.burst = true;
     }
 
     // Keep to livable water.
@@ -105,7 +123,7 @@ export class Bot {
     // Danger beats everything else.
     let hide = false;
     for (const s of w.scents) {
-      if (s.kind !== 'danger') continue;
+      if (s.kind !== 'danger' || (mark && s.of === mark)) continue;
       const dx = wrap(p.x - s.x, w.tile), dy = p.y - s.y, dz = wrap(p.z - s.z, w.tile);
       const d = Math.hypot(dx, dy, dz) || 1;
       const near = s.strength > 0.5 || d < t.size * 3 + 3;
@@ -113,7 +131,7 @@ export class Bot {
       if (deed?.kind === 'swallowed') continue;
       if (deed?.kind === 'evade' && d > t.size * 3) continue;
       // Slip sideways: long hunters turn slowly. Pick the side away from where it is looking.
-      const c0 = w.creatures.find((q) => q.x === s.x && q.z === s.z);
+      const c0 = s.of;
       const side = c0 && c0.hx * dz - c0.hz * dx < 0 ? -1 : 1;
       const slip = d < 16 ? 1.3 : 0.4;
       x += (dx / d) * k - (dz / d) * k * slip * side;
@@ -122,6 +140,16 @@ export class Bot {
       if (d < 26 && !micro && s.strength > 0.3) hide = true;
       if (near && p.stamina > 0.1 && !(micro && s.strength < 0.7)) i.burst = true;
     }
+    // Enough of them: close ranks and hold still.
+    if (deed?.kind === 'cells' && w.family.length >= deed.count) {
+      i.close = true;
+      x *= 0.1;
+      y *= 0.1;
+      z *= 0.1;
+    }
+    // A hunter takes aim: out of its line, all at once, when it can no longer turn.
+    if (w.hunters.some((q) => (q.poise > 0 && q.poise < 0.2) || q.lunge > 0.4) && w.flock.wait <= 0) i.close = !this.held;
+    this.held = i.close;
     if (hide) {
       let best = 30, bx = 0, bz = 0;
       for (const r of w.layout.rocks) {
@@ -135,11 +163,104 @@ export class Bot {
         y -= 1;
       }
     }
+    if (!i.close && deed?.kind !== 'swallowed' && deed?.kind !== 'engulf') [x, z] = this.pass(w, x, z);
     const n = Math.hypot(x, y, z) || 1;
     i.mx = x / n;
     i.my = y / n;
     i.mz = z / n;
     return i;
+  }
+
+  /** Of all the prey that counts for the next step the easiest: close by, slow, soon dead, and the one it is after already. */
+  private game(w: World): Creature | null {
+    const { you: p, traits: t } = w;
+    let best: Creature | null = null, least = 1e9;
+    for (const s of w.scents) {
+      const c = s.kind === 'deed' ? s.of : undefined;
+      if (!c) continue;
+      const fast = (c.sp.speed * c.sp.burst) / (t.speed * t.burst), secs = w.fits(c) || !t.bite ? 0 : c.health / (t.bite * (1 - w.armour(c)) * w.family.length);
+      const cost = w.dist(c, p) * (fast > 0.9 ? 1 + 2 * fast : 1) + secs * t.speed - (c.id === this.after ? 9 : 0);
+      if (cost < least) [least, best] = [cost, c];
+    }
+    this.after = best?.id ?? -1;
+    return best;
+  }
+  private after = -1;
+
+  /** Round what is in the way: past stones ahead on one side, and off in another direction when nothing moves any more. */
+  private pass(w: World, x: number, z: number): [number, number] {
+    const p = w.you, r = w.body.radius, dt = 1 / 60, m = Math.hypot(x, z);
+    if (m < 0.05) return [x, z];
+    if (this.detour > 0) {
+      this.detour -= dt;
+      return [Math.cos(this.other) * m, Math.sin(this.other) * m];
+    }
+    this.stuck = Math.hypot(p.vx, p.vz) < w.traits.speed * 0.2 && !p.handling ? this.stuck + dt : 0;
+    if (this.stuck > 0.8) {
+      this.stuck = 0;
+      this.detour = 0.8 + this.rnd();
+      this.other = this.heading = Math.atan2(z, x) + (this.side || 1) * (1.5 + this.rnd());
+    }
+    const far = r * 2 + w.traits.speed * 0.7;
+    let near = far, nx = 0, nz = 0;
+    for (const q of w.layout.rocks) {
+      if (q.r <= 0) continue;
+      const dx = wrap(q.x - p.x, w.tile), dz = wrap(q.z - p.z, w.tile);
+      if (Math.abs(dx) > q.r + r + far || Math.abs(dz) > q.r + r + far) continue;
+      const d = Math.hypot(dx, dz) || 1, gap = Math.hypot(dx, p.y - (q.y + q.r * 0.5), dz) - q.r - r;
+      if (gap < near && (x * dx + z * dz) / (m * d) > 0.25) [near, nx, nz] = [gap, dx / d, dz / d];
+    }
+    if (near >= far) {
+      this.side = 0;
+      return [x, z];
+    }
+    this.side ||= nx * z - nz * x >= 0 ? 1 : -1;
+    const k = Math.min(1, 1.25 - Math.max(0, near) / far), s = this.side * k * 1.6 * m;
+    return [x * (1 - 0.7 * k) - nz * s, z * (1 - 0.7 * k) + nx * s];
+  }
+
+  /** Grazers head for where the mat is thick, and leave behind what they have eaten bare. */
+  private pasture(w: World): void {
+    if ((this.look -= 1 / 60) > 0) return;
+    this.look = 1.2;
+    const { x, z } = w.you;
+    let best = -1e9, to = this.heading;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      let s = 0.4 * Math.cos(a - this.heading);
+      for (const r of [3, 7, 13, 21]) s += w.mat[w.matCell(x + Math.cos(a) * r, z + Math.sin(a) * r)]! / (1 + r * 0.06);
+      if (s > best) [best, to] = [s, a];
+    }
+    this.heading = to;
+    this.timer = 3;
+  }
+
+  /** With nothing within its senses it follows the faintest trace of food, along the shore and round hunters instead of against them. */
+  private roam(w: World): void {
+    if ((this.look -= 1 / 60) > 0) return;
+    this.look = 0.7;
+    const p = w.you, F = w.layout.field, to = w.trail(), delta = w.stage.id === 'delta', legs = w.lineage.id === 'arachnid';
+    const goal = to ? Math.atan2(wrap(to.z - p.z, w.tile), wrap(to.x - p.x, w.tile)) : this.heading;
+    const shore = -w.clearance() - w.traits.size * 0.2;
+    let best = -1e9, way = goal;
+    for (let k = 0; k < 24; k++) {
+      const a = goal + (k / 24) * Math.PI * 2;
+      // Once it has chosen a way round, it stays with it.
+      let s = Math.cos(a - goal) + 0.6 * Math.cos(a - this.heading);
+      if (delta)
+        for (const r of [4, 9, 15]) {
+          const y = F.height(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r);
+          if (legs ? y < -1.5 : y > shore && w.traits.support < 0.3) s -= 2.4 / (1 + r * 0.12);
+        }
+      for (const q of w.scents) {
+        if (q.kind !== 'danger') continue;
+        const ahead = Math.cos(a - Math.atan2(wrap(q.z - p.z, w.tile), wrap(q.x - p.x, w.tile)));
+        if (ahead > 0) s -= ahead * ahead * (0.6 + 1.6 * q.strength);
+      }
+      if (s > best) [best, way] = [s, a];
+    }
+    this.heading = way;
+    this.timer = 2;
   }
 
   private flee(w: World, i: Input): void {
@@ -183,7 +304,7 @@ export class Bot {
     push((gx / l) * up, w.here.water && p.oxygen < 0.6 ? 2.5 : w.here.water && w.layout.field.height(p.x, p.z) < -3 ? -0.2 : 0, (gz / l) * up);
   }
 
-  /** What to do with this generation's mutations: straight towards the goal, then letters around the body plan. */
+  /** What to do with the mutations there are: straight towards the goal, then letters around the body plan. */
   choose(run: Run, target: Transition): string[] {
     const now = structuredClone(run), out: string[] = [];
     while (now.points > 0) {

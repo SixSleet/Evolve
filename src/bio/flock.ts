@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../core/breath';
 import type { LitHooks } from '../gfx/lit';
 import type { Pipeline } from '../gfx/pipeline';
 import { buildArthropod, type ArthropodForm } from './arthropod';
@@ -55,13 +56,17 @@ export class Sight {
 export class Flock {
   readonly bodies: Creature[] = [];
 
-  constructor(pipeline: Pipeline, scene: THREE.Object3D, make: Maker, capacity: number, light: LitHooks, textureSize = 512, lods: readonly Lod[] = [0, 1, 2]) {
+  static async create(pipeline: Pipeline, scene: THREE.Object3D, make: Maker, capacity: number, light: LitHooks, textureSize = 512, lods: readonly Lod[] = [0, 1, 2]): Promise<Flock> {
+    const f = new Flock();
     for (const lod of lods) {
-      const c = new Creature(pipeline, make(lod), capacity, light, this.bodies[0] ?? textureSize);
-      this.bodies.push(c);
+      const c = new Creature(pipeline, make(lod), capacity, light, f.bodies[0] ?? textureSize);
+      f.bodies.push(c);
       scene.add(c.mesh);
+      await breathe();
     }
+    return f;
   }
+  private constructor() {}
 
   begin(): void {
     for (const b of this.bodies) b.begin();

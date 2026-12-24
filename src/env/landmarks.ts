@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { breathe } from '../core/breath';
 import { Rng } from '../core/rng';
 import { lit, translucency, type LitHooks } from '../gfx/lit';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
@@ -364,10 +365,13 @@ const MAKERS: Record<string, (s: Site, rocks: Rock[]) => void> = {
 };
 
 /** Puts everything on the ground that belongs to the landmarks of this map. */
-export function landmarks(y: Yard): void {
+export async function landmarks(y: Yard): Promise<void> {
   const kinds = new Map<string, Rock[]>();
   for (const r of y.layout.rocks) if (MAKERS[r.kind]) kinds.set(r.kind, [...(kinds.get(r.kind) ?? []), r]);
-  for (const [kind, rocks] of kinds) MAKERS[kind]!({ ...y, rng: new Rng(rocks[0]!.variant * 31 + rocks.length) }, rocks);
+  for (const [kind, rocks] of kinds) {
+    MAKERS[kind]!({ ...y, rng: new Rng(rocks[0]!.variant * 31 + rocks.length) }, rocks);
+    await breathe();
+  }
 }
 
 function steppedOctahedron(): THREE.BufferGeometry {

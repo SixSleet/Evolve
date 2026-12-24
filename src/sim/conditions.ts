@@ -49,9 +49,12 @@ export function clockAt(stage: Stage, t: number, age: number, start = 0.3): Cloc
   return { t, day, sun: stage.day ? -Math.cos(day * Math.PI * 2) : 1, age };
 }
 
-/** Water without oxygen wells up from the deep in pulses that grow worse with time. Returns the height it reaches and its strength. */
+/**
+ * Water without oxygen wells up from the deep, never while the reef is young, then in pulses that grow worse with time.
+ * Returns the height it reaches and its strength.
+ */
 export function deadWater(t: number, age: number): { line: number; pulse: number } {
-  const pulse = Math.max(0, Math.sin(t * 0.052 - 0.9)) * (0.25 + 0.75 * age);
+  const pulse = Math.max(0, (Math.sin(t * 0.045 - 1.1) - 0.4) / 0.6) * smooth(0.25, 0.9, age);
   return { line: -6 + 40 * pulse, pulse };
 }
 

@@ -2,13 +2,20 @@ import * as THREE from 'three';
 import type { Behaviour } from '../sim/behaviour';
 import { actions, conditions, doingText, orderText, wayOn, type Choice, type Label } from '../sim/choices';
 import { hidden } from '../sim/explore';
+import { BREATH } from '../sim/flock';
+import { LINEAGES, type Transition } from '../sim/lineages';
+import { births, type Run } from '../sim/run';
+import { STAGES } from '../sim/stages';
 import type { LineageId } from '../sim/trees';
-import type { World } from '../sim/world';
+import { POISE, type World } from '../sim/world';
 import type { Hit } from '../view/pick';
 import { Bulletin, left, pressing, ring, STAR, WARNING } from './bulletin';
+import { Clan } from './clan';
+import { Coach } from './coach';
 import { fill, h, svg, uiScale } from './dom';
-import { glyph } from './glyphs';
+import { Goals } from './goals';
 import { icon } from './icons';
+import { bequest, list } from './line';
 import { MiniMap } from './map';
 import { Pie } from './pie';
 import { Skills } from './skills';
@@ -34,47 +41,22 @@ export interface HudHands {
   camera(m: CameraMode): void;
   menu(): void;
   map(): void;
+  /** The whole web of DNA. */
+  web(): void;
   choose(c: Choice, later: boolean): void;
   depth(y: number): void;
-}
-
-/** What the line is working towards, as the game puts it to the player. */
-export interface Aim {
-  title: string;
-  text: string;
-  /** Mutations on the way there. */
-  needs: { id: string; name: string; done: boolean }[];
+  /** Everyone close together, for as long as it is on. */
+  close(on: boolean): void;
+  /** Go on as this one of the family. */
+  lead(id: number): void;
+  /** This spot in the web is the goal now. Null: none. */
+  aim(key: string | null): void;
 }
 
 const HAZARD: Partial<Record<LineageId, 'heat' | 'oxygen' | 'uv'>> = { luca: 'heat', archaeon: 'oxygen', cyano: 'uv', alga: 'uv' };
-const KEY: Record<string, string> = { feed: 'F', hide: 'H', rest: 'R', avoid: 'X', breathe: 'B', explore: 'N', divide: 'E', genome: 'G' };
+const KEY: Record<string, string> = { feed: 'F', hide: 'H', rest: 'R', avoid: 'X', breathe: 'B', explore: 'N', genome: 'G' };
 const v = new THREE.Vector3(), v2 = new THREE.Vector3(), q = new THREE.Vector3();
 type Unwrap = (o: { x: number; y: number; z: number }, out: THREE.Vector3) => THREE.Vector3;
-
-/** Things to try once, for whoever plays for the first time. */
-const STEPS: [id: string, text: string][] = [
-  ['steer', 'Hold the left mouse button: it swims after the pointer'],
-  ['go', 'Click a place to send it there'],
-  ['thing', 'Click on something and choose what to do with it'],
-  ['explore', 'Press N, or click the map, to go where you have not been'],
-  ['depth', 'Click the strip on the right edge to rise or dive'],
-  ['turn', 'Hold the right mouse button to look around'],
-  ['zoom', 'Turn the wheel to move closer or further away'],
-  ['pause', 'Press Space to stop time while you think'],
-];
-
-/** Progress of the next step in the words of the task itself. */
-function howFar(w: World, k: World['deeds'][number]['t']['deed'], done: number): string {
-  const m = (v: number) => metres(Math.max(0, v) * w.lineage.unit), left = (s: number) => `${Math.ceil((1 - done) * s)} s to go`;
-  switch (k.kind) {
-    case 'rise': return w.you.y < k.height ? `${m(k.height - w.you.y)} below the open water` : 'Stay up here';
-    case 'cells': return `${w.you.cells} of ${k.count} cells`;
-    case 'hunt': case 'gulp': return `${Math.floor(done * k.count + 1e-6)} of ${k.count}`;
-    case 'walk': return `${Math.floor(done * k.distance)} of ${k.distance} body lengths`;
-    case 'settle': case 'float': case 'evade': case 'strand': return left(k.seconds);
-    default: return done > 0 ? `${Math.round(done * 100)}%` : '';
-  }
-}
 
 /** The water from the bottom to the top, on the right edge: where it is hot, light or poisonous, and where you are. */
 class Depth {
@@ -173,7 +155,7 @@ class Pointer {
     const on = o.inside && p.y > o.top && o.free(p.x, p.y);
     let k = on ? 1 : Math.min((dx > 0 ? o.right - 90 - cx : cx - 120) / Math.max(1, Math.abs(dx)), (dy > 0 ? o.bottom - 60 - cy : cy - o.top) / Math.max(1, Math.abs(dy)));
     // Towards the middle until nothing is in the way, and down from there if that is not enough.
-    if (!on) for (let i = 0; i < 14 && !o.free(cx + dx * k, cy + dy * k); i++) k *= 0.95;
+    if (!on) for (let i = 0; i < 26 && !o.free(cx + dx * k, cy + dy * k); i++) k *= 0.95;
     [this.x, this.y] = [cx + dx * k, cy + dy * k];
     if (!on && dy < 0) for (let i = 0; i < 14 && !o.free(this.x, this.y); i++) this.y += 9 * uiScale();
     this.el.style.transform = `translate(${this.x.toFixed(0)}px, ${this.y.toFixed(0)}px)`;
@@ -190,9 +172,10 @@ export class Hud {
   readonly skills: Skills;
   private readonly who = h('h2');
   private readonly when = h('p');
-  private readonly aim = h('section', { class: 'aim', 'aria-label': 'Next step' });
-  private readonly gone = h('i');
-  private readonly reads = h('span');
+  /** What to evolve next, and the way there. */
+  readonly goals: Goals;
+  private readonly clan: Clan;
+  readonly coach = new Coach();
   /** What is going on, and the sign that shows where. Its ring runs out with the time that is left. */
   readonly news: Bulletin;
   private readonly event: Pointer;
@@ -202,11 +185,14 @@ export class Hud {
   private readonly way: Pointer;
   private readonly unknown: Pointer;
   private readonly gene: Pointer;
+  /** Another family of cells, and how many there are. */
+  private readonly rival: Pointer;
   readonly map: MiniMap;
   private w: World | null = null;
   /** Parts of the screen that signs keep out of, measured now and then. */
   private boxes: DOMRect[] = [];
   private measured = 0;
+  private disc = -1;
   /** Lower edge of the cards about what is going on. Messages and signs stay below it. */
   private low = 0;
   private readonly health = gauge('Health');
@@ -217,39 +203,58 @@ export class Hud {
   private readonly moist = gauge('Moisture');
   private readonly stamina = gauge('Stamina');
   private readonly virus = gauge('Virus copies');
-  private readonly growBar = h('i');
-  private readonly grown = h('span');
+  private readonly nextBar = h('i');
   private readonly notes = h('div', { class: 'notes', role: 'status', 'aria-live': 'polite' });
   private readonly scale = h('div', { class: 'scale' }, h('span'));
   private readonly flash = h('div', { class: 'flash' });
   private readonly doing = h('p', { class: 'doing' });
   private readonly queue = h('ol', { class: 'queue' });
-  private readonly bar = h('div', { class: 'bar' });
+  /** Everyone close while it is held down, apart when it is let go. */
+  private readonly hold: HTMLButtonElement;
+  private readonly acts = h('div', { class: 'more' });
   private readonly rates: HTMLButtonElement[];
   private readonly instinct: HTMLButtonElement;
   private readonly cams: Record<CameraMode, HTMLButtonElement>;
   private readonly depth: Depth;
   private readonly tip = h('div', { class: 'tip', hidden: true });
   private readonly about = h('aside', { class: 'about', hidden: true });
-  private readonly steps = h('ol', { class: 'steps', hidden: true });
   private readonly over = svg('svg', { class: 'over', 'aria-hidden': 'true' });
   private readonly route = svg('path', { class: 'route' });
   private readonly target = svg('path', { class: 'target' });
   private readonly hover = svg('path', { class: 'hover' });
   private readonly you = svg('path', { class: 'you' });
   private readonly plumb = svg('path', { class: 'plumb' });
+  /** Where a hunter that takes aim is going to be in a moment, and how close that moment is. */
+  private readonly lane = svg('path', { class: 'lane' });
+  private readonly charge = svg('path', { class: 'charge' });
+  private readonly wind = svg('path', { class: 'wind' });
+  /** Points at a hunter that takes aim from out of view. */
+  private readonly threat = svg('path', { class: 'threat' });
+  private readonly front = svg('svg', { class: 'over', 'aria-hidden': 'true' });
+  /** What is left of prey that all of you are after. */
+  private readonly rest = svg('path', { class: 'rest' });
+  private readonly hurtRing = svg('path', { class: 'whole' });
   private readonly scents: SVGPathElement[] = [];
   private shown = new Map<HTMLElement, boolean>();
   private barKey = '';
+  private holdKey = '';
   private queueKey = '';
   private tipKey = '';
-  /** Called when all first steps are done or dismissed. */
-  onTaught: () => void = () => {};
+  private run: Run | null = null;
 
   constructor(private readonly hands: HudHands) {
     this.depth = new Depth((y) => hands.depth(y));
     this.skills = new Skills((c, later) => hands.choose(c, later), (why) => this.note(why, 'plain', 3));
     this.map = new MiniMap({ choose: (c, later) => { hands.choose(c, later); this.did('explore'); }, map: () => hands.map() });
+    this.goals = new Goals({ aim: (key) => hands.aim(key), web: () => hands.web(), deed: (t) => hands.choose({ id: 'deed', label: 'Do it', icon: 'deed', order: { kind: 'deed', id: t.id } }, false) });
+    this.clan = new Clan((id) => hands.lead(id));
+    this.hold = h('button', { type: 'button', class: 'main', 'data-id': 'close', 'aria-pressed': 'false' }, h('i'), icon('huddle'), h('span', {}, 'Draw close'), h('kbd', {}, 'Hold Space'));
+    this.hold.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      this.hold.setPointerCapture(e.pointerId);
+      hands.close(true);
+    });
+    for (const off of ['pointerup', 'pointercancel', 'lostpointercapture']) this.hold.addEventListener(off, () => hands.close(false));
     const go = (order: () => Choice['order']) => () => {
       const o = order();
       if (o) hands.choose({ id: 'explore', label: 'Go there', icon: 'go', order: o }, false);
@@ -259,75 +264,78 @@ export class Hud {
     this.way = new Pointer('', 'The next step is waiting there. Click to do it', 'M-14 9 0-11 14 9 0 1z', [], go(() => ((d) => d && { kind: 'deed', id: d.t.id })(this.w?.deeds.find((d) => d.progress < 1))));
     this.unknown = new Pointer('unknown', 'A place you have not seen yet. Click to go there', 'M0-21 7-12H-7z', [svg('circle', { r: 12.5 }), svg('text', { y: 5.6, 'text-anchor': 'middle' }, '?')], go(() => ((s) => s && { kind: 'travel', x: s.x, z: s.z, site: s.id })(this.w ? hidden(this.w)[0]?.site : undefined)));
     this.gene = new Pointer('dna', 'Genes you can pick up. Click to go there', 'M0-21 7-12H-7z', [svg('circle', { r: 12.5 }), svg('path', { class: 'strands', d: 'M-4-8C-4-4 4-4 4 0S-4 4-4 8M4-8C4-4-4-4-4 0S4 4 4 8' })], go(() => ((f) => (f ? { kind: 'gather', id: f.id } : undefined))(this.w ? this.closest(this.w) : null)));
+    this.rival = new Pointer('rival', 'Another family of cells. Click to attack it', 'M0-21 7-12H-7z', [svg('circle', { r: 12.5 }), svg('path', { class: 'cells', d: 'M-7.4-2.8a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0-6.2 0M1.2-2.8a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0-6.2 0M-3.1 4.4a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0-6.2 0' })], go(() => ((q) => q && { kind: 'raid', clan: q.id })(this.w?.rivals?.clans[0])));
     const rate = (r: number, id: 'pause' | 'play' | 'fast' | 'faster', name: string) =>
       h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': 'false', onclick: () => hands.rate(r) }, icon(id));
-    this.rates = [rate(0, 'pause', 'Stop time (Space)'), rate(1, 'play', 'Normal speed (1)'), rate(2, 'fast', 'Twice as fast (2)'), rate(3, 'faster', 'Three times as fast (3)')];
+    this.rates = [rate(0, 'pause', 'Stop time (P)'), rate(1, 'play', 'Normal speed (1)'), rate(2, 'fast', 'Twice as fast (2)'), rate(3, 'faster', 'Three times as fast (3)')];
     this.instinct = h('button', { type: 'button', class: 'switch', title: 'It runs from hunters, leaves harmful water and eats what comes close, without being told (I)', onclick: () => hands.instinct() }, icon('instinct'), h('span', {}, 'Instinct'));
     const cam = (m: CameraMode, text: string, name: string) => h('button', { type: 'button', title: name, 'aria-pressed': 'false', onclick: () => hands.camera(m) }, icon(`${m}-cam`), text);
     this.cams = { follow: cam('follow', 'Follow', 'The camera stays on your body (V)'), behind: cam('behind', 'Behind', 'The camera stays on your body and turns with it'), free: cam('free', 'Free', 'The camera goes where you put it, with the arrow keys or the middle button (V)') };
     for (let i = 0; i < 9; i++) this.scents.push(svg('path', { d: 'M0 0' }));
-    this.over.append(this.plumb, ...this.scents, this.route, this.target, this.hover, this.you);
+    this.over.append(this.lane, this.charge, this.plumb, ...this.scents, this.route, this.target, this.hover, this.hurtRing, this.rest, this.wind, this.you);
+    this.front.append(this.threat);
     this.el = h('div', { class: 'hud' },
       this.flash, this.over, this.depth.el,
-      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.steps, this.about), this.aim), this.unknown.el, this.gene.el, this.event.el, this.way.el,
-      this.news.el, this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.map.el, this.skills.el, this.tip, this.pie.el,
+      h('div', { class: 'top' }, h('div', { class: 'who' }, this.who, this.when, this.goals.course, this.coach.el, this.about), this.goals.el), this.unknown.el, this.gene.el, this.event.el, this.rival.el, this.way.el,
+      this.news.el, this.notes, this.scale, h('div', { class: 'cams', role: 'group', 'aria-label': 'Camera' }, Object.values(this.cams)), this.map.el, this.clan.el, this.skills.el, this.front, this.tip, this.pie.el,
       h('div', { class: 'tray' },
-        h('div', { class: 'growth' }, this.growBar, this.grown),
+        h('div', { class: 'growth', title: 'Fills with every birth. When it is full, there is a new mutation' }, this.nextBar),
         h('div', { class: 'now' },
           h('div', { class: 'clock' }, h('div', { class: 'rates', role: 'group', 'aria-label': 'Speed of time' }, this.rates), this.instinct,
-            h('button', { type: 'button', class: 'switch', title: 'Menu (P)', 'aria-label': 'Menu', onclick: () => hands.menu() }, icon('menu'))),
+            h('button', { type: 'button', class: 'switch', title: 'Menu (Esc)', 'aria-label': 'Menu', onclick: () => hands.menu() }, icon('menu'))),
           h('div', { class: 'orders' }, this.doing, this.queue)),
-        this.bar,
+        h('div', { class: 'bar' }, this.hold, this.acts),
         h('div', { class: 'needs' }, this.health.row, this.energy.row, this.stamina.row, this.breath.row, this.moist.row, this.hazard.row, this.food.row, this.virus.row)));
   }
 
-  begin(w: World, name: string, year: number, generation: number, aim: Aim): void {
-    fill(this.who, name);
-    fill(this.when, `Generation ${generation + 1}, ${ago(year)}`);
-    this.column.set(year);
-    tintEra(year);
-    const deed = w.deeds[0]?.t;
-    this.aim.classList.toggle('ready', !!deed);
-    if (deed) {
-      fill(this.aim, h('h2', {}, `Next step: ${deed.name.replace(/^./, (c) => c.toLowerCase())}`), h('p', {}, deed.how),
-        h('div', { class: 'gone' }, h('div', { class: 'track' }, this.gone), this.reads),
-        deed.deed.kind === 'cells' ? null : h('button', { type: 'button', class: 'go', onclick: () => this.hands.choose({ id: 'deed', label: 'Do it', icon: 'deed', order: { kind: 'deed', id: deed.id } }, false) }, 'Do it for me'));
-    } else {
-      const missing = aim.needs.filter((n) => !n.done).length;
-      fill(this.aim, h('h2', {}, aim.title), h('p', {}, aim.text),
-        aim.needs.length ? h('ul', { class: 'needed', 'aria-label': `${missing} still missing` }, aim.needs.map((n) => h('li', { class: n.done ? 'done' : '' }, h('i', { class: 'bead' }, glyph(w.lineage.id, n.id)), n.name))) : null);
-    }
+  begin(w: World, run: Run, name: string, year: number): void {
     this.w = w;
     this.measured = 0;
     this.map.begin(w, eraAt(year).color);
     this.notes.replaceChildren();
-    this.barKey = this.queueKey = '';
-    this.skills.begin(w);
+    this.barKey = this.queueKey = this.holdKey = '';
+    this.clan.begin();
     this.pie.hide();
+    this.change(w, run, name, year);
+  }
+  /** The genes are different, or the goal is. What is on screen stays there. */
+  change(w: World, run: Run, name: string, year: number): void {
+    this.run = run;
+    fill(this.who, name);
+    fill(this.when, `Generation ${run.generation + 1}, ${ago(year)}`);
+    this.column.set(year);
+    tintEra(year);
+    this.goals.show(run, w);
+    this.skills.begin(w);
+    this.map.reward(w, run.aim ? 0 : run.points);
+    this.barKey = '';
+    this.measured = 0;
   }
 
-  // --- first steps and field notes --------------------------------------------------------
+  /** The window has a new size: look again at once where there is room. */
+  fit(): void {
+    this.measured = 0;
+  }
 
-  teach(): void {
-    fill(this.steps, STEPS.map(([id, text]) => h('li', { 'data-id': id }, text)), h('button', { type: 'button', class: 'plainlink', onclick: () => this.taught() }, 'Hide this list'));
-    this.steps.hidden = false;
-  }
-  private taught(): void {
-    this.steps.hidden = true;
-    this.onTaught();
-  }
-  /** Crosses off one of the first steps. */
+  // --- field notes ------------------------------------------------------------------------
+
+  /** Something from the first steps has been done. */
   did(id: string): void {
-    if (this.steps.hidden) return;
-    const li = this.steps.querySelector(`[data-id="${id}"]`);
-    if (!li || li.classList.contains('done')) return;
-    li.classList.add('done');
-    if (!this.steps.querySelector('li:not(.done)')) setTimeout(() => this.taught(), 1600);
+    this.coach.did(id);
   }
 
   /** With `seconds` it closes by itself. */
   explain(name: string, latin: boolean, size: string, text: string, seconds = 0): void {
-    fill(this.about, h('h3', { class: latin ? 'latin' : '' }, name), size ? h('p', { class: 'dim' }, size) : null, h('p', {}, text),
+    this.card([h('h3', { class: latin ? 'latin' : '' }, name), size ? h('p', { class: 'dim' }, size) : null, h('p', {}, text)], seconds);
+  }
+  /** What the great step has made of you, and what your past has left you for the life ahead. */
+  arrive(t: Transition, run: Run): void {
+    const L = LINEAGES[run.lineage], left = bequest(run);
+    const more = left && h('button', { type: 'button', class: 'plainlink', onclick: () => this.card([h('h3', {}, 'What your past left you'), left], 90) }, 'What your past left you');
+    this.card([h('h3', {}, L.name), h('p', {}, t.story), h('p', {}, L.what), h('p', { class: 'dim' }, STAGES[L.stage].crisis), more], 90);
+  }
+  private card(what: (Node | null)[], seconds: number): void {
+    fill(this.about, ...what,
       h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onclick: () => this.forget() }, icon('close')));
     this.about.hidden = false;
     this.asideFor(true);
@@ -366,10 +374,7 @@ export class Hud {
     const y = w.you, t = w.traits, c = w.here, L = w.lineage;
     this.set(this.health, y.health / w.body.maxHealth, `${Math.ceil(y.health)}`, undefined, y.health < w.body.maxHealth * 0.35);
     this.set(this.energy, y.energy / w.body.storage, `${Math.ceil(y.energy)}`, undefined, y.energy < w.body.storage * 0.18);
-    this.growBar.style.transform = `scaleX(${y.biomass.toFixed(3)})`;
-    const grown = y.biomass >= 1 ? (w.stage.micro ? 'Fully grown, ready to divide' : 'Fully grown, ready to reproduce') : `Grown ${Math.floor(y.biomass * 100)}%${y.pool < 1 ? ', needs food to go on' : ''}`;
-    if (this.grown.textContent !== grown) this.grown.textContent = grown;
-    this.growBar.parentElement!.classList.toggle('full', y.biomass >= 1);
+    this.nextBar.style.transform = `scaleX(${this.run ? Math.min(1, this.run.births / births(this.run)).toFixed(3) : 0})`;
 
     const danger = HAZARD[L.id];
     this.show(this.hazard, !!danger);
@@ -398,12 +403,7 @@ export class Hud {
     this.show(this.moist, w.stage.id === 'delta');
     this.set(this.moist, y.moisture, `${Math.round(y.moisture * 100)}%`, undefined, y.moisture < 0.25);
     this.show(this.virus, y.virus > 0);
-    if (y.virus > 0) this.set(this.virus, y.virus / 4, `${Math.ceil(2 ** Math.min(8, y.virus * 2))}`, undefined, true);
-    const d = w.deeds[0];
-    if (!d) return;
-    this.gone.style.transform = `scaleX(${Math.min(1, d.progress)})`;
-    const reads = howFar(w, d.t.deed, d.progress);
-    if (this.reads.textContent !== reads) this.reads.textContent = reads;
+    if (y.virus > 0) this.set(this.virus, y.virus / 10, `${Math.ceil(2 ** Math.min(8, y.virus))}`, undefined, true);
   }
 
   // --- what it does, and what it can do ----------------------------------------------------------
@@ -426,16 +426,26 @@ export class Hud {
     this.instinct.setAttribute('aria-pressed', String(b.instinct));
     for (const [m, el] of Object.entries(this.cams)) el.setAttribute('aria-pressed', String(m === cam));
 
+    // Drawn up together they fly apart as soon as it is let go. After that they need a moment.
+    const { flock } = w, alone = w.family.length < 2, holdKey = `${alone}${b.close}${flock.tight > 0.7}${(flock.wait / BREATH).toFixed(2)}`;
+    if (holdKey !== this.holdKey) {
+      this.holdKey = holdKey;
+      const { hold } = this;
+      hold.setAttribute('aria-disabled', String(alone));
+      hold.setAttribute('aria-pressed', String(b.close));
+      hold.title = alone ? 'You are alone. Feed, and there will be more of you.' : 'Hold: all of you draw close. Let go: you shoot apart.';
+      const ready = b.close && flock.tight > 0.7;
+      hold.children[2]!.textContent = ready ? 'Let go' : 'Draw close';
+      hold.children[3]!.textContent = ready ? 'to scatter' : 'Hold Space';
+      (hold.firstElementChild as HTMLElement).style.transform = `scaleY(${Math.min(1, flock.wait / BREATH).toFixed(2)})`;
+    }
+
     const list = actions(w, b), doing = b.order?.kind;
     const barKey = list.map((a) => `${a.id}${a.label}${a.why ? '-' : ''}${a.order?.kind === doing ? '*' : ''}`).join();
-    if (barKey === this.barKey) {
-      const why = list.find((a) => a.id === 'divide')?.why;
-      if (why) (this.bar.querySelector('[data-id="divide"]') as HTMLElement).title = why;
-      return;
-    }
+    if (barKey === this.barKey) return;
     this.barKey = barKey;
-    fill(this.bar, list.map((a) => h('button', {
-      type: 'button', 'data-id': a.id, class: `${a.id === 'divide' ? 'main' : ''}${a.id === 'avoid' && !a.why ? ' alarm' : ''}`, 'aria-disabled': a.why ? 'true' : undefined, title: a.why ?? '', 'aria-pressed': a.order && a.order.kind === doing ? 'true' : undefined,
+    fill(this.acts, list.map((a) => h('button', {
+      type: 'button', 'data-id': a.id, class: a.id === 'avoid' && !a.why ? 'alarm' : '', 'aria-disabled': a.why ? 'true' : undefined, title: a.why ?? '', 'aria-pressed': a.order && a.order.kind === doing ? 'true' : undefined,
       onclick: (e: MouseEvent) => {
         // The menu may be a moment old: ask again what this stands for now.
         const c = actions(w, b).find((x) => x.id === a.id);
@@ -545,6 +555,8 @@ export class Hud {
     this.target.setAttribute('d', target);
     // How high above the ground it is: a line straight down, with a ring where it lands.
     this.plumb.setAttribute('d', high > ring * 2 && high < 40 && here.z > 0.1 ? this.flat(v2.set(at.x, floor + 0.05, at.z), ring * 0.7, floor, camera) + this.drop(at, floor, camera) : '');
+    this.danger(w, camera, unwrap, inside, edge);
+    this.prey(w, camera, unwrap);
     this.lead(w, camera, unwrap, inside, right, bottom);
 
     if (hit && !this.pie.open) {
@@ -552,6 +564,53 @@ export class Hud {
       this.hover.setAttribute('d', place ? this.flat(hit.at, hit.radius * 0.8, w.layout.field.height(hit.at.x, hit.at.z), camera) : this.circle(hit.at, hit.radius, camera));
       this.hover.setAttribute('class', `hover ${label?.tone ?? 'plain'}${place ? ' place' : ''}`);
     } else this.hover.setAttribute('d', '');
+  }
+
+  /** Hunters that take aim: the lane they are about to shoot through, and a ring that closes in until they do. */
+  private danger(w: World, camera: THREE.PerspectiveCamera, unwrap: Unwrap, inside: (p: THREE.Vector3) => boolean, edge: (el: SVGPathElement, p: THREE.Vector3) => void): void {
+    let lane = '', charge = '', wind = '', soon = -1;
+    for (const c of w.creatures) {
+      if (c.poise <= 0) continue;
+      const { far, wide } = w.leap(c), k = 1 - c.poise / POISE, o = unwrap(c, new THREE.Vector3()), dir = new THREE.Vector3(c.hx, c.hy, c.hz);
+      // Turned to the lens, so that it reads as a lane from every side.
+      const side = new THREE.Vector3().subVectors(camera.position, o).cross(dir).normalize(), reach = far * 1.3 + wide * 0.6;
+      lane += this.strip(o, dir, side, wide, reach, camera);
+      charge += this.strip(o, dir, side, wide * (0.35 + 0.65 * k), reach * k, camera);
+      wind += this.circle(o, w.radius(c) * (1.15 + 1.5 * (1 - k)), camera, 12);
+      const p = this.project(o, camera);
+      if (inside(p) || k <= soon) continue;
+      soon = k;
+      edge(this.threat, p);
+      const s = uiScale() * (1 + 0.6 * k), t = (x: number, y: number) => `${(x * s).toFixed(1)} ${(y * s).toFixed(1)}`;
+      this.threat.setAttribute('d', `M${t(4, 0)}L${t(-46, -29)}L${t(-35, 0)}L${t(-46, 29)}Z`);
+    }
+    if (soon < 0) this.threat.setAttribute('d', '');
+    this.lane.setAttribute('d', lane);
+    this.charge.setAttribute('d', charge);
+    this.wind.setAttribute('d', wind);
+  }
+  /** A strip with a round end, from `o` along `dir`: as much of it as lies ahead of the lens. */
+  private strip(o: THREE.Vector3, dir: THREE.Vector3, side: THREE.Vector3, wide: number, far: number, camera: THREE.PerspectiveCamera): string {
+    const near = Math.max(0.5, camera.position.distanceTo(o) * 0.06), left: string[] = [], right: string[] = [], n = 14;
+    for (let i = 0; i <= n; i++) {
+      const y = (far * i) / n, end = Math.max(0, (y - far + wide) / wide), half = wide * Math.sqrt(Math.max(0, 1 - end * end));
+      for (const [out, x] of [[left, -half], [right, half]] as const) {
+        const p = this.project(v.copy(o).addScaledVector(dir, y).addScaledVector(side, x), camera);
+        if (p.z > near) out.push(`${p.x.toFixed(1)} ${p.y.toFixed(1)}`);
+      }
+    }
+    return left.length < 2 || right.length < 2 ? '' : `M${[...left, ...right.reverse()].join('L')}Z`;
+  }
+  /** How much life is left in what all of you are biting. */
+  private prey(w: World, camera: THREE.PerspectiveCamera, unwrap: Unwrap): void {
+    const c = w.quarry, k = c && !w.fits(c) ? Math.max(0, Math.min(1, c.health / c.sp.health)) : 0, s = c && k ? this.project(unwrap(c, v), camera) : null;
+    if (!c || !s || s.z < 0.1) {
+      this.rest.setAttribute('d', '');
+      return this.hurtRing.setAttribute('d', '');
+    }
+    const r = Math.max(16, (w.radius(c) * 1.35 * innerHeight) / (2 * Math.tan((camera.fov * Math.PI) / 360) * s.z)), a = Math.min(0.9999, k) * Math.PI * 2;
+    this.hurtRing.setAttribute('d', `M${(s.x - r).toFixed(1)} ${s.y.toFixed(1)}a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(2 * r).toFixed(1)} 0a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(-2 * r).toFixed(1)} 0`);
+    this.rest.setAttribute('d', `M${s.x.toFixed(1)} ${(s.y - r).toFixed(1)}A${r.toFixed(1)} ${r.toFixed(1)} 0 ${a > Math.PI ? 1 : 0} 1 ${(s.x + Math.sin(a) * r).toFixed(1)} ${(s.y - Math.cos(a) * r).toFixed(1)}`);
   }
 
   private drop(at: THREE.Vector3, ground: number, camera: THREE.PerspectiveCamera): string {
@@ -568,13 +627,20 @@ export class Hud {
       const box = (el: Element) => el.getBoundingClientRect(), low = Math.max(0, ...[...this.news.el.children].map((el) => box(el).bottom));
       // Moves the messages, so it comes before they are measured.
       if (low !== this.low) this.el.style.setProperty('--low', `${((this.low = low) / uiScale()).toFixed(0)}px`);
-      this.boxes = [...this.news.el.children, this.aim, ...this.map.el.children, this.who.parentElement!, this.skills.el, ...this.notes.children].map(box).filter((r) => r.width && r.height);
+      // The round map takes the room that the goals leave.
+      const room = (box(this.map.el).bottom - box(this.goals.el).bottom) / uiScale() - 72, disc = room < 112 ? 0 : Math.min(208, Math.floor(room));
+      if (disc !== this.disc) {
+        this.disc = disc;
+        this.map.el.classList.toggle('shut', !disc);
+        this.map.el.style.setProperty('--disc', `${disc}px`);
+      }
+      this.boxes = [...this.news.el.children, this.goals.el, ...this.map.el.children, this.who.parentElement!, this.skills.el, this.clan.el, ...this.notes.children].map(box).filter((r) => r.width && r.height);
     }
     const top = Math.max(0.13 * innerHeight + 76 * uiScale(), this.low + 74 * uiScale()), taken: Pointer[] = [];
     const k = uiScale(), free = (x: number, y: number) => !this.boxes.some((r) => x > r.left - 46 * k && x < r.right + 46 * k && y > r.top - 30 * k && y < r.bottom + 46 * k) && !taken.some((q) => Math.abs(q.x - x) < 62 * k && Math.abs(q.y - y) < 60 * k);
-    const point = (q: Pointer, to: { x: number; y: number; z: number } | null) => {
+    const point = (q: Pointer, to: { x: number; y: number; z: number } | null, text = to ? metres(w.dist(w.you, to) * w.lineage.unit) : '') => {
       const p = to && this.project(unwrap(to, v), camera).clone();
-      q.show(p, to ? metres(w.dist(w.you, to) * w.lineage.unit) : '', { inside: !!p && inside(p), top, right, bottom, free });
+      q.show(p, text, { inside: !!p && inside(p), top, right, bottom, free });
       if (to) taken.push(q);
     };
     point(this.way, wayOn(w));
@@ -586,6 +652,9 @@ export class Hud {
       this.eventSign.setAttribute('d', bad ? WARNING : STAR);
     }
     point(this.event, e ? { x: e.x, y: e.y + (e.kind.hunters ? (w.stage.micro ? e.who[0]!.size * 1.4 : e.who[0]!.size * 0.3) : e.kind.rise ? 0 : w.traits.size * 0.8), z: e.z } : null);
+    const q = w.rivals?.clans.find((c) => c.met);
+    if (q) this.rival.el.classList.toggle('bad', w.rivals!.odds(q) > 1.05);
+    point(this.rival, q ? { x: q.x, y: q.y + w.traits.size * (1.2 + 2.2 * Math.cbrt(q.all.length)), z: q.z } : null, q && `${q.all.length} rivals, ${w.family.length} of you`);
     // One thing at a time: the next step comes first.
     const calm = !w.deeds.some((d) => d.progress < 1), s = calm ? hidden(w)[0] : undefined;
     point(this.unknown, s && !s.hard ? { x: s.site.x, y: s.site.y + (w.stage.micro ? 5 : w.traits.size * 0.6), z: s.site.z } : null);
@@ -609,6 +678,11 @@ export class Hud {
   update(w: World, b: Behaviour, camera: THREE.PerspectiveCamera, at: THREE.Vector3, unwrap: Unwrap, o: { rate: number; cam: CameraMode; yaw: number; hit: Hit | null; label: Label | null; x: number; y: number; dt: number }): void {
     this.el.classList.toggle('asking', this.pie.open);
     this.gauges(w);
+    this.goals.update();
+    if (this.run) {
+      this.clan.update(w, this.run);
+      this.coach.update(w, this.run, o.dt);
+    }
     this.orders(w, b, o.rate, o.cam);
     this.skills.update(w, b);
     const next = w.deeds[0]?.t.deed;
@@ -627,12 +701,32 @@ export class Hud {
     this.scale.firstElementChild!.textContent = metres(nice);
   }
 
+  /** A moment to remember, large and on top of everything else there is to read. */
+  celebrate(o: { sign: Node; name: string; text: string; more?: string | null; tint?: string }, seconds = 5.5): void {
+    this.notes.querySelector('.feat')?.remove();
+    const el = h('div', { class: 'feat', style: { '--f': o.tint ?? 'var(--good)' } }, h('i', { class: 'bead' }, o.sign), h('div', {}, h('b', {}, o.name), h('span', {}, o.text), o.more ? h('span', { class: 'extra' }, o.more) : null));
+    this.notes.prepend(el);
+    this.measured = 0;
+    setTimeout(() => el.classList.add('gone'), seconds * 1000);
+    setTimeout(() => el.remove(), seconds * 1000 + 500);
+  }
+
+  /** Species seen for the first time, in one message however many there are. */
+  sight(name: string): void {
+    const old = this.notes.querySelector('.firsts:not(.gone)');
+    this.firsts = old ? [...this.firsts, name] : [name];
+    old?.remove();
+    this.note(`First sight: ${list(this.firsts)}`, 'plain', 4.5);
+    this.notes.lastElementChild!.classList.add('firsts');
+  }
+  private firsts: string[] = [];
+
   note(text: string, kind: 'plain' | 'warn' | 'good' = 'plain', seconds = 5, act?: { label: string; run: () => void }): void {
-    for (const n of Array.from(this.notes.children)) if (n.firstChild?.textContent === text) return;
+    for (const n of Array.from(this.notes.children)) if (n.firstChild?.textContent === text && !n.classList.contains('gone')) return;
     const n = h('p', { class: kind }, h('span', {}, text), act ? h('button', { type: 'button', onclick: () => { act.run(); n.remove(); } }, act.label) : null);
     this.notes.append(n);
     this.measured = 0;
-    while (this.notes.children.length > 4) this.notes.firstElementChild!.remove();
+    for (const old = this.notes.getElementsByTagName('p'); old.length > 3; ) old[0]!.remove();
     setTimeout(() => n.classList.add('gone'), seconds * 1000);
     setTimeout(() => n.remove(), seconds * 1000 + 500);
   }

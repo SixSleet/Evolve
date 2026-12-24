@@ -230,7 +230,7 @@ export class Happenings {
   /** What all of it does to the water at the moment. */
   readonly turn: Turn = {};
   private readonly rng: Rng;
-  private readonly genes: string[];
+  private genes: string[];
   private readonly recent: string[];
   private wait: number;
   private bag: Kind[] = [];
@@ -251,6 +251,23 @@ export class Happenings {
     this.genes = genes.slice();
     this.recent = recent.slice();
     this.wait = this.rng.range(...FIRST);
+  }
+
+  /** A new generation, which lacks other genes than the last one. `away`: it lives somewhere else, out of reach of what goes on here. */
+  inherit(genes: readonly string[], away = false): void {
+    this.genes = genes.slice();
+    if (!away) return;
+    for (const h of this.now.slice()) if (!h.kind.everywhere) this.end(h);
+    this.wait = this.rng.range(...FIRST);
+  }
+
+  /** One that has died there carried a gene you lack, if there is any left to find. */
+  loose(at: { x: number; y: number; z: number }): Find | null {
+    const gene = this.genes.shift();
+    if (!gene) return null;
+    const f = this.w.lay(gene, NEAR.away, at);
+    this.w.finds.push(f);
+    return f;
   }
 
   step(dt: number): void {
@@ -487,7 +504,7 @@ export class Happenings {
 
   /** Dead water keeps its own time: this only tells that it is coming, and how high it will get. */
   private deep(): void {
-    const { w } = this, { age } = w.opts, now = deadWater(w.time, age);
+    const { w } = this, { age } = w, now = deadWater(w.time, age);
     if (now.pulse < 0.05 || w.lineage.oxygen !== 'need' || this.now.some((h) => h.kind.turn === 'dead') || deadWater(w.time - 0.5, age).pulse >= now.pulse) return;
     let t = w.time, high = now.line;
     for (let q = now; q.pulse > 0.04 && t < w.time + 90; q = deadWater(t += 0.5, age)) high = Math.max(high, q.line);

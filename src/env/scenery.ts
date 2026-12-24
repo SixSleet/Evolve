@@ -42,16 +42,16 @@ export class Scenery {
     this.stones.push({ s, items: fill(s) });
   }
 
-  grow(make: () => CreatureModel, places: Place[], texture = 512, lean = 0.4): void {
-    this.lay(softAt(make), places, { texture, lean });
+  grow(make: () => CreatureModel, places: Place[], texture = 512, lean = 0.4): Promise<void> {
+    return this.lay(softAt(make), places, { texture, lean });
   }
 
   /** Bodies that stay where they are. `set` changes how each of them lies, `stir` moves it a little every frame. */
-  lay(make: Maker, spots: readonly Place[], o: { texture?: number; lean?: number; set?: (p: Pose, q: Place, i: number) => void; stir?: (p: Pose, time: number, i: number) => void } = {}): void {
+  async lay(make: Maker, spots: readonly Place[], o: { texture?: number; lean?: number; set?: (p: Pose, q: Place, i: number) => void; stir?: (p: Pose, time: number, i: number) => void } = {}): Promise<void> {
     if (!spots.length) return;
     // Copies: the simulation goes by the originals.
     const { rng } = this, places = spots.map(({ x, y, z, size, spin }): Place => ({ x, y, z, size, spin }));
-    const flock = new Flock(this.pipeline, this.scene, make, places.length, { ...this.light, cut: true }, o.texture ?? 512);
+    const flock = await Flock.create(this.pipeline, this.scene, make, places.length, { ...this.light, cut: true }, o.texture ?? 512);
     const poses = places.map((q, i) => {
       const pose = restPose();
       pose.amp = 0;

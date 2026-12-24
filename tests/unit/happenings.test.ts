@@ -140,7 +140,7 @@ describe('events', () => {
 
   it('a hunter looks elsewhere when there is nothing to see of you', () => {
     const run = (hidden: boolean): number => {
-      let bites = 0;
+      let strikes = 0;
       for (const map of [1, 2, 3, 4, 5]) {
         const w = make('arthropod', map), b = mind(map), h = w.happenings!.begin('hunter');
         if (!h) continue;
@@ -148,10 +148,10 @@ describe('events', () => {
         for (let i = 0; i < 60 * 48 && w.you.alive; i++) {
           w.step(b.act(w));
           if (!b.queue.length) b.give({ kind: hidden ? 'hide' : 'feed' });
-          for (const e of w.events.splice(0)) if (e.type === 'hurt' && e.cause === 'eaten') bites++;
+          for (const e of w.events.splice(0)) if (e.type === 'poise') strikes++;
         }
       }
-      return bites;
+      return strikes;
     };
     expect(run(true)).toBeLessThan(run(false));
   });

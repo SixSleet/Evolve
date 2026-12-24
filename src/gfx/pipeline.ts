@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { drawPass, passMaterial } from './fullscreen';
+import { TURN, VEIL } from './shaders/leap';
 import * as S from './shaders/post';
 
 /** Render layers. Lights must live on all of them. */
@@ -74,6 +75,20 @@ export interface FrameInput {
   shafts?: THREE.ShaderMaterial | undefined;
   /** 0..1 fade to black, used by transitions. */
   fade?: number;
+  /** Haze that hides everything beyond a distance: where it starts, and how far you see into it. */
+  veil?: { from: number; reach: number } | undefined;
+  /**
+   * The picture that was kept gives way to this one, 0..1. `at` is the middle of the body on the screen,
+   * 0..1, `to` half its length towards the head in image heights, and `near` where the haze begins.
+   */
+  turn?: { k: number; at: THREE.Vector2; to: THREE.Vector2; near: number } | undefined;
+}
+
+/** Between two looks. */
+function between(a: Look, b: Look, k: number): Look {
+  const out = { ...b, slope: a.slope.clone().lerp(b.slope, k), offset: a.offset.clone().lerp(b.offset, k), power: a.power.clone().lerp(b.power, k) };
+  for (const q of ['exposure', 'bloom', 'bloomKnee', 'aperture', 'maxBlur', 'saturation', 'vignette', 'grain', 'aberration'] as const) out[q] = a[q] + (b[q] - a[q]) * k;
+  return out;
 }
 
 const BLOOM_LEVELS = 6;
@@ -101,6 +116,10 @@ export class Pipeline {
   private bloomUp: THREE.WebGLRenderTarget[] = [];
   private ldr!: THREE.WebGLRenderTarget;
   private edges!: THREE.WebGLRenderTarget;
+  /** Only while they are needed: a picture that was kept with its look, and room for one more step. */
+  private kept: { target: THREE.WebGLRenderTarget; look: Look } | null = null;
+  private spare: THREE.WebGLRenderTarget | null = null;
+  private look = defaultLook();
 
   private readonly copy = passMaterial(S.COPY, { tMap: { value: null } });
   private readonly blur = passMaterial(S.SHAFT_BLUR, { tMap: { value: null }, uDir: { value: new THREE.Vector2() } });
@@ -129,6 +148,8 @@ export class Pipeline {
     uTexel: { value: new THREE.Vector2() },
     uMix: { value: 0.6 },
   });
+  private readonly veil = passMaterial(VEIL, { tScene: { value: null }, tHaze: { value: null }, uVeil: { value: new THREE.Vector2() } });
+  private readonly turn = passMaterial(TURN, { tOld: { value: null }, tNew: { value: null }, uK: { value: 0 }, uAspect: { value: 1 }, uNear: { value: 1 }, uBody: { value: new THREE.Vector4() } });
   private readonly grade = passMaterial(S.GRADE, {
     tMap: { value: null },
     tBloom: { value: null },
@@ -230,9 +251,24 @@ export class Pipeline {
   }
 
   dispose(): void {
+    this.letGo();
     for (const t of [this.scene, this.backdropRT, this.medium, this.shafts, this.shaftsBlur, this.dofA, this.dofB, this.dofC, this.lit, this.ldr, this.edges])
       t?.dispose();
     for (const t of [...this.bloomDown, ...this.bloomUp]) t.dispose();
+  }
+
+  /** Keeps the picture drawn last, for the next ones to grow out of. */
+  keep(): void {
+    const { look } = this;
+    this.kept = { target: this.kept?.target ?? this.target(this.width, this.height), look: { ...look, slope: look.slope.clone(), offset: look.offset.clone(), power: look.power.clone() } };
+    this.copy.uniforms.tMap!.value = this.lit.texture;
+    drawPass(this.renderer, this.copy, this.kept.target);
+  }
+  /** Gives back what only a leap needs. */
+  letGo(): void {
+    this.kept?.target.dispose();
+    this.spare?.dispose();
+    this.kept = this.spare = null;
   }
 
   setQuality(q: Quality): void {
@@ -261,9 +297,40 @@ export class Pipeline {
     this.allocate();
   }
 
+  /** Blurs a picture over most of the screen. With `mix` 1 only the widest blur is left of it. */
+  private spread(map: THREE.Texture, knee: number, mix: number): THREE.Texture {
+    const { renderer: r, down, up } = this;
+    let src = map, sw = this.width, sh = this.height;
+    const next = (t: THREE.WebGLRenderTarget) => {
+      src = t.texture;
+      sw = t.width;
+      sh = t.height;
+    };
+    for (let i = 0; i < BLOOM_LEVELS; i++) {
+      const u = down.uniforms;
+      u.tMap!.value = src;
+      (u.uTexel!.value as THREE.Vector2).set(1 / sw, 1 / sh);
+      u.uFirst!.value = i === 0 ? 1 : 0;
+      u.uKnee!.value = knee;
+      drawPass(r, down, this.bloomDown[i]!);
+      next(this.bloomDown[i]!);
+    }
+    for (let i = BLOOM_LEVELS - 2; i >= 0; i--) {
+      const u = up.uniforms;
+      u.tMap!.value = src;
+      u.tBase!.value = this.bloomDown[i]!.texture;
+      u.uMix!.value = mix;
+      (u.uTexel!.value as THREE.Vector2).set(1 / sw, 1 / sh);
+      drawPass(r, up, this.bloomUp[i]!);
+      next(this.bloomUp[i]!);
+    }
+    return src;
+  }
+
   render(f: FrameInput): void {
     const r = this.renderer;
-    const { camera, scene, look } = f;
+    const { camera, scene } = f;
+    let { look } = f;
     const w = this.width;
     const h = this.height;
     r.info.reset();
@@ -307,6 +374,17 @@ export class Pipeline {
       current = this.medium.texture;
     }
 
+    // Haze that closes in.
+    if (f.veil) {
+      const u = this.veil.uniforms;
+      this.spare ??= this.target(w, h);
+      u.tHaze!.value = this.spread(current, 0, 1);
+      u.tScene!.value = current;
+      (u.uVeil!.value as THREE.Vector2).set(f.veil.from, f.veil.reach);
+      drawPass(r, this.veil, this.spare);
+      current = this.spare.texture;
+    }
+
     // 5. Depth of field.
     const dof = this.dofPre.uniforms.uDof!.value as THREE.Vector4;
     dof.set(f.focus, look.aperture, look.maxBlur, w / h);
@@ -339,38 +417,30 @@ export class Pipeline {
     r.setRenderTarget(this.lit);
     r.render(scene, camera);
 
+    // The picture that was kept gives way to this one.
+    let out = this.lit.texture;
+    if (f.turn && this.kept) {
+      const { k, at, to, near } = f.turn, u = this.turn.uniforms;
+      this.spare ??= this.target(w, h);
+      u.tOld!.value = this.kept.target.texture;
+      u.tNew!.value = out;
+      u.uK!.value = k;
+      u.uAspect!.value = w / h;
+      u.uNear!.value = near;
+      (u.uBody!.value as THREE.Vector4).set(at.x, at.y, to.x, to.y);
+      drawPass(r, this.turn, this.spare);
+      out = this.spare.texture;
+      look = between(this.kept.look, look, k * k * (3 - 2 * k));
+    }
+    this.look = look;
+
     // 7. Bloom.
-    let src = this.lit.texture;
-    let sw = w;
-    let sh = h;
-    for (let i = 0; i < BLOOM_LEVELS; i++) {
-      const u = this.down.uniforms;
-      u.tMap!.value = src;
-      (u.uTexel!.value as THREE.Vector2).set(1 / sw, 1 / sh);
-      u.uFirst!.value = i === 0 ? 1 : 0;
-      u.uKnee!.value = look.bloomKnee;
-      const t = this.bloomDown[i]!;
-      drawPass(r, this.down, t);
-      src = t.texture;
-      sw = t.width;
-      sh = t.height;
-    }
-    for (let i = BLOOM_LEVELS - 2; i >= 0; i--) {
-      const u = this.up.uniforms;
-      u.tMap!.value = src;
-      u.tBase!.value = this.bloomDown[i]!.texture;
-      (u.uTexel!.value as THREE.Vector2).set(1 / sw, 1 / sh);
-      const t = this.bloomUp[i]!;
-      drawPass(r, this.up, t);
-      src = t.texture;
-      sw = t.width;
-      sh = t.height;
-    }
+    const glow = this.spread(out, look.bloomKnee, 0.6);
 
     // 8. Grade to display, antialias, then sharpen at the size of the screen.
     const g = this.grade.uniforms;
-    g.tMap!.value = this.lit.texture;
-    g.tBloom!.value = src;
+    g.tMap!.value = out;
+    g.tBloom!.value = glow;
     g.uExposure!.value = look.exposure * this.taste.bright;
     g.uBloom!.value = look.bloom;
     (g.uSlope!.value as THREE.Vector3).copy(look.slope);

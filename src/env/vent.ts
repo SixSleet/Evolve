@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../core/breath';
 import type { Heightfield } from '../core/heightfield';
 import { Rng } from '../core/rng';
 import { scan } from '../gfx/assets';
@@ -18,7 +19,6 @@ import { Terrain } from './terrain';
 /** Stage 1: inside a pore of an alkaline hydrothermal vent. One unit is one micrometre. */
 export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout: Layout): Promise<Environment> {
   const field: Heightfield = layout.field;
-  globals.uTile.value = field.size;
   const rng = new Rng(77);
   const world = new MicroWorld({
     keyDir: [0.42, 0.7, -0.58],
@@ -48,7 +48,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
   scene.add(key, key.target, glow);
 
   const crust = await scan('coral_mud_01');
-  const terrain = new Terrain({
+  const terrain = await Terrain.create({
     field,
     color: crust.color,
     detail: crust.detail,
@@ -80,6 +80,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
     return outside(layout, x, z, 1.1) ? [x, z] : spot();
   };
 
+  await breathe();
   // Aragonite: sprays of needles.
   const needles: Placement[] = [];
   for (let c = 0; c < 105; c++) {
@@ -112,6 +113,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
     instances(crystalGeometry(6, 0.16, 0.72), lit(new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0 }), needleHooks), needles, { hooks: needleHooks }),
   );
 
+  await breathe();
   // Brucite: rosettes of thin hexagonal plates.
   const plates: Placement[] = [];
   for (let c = 0; c < 62; c++) {
@@ -136,6 +138,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
   const plateHooks = crystalHooks('0.75', 'diffuseColor.rgb * vec3(0.7, 1.0, 0.9)');
   scene.add(instances(plateGeo, lit(new THREE.MeshStandardMaterial({ roughness: 0.16, metalness: 0 }), plateHooks), plates, { hooks: plateHooks }));
 
+  await breathe();
   // Pyrite framboids.
   const berries: Placement[] = [];
   for (let c = 0; c < 34; c++) {
@@ -163,7 +166,8 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
   );
 
   const owned: { dispose(): void }[] = [];
-  landmarks({ pipeline, scene, layout, noise: world.uniforms.tNoise, own: (d) => owned.push(d) });
+  await breathe();
+  await landmarks({ pipeline, scene, layout, noise: world.uniforms.tNoise, own: (d) => owned.push(d) });
 
   const dust = new Dust(pipeline, {
     count: 1500,
@@ -207,6 +211,7 @@ export async function createVent(pipeline: Pipeline, scene: THREE.Scene, layout:
     },
     update(camera, target, time, focus) {
       world.update(camera, time);
+      globals.uTile.value = field.size;
       globals.uTime.value = time;
       globals.uEye.value.copy(camera.position);
       key.target.position.copy(target);

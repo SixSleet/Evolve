@@ -7,18 +7,37 @@ function hash(x: number, y: number, seed: number): number {
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
+/** Two numbers for every cell of a grid, worked out once: a whole field of ground asks for them half a million times. */
+type Table = (period: number, seed: number) => Float64Array;
+const table = (fill: (x: number, y: number, seed: number) => readonly [number, number]): Table => {
+  const known = new Map<number, Float64Array>();
+  return (period, seed) => {
+    const key = seed * 4096 + period;
+    let t = known.get(key);
+    if (!t) {
+      t = new Float64Array(period * period * 2);
+      for (let y = 0; y < period; y++) for (let x = 0; x < period; x++) t.set(fill(x, y, seed), (y * period + x) * 2);
+      known.set(key, t);
+    }
+    return t;
+  };
+};
+const slopes = table((x, y, seed) => {
+  const a = hash(x, y, seed) * 6.283185307;
+  return [Math.cos(a), Math.sin(a)];
+});
+const points = table((x, y, seed) => [hash(x, y, seed), hash(x, y, seed + 1)]);
+
 /** Gradient noise in about [-1, 1]; `period` cells span the unit square. */
 export function perlin2(u: number, v: number, period: number, seed: number): number {
   const x = u * period, y = v * period;
   const xi = Math.floor(x), yi = Math.floor(y);
   const xf = x - xi, yf = y - yi;
-  const g = (i: number, j: number) => {
-    const a = hash(mod(xi + i, period), mod(yi + j, period), seed) * 6.283185307;
-    return Math.cos(a) * (xf - i) + Math.sin(a) * (yf - j);
-  };
+  const g = slopes(period, seed), x0 = mod(xi, period), x1 = mod(xi + 1, period), y0 = mod(yi, period) * period, y1 = mod(yi + 1, period) * period;
+  const p = (y0 + x0) * 2, q = (y0 + x1) * 2, r = (y1 + x0) * 2, s = (y1 + x1) * 2;
   const a = fade(xf), b = fade(yf);
-  const top = g(0, 0) * (1 - a) + g(1, 0) * a;
-  const bot = g(0, 1) * (1 - a) + g(1, 1) * a;
+  const top = (g[p]! * xf + g[p + 1]! * yf) * (1 - a) + (g[q]! * (xf - 1) + g[q + 1]! * yf) * a;
+  const bot = (g[r]! * xf + g[r + 1]! * (yf - 1)) * (1 - a) + (g[s]! * (xf - 1) + g[s + 1]! * (yf - 1)) * a;
   return (top * (1 - b) + bot * b) * 1.5;
 }
 
@@ -48,15 +67,15 @@ export function ridged2(u: number, v: number, period: number, octaves: number, s
 /** Distance to the nearest feature point, in cells. */
 export function worley2(u: number, v: number, period: number, seed: number): number {
   const x = u * period, y = v * period;
-  const xi = Math.floor(x), yi = Math.floor(y);
+  const xi = Math.floor(x), yi = Math.floor(y), t = points(period, seed);
   let best = 9;
-  for (let j = -1; j <= 1; j++)
+  for (let j = -1; j <= 1; j++) {
+    const row = mod(yi + j, period) * period;
     for (let i = -1; i <= 1; i++) {
-      const cx = mod(xi + i, period), cy = mod(yi + j, period);
-      const dx = xi + i + hash(cx, cy, seed) - x;
-      const dy = yi + j + hash(cx, cy, seed + 1) - y;
-      best = Math.min(best, dx * dx + dy * dy);
+      const c = (row + mod(xi + i, period)) * 2, dx = xi + i + t[c]! - x, dy = yi + j + t[c + 1]! - y, d = dx * dx + dy * dy;
+      if (d < best) best = d;
     }
+  }
   return Math.sqrt(best);
 }
 

@@ -6,7 +6,7 @@ import { lettersOf, newRun, openRoads, parse, take, type Run } from '../../src/s
 import { applyFx } from '../../src/sim/traits';
 import { TREES, type LineageId } from '../../src/sim/trees';
 import type { Line } from '../../src/sim/heritage';
-import { canTake, circuits, isLetter, journey, lengthOf, nextSteps, route, spotOf, supply, WEB } from '../../src/sim/web/rules';
+import { canTake, circuits, isLetter, journey, lengthOf, nextSteps, route, spotOf, WEB } from '../../src/sim/web/rules';
 import { armFrom, Is, standing, wayOf } from '../../src/sim/web/standing';
 
 const IDS = Object.keys(LINEAGES) as LineageId[], ALL = Object.values(LINEAGES), spots = [...WEB.spots.values()];
@@ -124,11 +124,6 @@ describe('routes', () => {
 });
 
 describe('mutations', () => {
-  it('come in greater numbers to larger populations, within reason', () => {
-    expect(supply(1, 1)).toBeGreaterThanOrEqual(2);
-    expect(supply(100, 1)).toBeGreaterThan(supply(20, 1));
-    expect(supply(100, 9)).toBeLessThanOrEqual(7);
-  });
   it('are given back for letters whose place is gone', () => {
     const run = at('luca');
     take(run, nextSteps(run).find(isLetter)!);

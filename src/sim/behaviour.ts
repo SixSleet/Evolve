@@ -15,6 +15,8 @@ export type Order =
   /** Up or down, and stay around there afterwards. */
   | { kind: 'level'; y: number }
   | { kind: 'eat'; id: number }
+  /** All of you against another family, until it is gone. */
+  | { kind: 'raid'; clan: number }
   | { kind: 'take'; grain: Grain }
   /** Touch it without eating it: take in a partner, or be swallowed. */
   | { kind: 'meet'; id: number }
@@ -83,6 +85,8 @@ export class Behaviour {
   readonly queue: Order[] = [];
   /** Follows this point for as long as it is set. */
   hand: Lead | null = null;
+  /** Calls everyone close for as long as it is set. Letting go makes all of them fly apart. */
+  close = false;
   /** Where the player left the body. It stays around here. Null while it roams. */
   home: { x: number; y: number; z: number } | null = null;
   /** The present place becomes home. */
@@ -150,6 +154,14 @@ export class Behaviour {
     this.park = !this.queue.length;
     this.patience = 1;
   }
+  /** A changed body goes on with what it was told to do, as far as it can. */
+  inherit(w: World): void {
+    const first = this.queue[0], keep = this.queue.filter((o) => (o.kind === 'use' ? w.abilities.includes(o.ability) : o.kind === 'deed' ? w.deeds.some((d) => d.t.id === o.id && d.progress < 1) : o.kind !== 'swap' && o.kind !== 'eat' && o.kind !== 'take'));
+    this.queue.splice(0, Infinity, ...keep);
+    this.shelter = this.asleep = this.snap = null;
+    if (this.queue[0] !== first) this.begin();
+    if (first && !this.queue.length) this.park = true;
+  }
   clear(): void {
     this.queue.length = 0;
     this.shelter = null;
@@ -165,6 +177,8 @@ export class Behaviour {
 
   act(w: World): Input {
     const i = this.decide(w);
+    i.eager = !!this.hand || (this.doing.by === 'order' && this.doing.what !== 'rest');
+    if (this.close) i.close = true;
     if (this.snap) {
       i.use = this.snap;
       this.snap = null;
@@ -191,8 +205,8 @@ export class Behaviour {
   /** The last moment before a bite: the body uses what its genes offer. Returns true when it stays put for it. */
   private reflex(w: World, c: Creature, i: Input): boolean {
     const p = w.you, t = w.traits, d = w.between(c);
-    const near = w.stage.micro ? 1.5 + c.sp.speed * 0.3 : t.size + c.sp.speed * 0.45;
-    if (d > near * 1.7) return false;
+    const near = w.stage.micro ? 1.5 + c.sp.speed * 0.3 : t.size + c.sp.speed * 0.45, aims = c.poise > 0 || c.lunge > 0;
+    if (!aims && d > near * 1.7) return false;
     for (const a of w.abilities) {
       if (a.reflex !== 'danger') continue;
       if (a.posture) {
@@ -202,7 +216,8 @@ export class Behaviour {
         this.safe = 0;
         return true;
       }
-      if (d > near || i.use || w.refusal(a)) continue;
+      // While it can still turn, jumping aside is no use.
+      if ((!aims && d > near) || i.use || w.refusal(a) || (a.strike!.kind === 'dash' && c.poise > 0.25)) continue;
       if (a.strike!.kind === 'stun' && w.gap(a, c) > 0) continue;
       i.use = a;
       i.target = c.id;
@@ -216,7 +231,8 @@ export class Behaviour {
     i.mx = i.my = i.mz = 0;
     i.burst = i.act = false;
     i.hold = i.use = null;
-    i.target = i.link = -2;
+    i.target = i.link = i.prey = -2;
+    i.close = false;
     this.bot.depth = this.depth;
     this.bot.goal = null;
     const o = this.queue[0];
@@ -306,7 +322,7 @@ export class Behaviour {
     const breath = w.here.water ? 0.098 * w.traits.gills * w.here.oxygen > 0.0265 * w.body.scale ** 0.35 : false;
     this.winded = w.lineage.oxygen === 'need' && breath && p.oxygen < (this.winded ? 0.55 : 0.25);
     const hungry = p.energy < w.body.storage * 0.4 || p.moisture < 0.4 || (!breath && p.oxygen < 0.4);
-    if (p.pool > this.pool + 0.5) this.nap = 5.5;
+    if (p.pool > this.pool + 0.5) this.nap = 0.8;
     this.pool = p.pool;
     this.nap -= STEP;
     if (this.winded || (this.nap > 0 && !hungry)) {
@@ -340,7 +356,7 @@ export class Behaviour {
     }
     if (best && p.handling <= 0.05) {
       this.steer(w, i, best.x, best.y, best.z, { k: THRIFTY });
-      i.act = !micro && near < t.size * 1.1 && p.bite <= 0;
+      i.act = (micro ? t.bite > 0 && near < t.size * 1.6 : near < t.size * 1.1) && p.bite <= 0;
     } else if (w.dist(p, home) > Math.max(1.2, t.size * 0.9)) this.steer(w, i, home.x, home.y, home.z, { k: 0.6, slow: t.size * 1.5 });
   }
 
@@ -350,10 +366,10 @@ export class Behaviour {
     const c = to.id === undefined ? undefined : w.creatures.find((q) => q.id === to.id && q.state !== 'dead' && q.state !== 'held');
     const m = micro ? 0.35 : 0.42;
     const gap = (q: Creature) => Math.hypot(wrap(q.x - p.x - p.hx * t.size * m, w.tile), q.y - p.y - p.hy * t.size * m, wrap(q.z - p.z - p.hz * t.size * m, w.tile)) - w.radius(q);
-    if (c) this.chase(w, c, i, !w.edible(c));
+    if (c) this.hunt(w, c, i, !w.edible(c));
     else this.steer(w, i, to.x, to.y, to.z, { slow: t.size * (micro ? 1.2 : 0.9), brave: true, hurry: !!to.hurry });
     if (to.hurry) i.burst = true;
-    if (micro || p.bite > 0 || p.handling > 0) return;
+    if (p.bite > 0 || (micro && !(c && w.edible(c) && !w.fits(c)))) return;
     const reach = t.size * (0.3 + 0.2 * t.reach);
     i.act = c && w.edible(c) ? gap(c) < reach : w.creatures.some((q) => w.edible(q) && w.fits(q) && !q.sp.sting && gap(q) < reach * 0.8);
   }
@@ -407,8 +423,17 @@ export class Behaviour {
     i.my = b.my * k;
     i.mz = b.mz * k;
     i.act = b.act;
+    i.prey = b.prey;
+    // Flying apart at the right moment is up to the player, unless all of it was left to the body.
+    i.close = b.close && this.bot.goal !== null;
     i.burst = b.burst && burst;
     return i;
+  }
+
+  /** After something, and the whole family with it if it is more than a mouthful. */
+  private hunt(w: World, c: Creature, i: Input, touch: boolean): number {
+    if (c.sp.id === 'rival' || (!touch && w.edible(c) && !w.fits(c) && w.traits.bite > 0)) i.prey = c.id;
+    return this.chase(w, c, i, touch);
   }
 
   /** The hunter that is after you, if your senses reach that far. */
@@ -419,6 +444,12 @@ export class Behaviour {
       if (c.state !== 'hunt' || c.target !== -1) continue;
       const d = w.dist(c, w.you) - c.size * (w.stage.micro ? 1 : 0.42);
       if (d < near) [near, best] = [d, c];
+    }
+    // Another family that is stronger than yours, on its way to you.
+    for (const q of w.rivals?.clans ?? []) {
+      if (q.mood !== 'raid' || w.rivals!.odds(q) < 1.1) continue;
+      const c = w.rivals!.closest(w.you, q)!, d = w.dist(c, w.you);
+      if (d < Math.min(near, 20)) [near, best] = [d, c];
     }
     return best;
   }
@@ -539,13 +570,19 @@ export class Behaviour {
         const c = w.creatures.find((q) => q.id === o.id);
         if (!c || c.state === 'dead' || c.state === 'held') return true;
         this.doing.of = c.sp.id;
-        const d = this.chase(w, c, i, o.kind === 'meet');
+        const d = this.hunt(w, c, i, o.kind === 'meet');
         if (o.kind === 'eat') {
           const m = micro ? 0.35 : 0.42;
           const gap = Math.hypot(wrap(c.x - p.x - p.hx * t.size * m, w.tile), c.y - p.y - p.hy * t.size * m, wrap(c.z - p.z - p.hz * t.size * m, w.tile)) - w.radius(c);
-          i.act = !micro && p.bite <= 0 && p.handling <= 0 && gap < t.size * (0.3 + 0.2 * t.reach);
+          i.act = p.bite <= 0 && (!micro || !w.fits(c)) && gap < t.size * (micro ? 0.95 + t.reach : 0.3 + 0.2 * t.reach);
         }
         return d > Math.max(t.sense, t.vision) * 2.5 + 20;
+      }
+      case 'raid': {
+        const q = w.rivals?.clans.find((x) => x.id === o.clan), c = q && w.rivals!.closest(p, q);
+        if (!c) return true;
+        this.doing.of = 'rival';
+        return this.hunt(w, c, i, true) > 70;
       }
       case 'follow': {
         const c = w.creatures.find((q) => q.id === o.id);
@@ -574,9 +611,14 @@ export class Behaviour {
         }
         return !hunting && d > (c.sp.hunts?.includes('you') ? c.sp.sense * 1.15 : 14) + t.size;
       }
-      case 'feed':
-        this.copy(this.bot.act(w), 1, false);
+      case 'feed': {
+        // Building blocks are everywhere, but what drives the body comes out of the vents only.
+        const k = p.energy / w.body.storage;
+        this.starving = !!w.lineage.fuel && k < (this.starving ? 0.6 : 0.3) && !w.scents.some((s) => s.kind === 'fuel');
+        if (this.starving) this.forage(w, i);
+        else this.copy(this.bot.act(w), 1, false);
         return false;
+      }
       case 'hide': return this.cover(w, o, i);
       case 'rest': {
         this.hold(w, i);
@@ -714,7 +756,7 @@ export class Behaviour {
   }
   /** Back to the nearest water before the skin dries out. */
   private soak(w: World, i: Input): boolean {
-    const p = w.you, F = w.layout.field, deep = -w.traits.size * 0.12 - 0.1;
+    const p = w.you, F = w.layout.field, deep = -w.clearance() - 0.15;
     if ((this.wind -= STEP) <= 0) {
       this.wind = 1;
       this.vent = null;
@@ -848,7 +890,7 @@ export class Behaviour {
     for (let r = 0; r < Math.min(within, 80); r += 4)
       for (let k = 0; k < 24; k++) {
         const x = wrap(p.x + Math.cos(k * 0.2618) * r, w.tile), z = wrap(p.z + Math.sin(k * 0.2618) * r, w.tile), f = F.height(x, z);
-        if (f > SHALLOW + 0.4 && f < -w.traits.size * 0.12 - 0.3 && w.free(x, f + 0.5, z, w.body.radius)) return { x, y: f + w.clearance(), z };
+        if (f > SHALLOW + 0.4 && f < -w.clearance() - 0.15 && w.free(x, f + 0.5, z, w.body.radius)) return { x, y: f + w.clearance(), z };
       }
     return null;
   }

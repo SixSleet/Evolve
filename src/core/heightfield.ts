@@ -1,14 +1,35 @@
+import { breathe } from './breath';
+
+/** The shape of a stretch of ground that repeats: world units covered by one period, how finely it is measured, and the height at a point of the unit square. */
+export interface Ground {
+  size: number;
+  res: number;
+  shape: (u: number, v: number) => number;
+}
+
 /** Periodic terrain heights, shared by the simulation (collision) and the renderer (texture). */
 export class Heightfield {
+  readonly size: number;
+  readonly res: number;
   readonly data: Float32Array;
-  constructor(
-    /** World units covered by one period. */
-    readonly size: number,
-    readonly res: number,
-    shape: (u: number, v: number) => number,
-  ) {
-    this.data = new Float32Array(res * res);
-    for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) this.data[j * res + i] = shape(i / res, j / res);
+
+  constructor(private readonly ground: Ground, whole = true) {
+    const { size, res } = ground;
+    [this.size, this.res, this.data] = [size, res, new Float32Array(res * res)];
+    if (whole) for (let j = 0; j < res; j++) this.row(j);
+  }
+  /** The same, in pieces that leave room for other work. */
+  static async measure(ground: Ground): Promise<Heightfield> {
+    const f = new Heightfield(ground, false);
+    for (let j = 0; j < f.res; j++) {
+      f.row(j);
+      await breathe();
+    }
+    return f;
+  }
+  private row(j: number): void {
+    const { res, shape } = this.ground;
+    for (let i = 0; i < res; i++) this.data[j * res + i] = shape(i / res, j / res);
   }
 
   private at(i: number, j: number): number {

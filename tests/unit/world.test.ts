@@ -35,18 +35,35 @@ describe.each(LINEAGE_LIST.map((l) => l.id))('world of %s', (id) => {
 });
 
 describe('a body of many cells', () => {
-  it('is complete at sixteen, says so, and does not grow on', () => {
-    const goal = LINEAGE_LIST.find((l) => l.id === 'protist')!.transitions.find((t) => t.id === 'toAnimal')!;
-    const w = make('protist', { genome: goal.needs, harm: 0 }), seen: number[] = [];
-    if (goal.deed.kind !== 'cells') throw new Error('another deed');
-    w.stayTogether();
-    for (let i = 0; i < 30; i++) {
-      w.you.biomass = 1;
-      run(w, 0.2);
-      seen.push(w.you.cells);
-      expect(w.done.some((t) => t.id === 'toAnimal')).toBe(w.you.cells >= goal.deed.count);
+  const goal = LINEAGE_LIST.find((l) => l.id === 'protist')!.transitions.find((t) => t.id === 'toAnimal')!;
+  if (goal.deed.kind !== 'cells') throw new Error('another deed');
+  const { count } = goal.deed, done = (w: World) => w.done.some((t) => t.id === 'toAnimal'), close = { ...idle(), close: true };
+  const cells = (n: number) => {
+    const w = make('protist', { genome: goal.needs, harm: 0, kin: n - 1 });
+    w.creatures.length = 0;
+    return w;
+  };
+  it('begins when sixteen stay close for a while', () => {
+    const w = cells(count);
+    run(w, 4);
+    expect(done(w)).toBe(false);
+    run(w, 1, close);
+    expect(done(w)).toBe(false);
+    run(w, 4, close);
+    expect(done(w)).toBe(true);
+    // What is done stays done, and is said only once.
+    run(w, 4);
+    expect(w.done.filter((t) => t.id === 'toAnimal')).toHaveLength(1);
+  });
+  it('takes all sixteen, and all of them have to hold on', () => {
+    const few = cells(count - 1), restless = cells(count);
+    run(few, 8, close);
+    expect(done(few)).toBe(false);
+    for (let i = 0; i < 6; i++) {
+      run(restless, 1.4, close);
+      run(restless, 1.6);
     }
-    expect(Math.max(...seen)).toBe(goal.deed.count);
+    expect(done(restless)).toBe(false);
   });
 });
 

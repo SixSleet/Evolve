@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../core/breath';
 import { Rng } from '../core/rng';
 import { scan } from '../gfx/assets';
 import { lit, translucency } from '../gfx/lit';
@@ -30,7 +31,7 @@ export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout:
 
   const base = await scan('moon_macro_01');
   const film = await scan('coral_ground_02');
-  const terrain = new Terrain({
+  const terrain = await Terrain.create({
     field, color: base.color, detail: base.detail, repeat: 38, tint: new THREE.Color(1.15, 0.8, 0.48), desaturate: 0.35, relief: 1.3, roughness: [0.3, 0.9],
     hooks: {
       albedo: /* glsl */ `
@@ -74,6 +75,7 @@ export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout:
       bed.push({ pos: new THREE.Vector3(x, field.height(x, z) - r * rng.range(0.05, 0.5), z), quat: spin(), scale: new THREE.Vector3(r, r, r), color: mineral(rng.int(20)).multiplyScalar(rng.range(0.7, 1.05)) });
     }
     sets.push({ geo: grain(rng, 7), items: bed, glassy: false });
+    await breathe();
   }
   // Heavy minerals keep something of their crystal shape, however long the waves have rolled them.
   for (const [kind, cut, wide] of [['garnet', GARNET, 1.12], ['zircon', ZIRCON, 1.25]] as const) {
@@ -133,8 +135,9 @@ export async function createSand(pipeline: Pipeline, scene: THREE.Scene, layout:
     if (glassy) mesh.layers.set(LAYER.translucent);
     scene.add(mesh);
     kit.own({ dispose: () => { geo.dispose(); mat.dispose(); mesh.dispose(); } });
+    await breathe();
   }
-  landmarks({ pipeline, scene, layout, noise: kit.world.uniforms.tNoise, own: (d) => kit.own(d) });
+  await landmarks({ pipeline, scene, layout, noise: kit.world.uniforms.tNoise, own: (d) => kit.own(d) });
   scene.add(ceiling(kit, layoutTop, new THREE.Color(1, 1, 1)));
   return kit.finish({ clock: (c) => kit.daylight(Math.max(0, c.sun) ** 0.7) });
 }

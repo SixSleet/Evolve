@@ -6,6 +6,7 @@ import { ARTHROPODS } from '../bio/species-arthropod';
 import { SOFT } from '../bio/soft';
 import { FISH } from '../bio/species-fish';
 import { Rng } from '../core/rng';
+import { Heightfield } from '../core/heightfield';
 import { reefField } from '../env/fields';
 import { createSeabed } from '../env/seabed';
 import type { LabContext, LabScene } from './lab';
@@ -13,7 +14,7 @@ import type { LabContext, LabScene } from './lab';
 export async function create({ pipeline, camera, params }: LabContext): Promise<LabScene> {
   const num = (k: string, d: number) => Number(params.get(k) ?? d);
   const scene = new THREE.Scene();
-  const field = reefField();
+  const field = new Heightfield(reefField());
   const env = await createSeabed(pipeline, scene, field, new Rng(4), !!num('rocks', 0));
   const name = params.get('sp') ?? 'dunkleosteus';
   const model = FISH[name] ? buildFish(FISH[name]!()) : ARTHROPODS[name] ? buildArthropod(ARTHROPODS[name]!()) : SOFT[name]!();

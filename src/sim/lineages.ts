@@ -54,6 +54,10 @@ export interface Lineage {
   what: string;
   /** Metres per world unit. */
   unit: number;
+  /** So many of a family stay together. The others go their own way. */
+  flock: number;
+  /** Births for one mutation worth keeping, ten mutations into this body plan. Large families have many, so each counts for less. */
+  brood: number;
   base: Traits;
   /** Chemical fuel in the water feeds you. */
   fuel?: string;
@@ -74,11 +78,11 @@ const t = (o: Partial<Traits>): Traits => ({ ...BASE, ...o });
 
 const list: Lineage[] = [
   {
-    id: 'luca', stage: 'vent', name: 'LUCA', unit: 1e-6, scaling: 1.1,
+    id: 'luca', stage: 'vent', name: 'LUCA', unit: 1e-6, flock: 32, brood: 12, scaling: 1.1,
     what: 'You are the last universal common ancestor: one of many cells at this vent, and the only one whose descendants are still here. All of them are.',
     base: t({ size: 1, speed: 5, burst: 1.6, turn: 5, heat: 74, uptake: 1, sense: 16, immunity: 0.14, growth: 0.021, repair: 2 }),
     fuel: 'hydrogen',
-    particles: [{ id: 'organic', name: 'Building blocks', count: 170, energy: 0, matter: 6, radius: [0.1, 0.2], band: [0.4, 20], plume: true }],
+    particles: [{ id: 'organic', name: 'Building blocks', count: 320, energy: 0, matter: 6, radius: [0.1, 0.2], band: [0.4, 20], plume: true }],
     oxygen: 'none',
     goal: 'Stay where the plume is warm but not scalding, and collect building blocks.',
     transitions: [
@@ -95,11 +99,11 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'archaeon', stage: 'mat', name: 'Asgard archaeon', unit: 1e-6, scaling: 1.1,
+    id: 'archaeon', stage: 'mat', name: 'Asgard archaeon', unit: 1e-6, flock: 32, brood: 12, scaling: 1.1,
     what: 'You live off the scraps of a microbial mat. Oxygen burns you, and by day the green cells above you make more of it than ever before.',
     base: t({ size: 1, speed: 4.4, burst: 1.6, turn: 4.5, heat: 200, oxygen: 0.26, uptake: 0.85, sense: 17, immunity: 0.2, growth: 0.021, repair: 2.2, gape: 0.1 }),
     fuel: 'hydrogen and formate',
-    particles: [{ id: 'organic', name: 'Scraps of protein', count: 150, energy: 5, matter: 6, radius: [0.1, 0.2], band: [0.4, 18] }],
+    particles: [{ id: 'organic', name: 'Scraps of protein', count: 280, energy: 5, matter: 6, radius: [0.1, 0.2], band: [0.4, 18] }],
     oxygen: 'poison',
     goal: 'Feed at night. When the sun comes up, hide in the dark hollows of the mat.',
     transitions: [
@@ -111,11 +115,11 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'cyano', stage: 'mat', name: 'Cyanobacterium', unit: 1e-6, scaling: 1.1,
+    id: 'cyano', stage: 'mat', name: 'Cyanobacterium', unit: 1e-6, flock: 32, brood: 6, scaling: 1.1,
     what: 'You eat light and breathe out poison. The rust-red sea and the orange sky are about to change colour because of you.',
     base: t({ size: 1, speed: 3.4, burst: 1.5, turn: 4, heat: 200, oxygen: 2, light: 3.4, sense: 16, immunity: 0.2, growth: 0.021, repair: 2, shade: 0.1 }),
     light: true,
-    particles: [{ id: 'mineral', name: 'Phosphate and iron', count: 230, energy: 0, matter: 6, radius: [0.1, 0.19], band: [0.4, 34] }],
+    particles: [{ id: 'mineral', name: 'Phosphate and iron', count: 340, energy: 0, matter: 6, radius: [0.1, 0.19], band: [0.4, 34] }],
     oxygen: 'none',
     goal: 'Climb towards the light by day, but not too far: there is no ozone layer. Collect minerals.',
     transitions: [
@@ -127,9 +131,9 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'protist', stage: 'sand', name: 'Hunting protist', unit: 1e-5, scaling: 1,
+    id: 'protist', stage: 'sand', name: 'Hunting protist', unit: 1e-5, flock: 28, brood: 12, scaling: 1,
     what: 'You are a thousand times larger than a bacterium and you can swallow one whole. You are not the largest thing between these grains.',
-    base: t({ size: 1, speed: 5, burst: 1.7, turn: 3.6, heat: 200, oxygen: 3, gape: 0.42, sense: 18, immunity: 0.4, growth: 0.021, repair: 2.4, storage: 100 }),
+    base: t({ size: 1, speed: 5, burst: 1.7, turn: 3.6, heat: 200, oxygen: 3, gape: 0.42, bite: 2, sense: 18, immunity: 0.4, growth: 0.021, repair: 2.4, storage: 100 }),
     particles: [],
     oxygen: 'none',
     goal: 'Swallow bacteria. Keep away from anything larger than you.',
@@ -142,11 +146,11 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'alga', stage: 'sand', name: 'Green alga', unit: 1e-5, scaling: 1,
+    id: 'alga', stage: 'sand', name: 'Green alga', unit: 1e-5, flock: 28, brood: 6, scaling: 1,
     what: 'A cell within a cell. You carry the sun’s work inside you, and everything around you would like a share of it.',
     base: t({ size: 1, speed: 4.6, burst: 1.6, turn: 3.6, heat: 200, oxygen: 3, light: 3.6, sense: 17, immunity: 0.4, growth: 0.021, repair: 2.2, shade: 0.4, skin: 0.05 }),
     light: true,
-    particles: [{ id: 'mineral', name: 'Phosphate and nitrate', count: 240, energy: 0, matter: 6, radius: [0.1, 0.2], band: [0.4, 40] }],
+    particles: [{ id: 'mineral', name: 'Phosphate and nitrate', count: 340, energy: 0, matter: 6, radius: [0.1, 0.2], band: [0.4, 40] }],
     oxygen: 'none',
     goal: 'Stay in the light, collect minerals, and keep out of reach of hunters.',
     transitions: [
@@ -158,9 +162,9 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'animal', stage: 'seafloor', name: 'First animal', unit: 2e-3, scaling: 0.75,
+    id: 'animal', stage: 'seafloor', name: 'First animal', unit: 2e-3, flock: 12, brood: 4, scaling: 0.75,
     what: 'You are as long as a grain of rice, and one of the first bodies on Earth that can go somewhere on purpose. The giants around you graze or stand still.',
-    base: t({ size: 2.6, speed: 3, burst: 1.7, turn: 2.6, swim: 0, heat: 200, oxygen: 3, gills: 0.72, sense: 16, vision: 3, gape: 0.3, growth: 0.02, repair: 2, immunity: 1 }),
+    base: t({ size: 2.6, speed: 3, burst: 1.7, turn: 2.6, swim: 0, heat: 200, oxygen: 3, gills: 0.72, sense: 16, vision: 3, gape: 0.3, growth: 0.02, repair: 2, immunity: 0.98 }),
     graze: true, particles: [],
     oxygen: 'need',
     goal: 'Graze fresh mat and keep moving. By day the greenest mat gives off oxygen.',
@@ -183,39 +187,39 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'chordate', stage: 'cambrian', name: 'Early chordate', unit: 1e-2, scaling: 0.75,
+    id: 'chordate', stage: 'cambrian', name: 'Early chordate', unit: 1e-2, flock: 24, brood: 13, scaling: 0.75,
     what: 'Two centimetres of muscle around a flexible rod. No bones, no jaws, no weapons. Your one talent is leaving.',
-    base: t({ size: 2.5, speed: 6.4, burst: 2, turn: 3, heat: 200, oxygen: 3, gills: 1, sense: 18, vision: 16, gape: 0.34, digest: 1, growth: 0.02, repair: 2, immunity: 1 }),
+    base: t({ size: 2.5, speed: 6.4, burst: 2, turn: 3, heat: 200, oxygen: 3, gills: 1, sense: 18, vision: 16, gape: 0.34, digest: 1, growth: 0.02, repair: 2, immunity: 0.98 }),
     particles: [{ id: 'plankton', name: 'Plankton', count: 320, energy: 5.5, matter: 5, radius: [0.06, 0.14], band: [0.6, 30] }],
     oxygen: 'need',
     goal: 'Filter plankton from the water. When something large turns towards you, leave.',
     transitions: [
       {
-        id: 'toFish', needs: ['jaws'], name: 'Become the hunter', to: 'fish', deed: { kind: 'hunt', count: 3, ratio: 0.45 },
-        how: 'Use your jaws: catch three animals at least half your size.',
+        id: 'toFish', needs: ['jaws'], name: 'Become the hunter', to: 'fish', deed: { kind: 'hunt', count: 1, ratio: 1.8 },
+        how: 'Use your jaws together: bring down an animal about twice your size. The Opabinia that has been hunting you will do.',
         story: 'Half a billion years of being eaten, and now you bite back. Nearly every backboned animal alive descends from the few that had jaws.',
       },
     ],
   },
   {
-    id: 'arthropod', stage: 'cambrian', name: 'Early arthropod', unit: 1e-2, scaling: 0.75,
+    id: 'arthropod', stage: 'cambrian', name: 'Early arthropod', unit: 1e-2, flock: 12, brood: 8, scaling: 0.75,
     what: 'You wear your skeleton on the outside, and every one of your legs is a tool waiting for a job.',
-    base: t({ size: 3.4, speed: 5, burst: 1.7, turn: 2.6, swim: 0.55, heat: 200, oxygen: 3, gills: 0.95, sense: 17, vision: 14, gape: 0.42, bite: 9, armour: 0.18, growth: 0.02, repair: 2, immunity: 1 }),
+    base: t({ size: 3.4, speed: 5, burst: 1.7, turn: 2.6, swim: 0.55, heat: 200, oxygen: 3, gills: 0.95, sense: 17, vision: 14, gape: 0.42, bite: 9, armour: 0.18, growth: 0.02, repair: 2, immunity: 0.98 }),
     particles: [{ id: 'detritus', name: 'Detritus', count: 200, energy: 6, matter: 5.5, radius: [0.08, 0.17], band: [0.05, 0.4] }],
     oxygen: 'need',
     goal: 'Search the mud for scraps and worms. Watch the water above you.',
     transitions: [
       {
-        id: 'toScorpion', needs: ['graspers', 'bookGills'], name: 'Hunt with your claws', to: 'scorpion', deed: { kind: 'hunt', count: 3, ratio: 0.6 },
-        how: 'Catch three animals at least 60% of your own size.',
+        id: 'toScorpion', needs: ['graspers', 'bookGills'], name: 'Hunt with your claws', to: 'scorpion', deed: { kind: 'hunt', count: 2, ratio: 1.2 },
+        how: 'Together bring down two animals larger than you.',
         story: 'Your line grows claws, gills like pages, and an appetite. For a hundred million years it will be the largest thing on legs in the sea.',
       },
     ],
   },
   {
-    id: 'fish', stage: 'reef', name: 'Jawed fish', unit: 0.1, scaling: 0.75,
+    id: 'fish', stage: 'reef', name: 'Jawed fish', unit: 0.1, flock: 20, brood: 2, scaling: 0.75,
     what: 'Jaws, paired fins, a body the length of your forearm. In this sea that makes you medium-sized.',
-    base: t({ size: 4, speed: 8.6, burst: 1.95, turn: 2.7, heat: 200, oxygen: 3, gills: 1.05, sense: 26, vision: 24, gape: 0.42, bite: 17, armour: 0.12, growth: 0.02, repair: 2.2, immunity: 1 }),
+    base: t({ size: 4, speed: 8.6, burst: 1.95, turn: 2.7, heat: 200, oxygen: 3, gills: 1.05, sense: 26, vision: 24, gape: 0.42, bite: 17, armour: 0.12, growth: 0.02, repair: 2.2, immunity: 0.98 }),
     particles: [],
     oxygen: 'need',
     goal: 'Hunt what fits in your mouth. Avoid Dunkleosteus and stay out of the dead water below.',
@@ -226,8 +230,8 @@ const list: Lineage[] = [
         story: 'You push up warm, weedy rivers that no reef hunter can breathe in. The water is shallow, and full of branches. Strong fins help.',
       },
       {
-        id: 'toSharks', needs: ['cartilage', 'toothRows'], name: 'Rule the open water', ending: 'sharks', deed: { kind: 'hunt', count: 3, ratio: 0.45 },
-        how: 'Take three animals at least 45% of your own size.',
+        id: 'toSharks', needs: ['cartilage', 'toothRows'], name: 'Rule the open water', ending: 'sharks', deed: { kind: 'hunt', count: 1, ratio: 2 },
+        how: 'Together bring down an animal twice your size. The hunters of this reef are no exception.',
         story: 'No bone, no brakes, and a new tooth for every one you lose.',
       },
       {
@@ -238,9 +242,9 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'scorpion', stage: 'reef', name: 'Sea scorpion', unit: 0.1, scaling: 0.75,
+    id: 'scorpion', stage: 'reef', name: 'Sea scorpion', unit: 0.1, flock: 10, brood: 2, scaling: 0.75,
     what: 'A eurypterid: claws in front, a spike behind, and gills hidden under your belly plates.',
-    base: t({ size: 4.4, speed: 6.6, burst: 1.8, turn: 2.4, swim: 0.75, heat: 200, oxygen: 3, gills: 1.05, sense: 24, vision: 20, gape: 0.5, bite: 20, reach: 0.45, armour: 0.3, growth: 0.02, repair: 2.2, immunity: 1, support: 0.1, skin: 0.15 }),
+    base: t({ size: 4.4, speed: 6.6, burst: 1.8, turn: 2.4, swim: 0.75, heat: 200, oxygen: 3, gills: 1.05, sense: 24, vision: 20, gape: 0.5, bite: 20, reach: 0.45, armour: 0.3, growth: 0.02, repair: 2.2, immunity: 0.98, support: 0.1, skin: 0.15 }),
     particles: [],
     oxygen: 'need',
     goal: 'Ambush fish and trilobites. You are armoured, but Dunkleosteus bites through armour.',
@@ -253,9 +257,9 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'tetrapod', stage: 'delta', name: 'Lobe-finned fish', unit: 0.2, scaling: 0.75,
+    id: 'tetrapod', stage: 'delta', name: 'Lobe-finned fish', unit: 0.2, flock: 8, brood: 3, scaling: 0.75,
     what: 'A flat-headed fish, over a metre long, with lungs, and with bones in its fins like the bones in your arms.',
-    base: t({ size: 6, speed: 8, burst: 1.8, turn: 2.3, heat: 200, oxygen: 3, gills: 0.95, lungs: 0.7, sense: 22, vision: 20, gape: 0.42, bite: 22, armour: 0.14, support: 0.22, skin: 0.12, growth: 0.02, repair: 2.2, immunity: 1 }),
+    base: t({ size: 6, speed: 8, burst: 1.8, turn: 2.3, heat: 200, oxygen: 3, gills: 0.95, lungs: 0.7, sense: 22, vision: 20, gape: 0.42, bite: 22, armour: 0.14, support: 0.22, skin: 0.12, growth: 0.02, repair: 2.2, immunity: 0.98 }),
     particles: [],
     oxygen: 'need',
     goal: 'Hunt in the shallows and breathe at the surface. On the mud nothing can follow you, but you dry out.',
@@ -268,9 +272,9 @@ const list: Lineage[] = [
     ],
   },
   {
-    id: 'arachnid', stage: 'delta', name: 'Shore arachnid', unit: 0.02, scaling: 0.75,
+    id: 'arachnid', stage: 'delta', name: 'Shore arachnid', unit: 0.02, flock: 10, brood: 5, scaling: 0.75,
     what: 'A small armoured hunter at the water’s edge, with one set of organs that breathes water and another that is learning to breathe air.',
-    base: t({ size: 4, speed: 6.4, burst: 1.8, turn: 3, swim: 0.4, heat: 200, oxygen: 3, gills: 0.85, lungs: 0.7, sense: 22, vision: 14, gape: 0.5, bite: 18, armour: 0.26, support: 0.3, skin: 0.3, growth: 0.02, repair: 2.2, immunity: 1 }),
+    base: t({ size: 4, speed: 6.4, burst: 1.8, turn: 3, swim: 0.4, heat: 200, oxygen: 3, gills: 0.85, lungs: 0.7, sense: 22, vision: 14, gape: 0.5, bite: 18, armour: 0.26, support: 0.3, skin: 0.3, growth: 0.02, repair: 2.2, immunity: 0.98 }),
     particles: [],
     oxygen: 'need',
     goal: 'Hunt millipedes and springtails on the mud. Go back to the water before you dry out.',
@@ -298,7 +302,7 @@ const ROADS: Record<LineageId, Transition[]> = {
     road('toMats', 'mats', 'Build a reef', 'slime', { kind: 'settle', seconds: 40 }, 'Sink to the mat, stay down and let sand and slime build up around you.', 'Sand sticks to your slime. You climb through it to the light, and the next layer begins.'),
   ],
   protist: [
-    road('toCiliates', 'ciliates', 'Hunt as one cell', 'mouth', { kind: 'hunt', count: 3, ratio: 0.3 }, 'Swallow three others at least a third of your size.', 'Others join up into bodies. You stay one cell and become as good as a cell can be.'),
+    road('toCiliates', 'ciliates', 'Hunt as one cell', 'mouth', { kind: 'hunt', count: 8, ratio: 0.3 }, 'Swallow eight others at least a third of your size.', 'Others join up into bodies. You stay one cell and become as good as a cell can be.'),
     road('toDiatoms', 'diatoms', 'Live on light alone', 'glass', { kind: 'float', seconds: 30 }, 'Leave the sand and stay in open water, in the light.', 'You close your glass box and stop hunting. From now on the sun comes to you.'),
   ],
   alga: [
@@ -308,7 +312,7 @@ const ROADS: Record<LineageId, Transition[]> = {
   animal: [],
   chordate: [
     road('toSquirts', 'squirts', 'Choose a rock', 'settle', { kind: 'settle', seconds: 30 }, 'Swim down to the sea floor and stay on it.', 'You glue your head to the rock. The tail goes first, then most of the brain. You will not need them.'),
-    road('toLampreys', 'lampreys', 'Hold on and rasp', 'toothTongue', { kind: 'hunt', count: 3, ratio: 0.3 }, 'Catch three animals at least a third of your size.', 'The others grow jaws. You hold on with your lips and take what you need.'),
+    road('toLampreys', 'lampreys', 'Hold on and rasp', 'toothTongue', { kind: 'hunt', count: 6, ratio: 0.3 }, 'Catch six animals at least a third of your size.', 'The others grow jaws. You hold on with your lips and take what you need.'),
   ],
   arthropod: [
     road('toInsects', 'insects', 'Eat everything', 'larva', { kind: 'walk', distance: 150 }, 'Set out on foot. Cover 150 body lengths of sea floor.', 'Leaf, wood, blood, dust: there is a pair of jaws for everything, and they are all made of legs.'),
@@ -316,7 +320,7 @@ const ROADS: Record<LineageId, Transition[]> = {
   ],
   fish: [],
   scorpion: [
-    road('toGiants', 'giants', 'Rule the lagoon', 'colossus', { kind: 'hunt', count: 3, ratio: 0.4 }, 'Take three animals at least 40% of your own size.', 'You are longer than a human is tall. Nothing on legs in the sea will ever be larger.'),
+    road('toGiants', 'giants', 'Rule the lagoon', 'colossus', { kind: 'hunt', count: 5, ratio: 0.4 }, 'Take five animals at least 40% of your own size.', 'You are longer than a human is tall. Nothing on legs in the sea will ever be larger.'),
     road('toSweepers', 'sweepers', 'Go up the river', 'combs', { kind: 'walk', distance: 120 }, 'Walk. Cover 120 body lengths of ground.', 'You leave the reef to the hunters and comb your way up the river, one slow step after the other.'),
   ],
   tetrapod: [

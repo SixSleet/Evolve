@@ -28,7 +28,7 @@ export const CHORDATE: Tree = {
       id: 'shoal', branch: 'swim', kind: 'regulatory', name: 'Swim in a shoal', gene: 'social hormones (oxytocin family)',
       gain: 'A hunter faced with hundreds of moving targets struggles to pick one.',
       cost: 'You share every meal.',
-      evidence: 'More than 500 Haikouichthys were found together in one place.',
+      evidence: 'Haikouichthys was known from a single fossil at first. Later many more turned up in rocks of the same age.',
       fx: { 'stealth+': 0.28, 'digest*': 0.92 },
     },
     {

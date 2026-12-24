@@ -48,3 +48,9 @@ export function drawPass(
   renderer.render(scene, camera);
   renderer.autoClear = autoClear;
 }
+
+/** Translates the shader of a pass before it is needed. */
+export function readyPass(renderer: THREE.WebGLRenderer, material: THREE.Material): Promise<unknown> {
+  mesh.material = material;
+  return renderer.compileAsync(scene, camera);
+}

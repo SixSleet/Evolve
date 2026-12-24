@@ -9,7 +9,7 @@ import type { Particle } from './lineages';
 import { NOTES } from './notes';
 import { PART } from './sites';
 import { TREES } from './trees';
-import type { Creature, Find, Grain, World } from './world';
+import type { Creature, Find, Grain, Player, World } from './world';
 
 export type Thing =
   | { kind: 'creature'; c: Creature; id: number }
@@ -18,6 +18,7 @@ export type Thing =
   | { kind: 'plume'; plume: Plume; x: number; y: number; z: number }
   | { kind: 'find'; find: Find; id: number }
   | { kind: 'place'; x: number; y: number; z: number; ground: boolean }
+  | { kind: 'kin'; p: Player }
   | { kind: 'self' };
 
 export type Icon =
@@ -29,7 +30,7 @@ export interface Choice {
   icon: Icon;
   order?: Order;
   /** Something the game does rather than the body. */
-  act?: 'divide' | 'together' | 'genome' | 'about';
+  act?: 'genome' | 'about' | 'lead';
   /** Why it cannot be done now. */
   why?: string;
   /** Comes from a mutation. */
@@ -47,12 +48,23 @@ export const speciesName = (w: World, id: string): string => {
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 export const geneName = (w: World, id: string): string => TREES[w.lineage.id].nodes.find((n) => n.id === id)?.name ?? id;
 
-/** Can it be swallowed or bitten to death, and how many bites would that take? */
-export function prey(w: World, c: Creature): { whole: boolean; bites: number } | null {
+/** Seconds between two bites of one mouth, and the share of the family that has room to bite at the same time. */
+const CHEW = 0.62, ROOM = 0.6;
+/** Can it be swallowed or bitten to death, how many bites would that take, and how many seconds with all of you at it? */
+export function prey(w: World, c: Creature): { whole: boolean; bites: number; secs: number } | null {
   if (c.sp.energy <= 0) return null;
-  if (w.fits(c)) return { whole: true, bites: 0 };
-  const dmg = w.traits.bite * (1 - w.armour(c));
-  return { whole: false, bites: dmg > 0 ? Math.ceil(c.health / dmg) : Infinity };
+  if (w.fits(c)) return { whole: true, bites: 0, secs: 0 };
+  const dmg = w.traits.bite * (1 - w.armour(c)), bites = dmg > 0 ? Math.ceil(c.health / dmg) : Infinity;
+  return { whole: false, bites, secs: (bites * CHEW) / Math.max(1, w.family.length * ROOM) };
+}
+/** What bringing it down takes, in words. */
+const effort = (w: World, p: { bites: number; secs: number }): string => (p.bites < 2 ? 'one bite' : w.family.length < 2 ? `${p.bites} bites` : `${p.bites} bites, about ${Math.max(1, Math.round(p.secs))} s for all of you`);
+/** How one of you is doing. */
+function state(w: World, p: Player): { text: string; tone: Tone } {
+  if (p.virus > 0) return { text: 'Ill: a virus is copying itself inside', tone: 'danger' };
+  if (p.health < w.body.maxHealth * 0.4) return { text: 'Badly hurt', tone: 'danger' };
+  if (p.energy < w.body.storage * 0.18) return { text: 'Starving', tone: 'danger' };
+  return { text: p.biomass > 0.85 ? (w.stage.micro ? 'About to divide' : 'About to have young') : `Grown ${percent(p.biomass)}`, tone: 'plain' };
 }
 const isPartner = (w: World, c: Creature) => w.partnerDeed() === c.sp.id;
 const swallower = (w: World, c: Creature) => w.deeds.some((d) => d.progress < 1 && d.t.deed.kind === 'swallowed' && d.t.deed.species === c.sp.id);
@@ -61,7 +73,8 @@ const wants = (w: World, c: Creature) => w.deeds.some((d) => d.progress < 1 && d
 
 export function labelOf(w: World, thing: Thing): Label {
   switch (thing.kind) {
-    case 'self': return { name: 'You', latin: false, text: w.lineage.name, tone: 'plain' };
+    case 'self': return { name: 'You', latin: false, ...state(w, w.you) };
+    case 'kin': return { name: w.stage.micro ? 'Your sister' : 'One of your family', latin: false, ...state(w, thing.p) };
     case 'grain': return { name: thing.what.name, latin: false, text: thing.what.energy > 0 ? 'Food' : 'You need these to grow', tone: 'food' };
     case 'rock': {
       const kind = rockKind(w, thing.rock.kind);
@@ -80,18 +93,24 @@ export function labelOf(w: World, thing: Thing): Label {
       const { c } = thing, name = c.sp.name, latin = !!c.sp.latin;
       const say = (text: string, tone: Tone): Label => ({ name, latin, text, tone });
       if (c.state === 'dead') return say('Dead, and a meal for others', 'food');
+      const q = w.rivals?.of(c);
+      if (q) {
+        const n = q.all.length, m = w.family.length, k = n / m;
+        return say(`${n} of them, ${m} of you. ${k > 1.12 ? 'They would win' : k > 0.85 ? 'It could go either way' : 'You would win'}`, k > 1.12 ? 'danger' : 'food');
+      }
       if (isPartner(w, c)) return say('Take it in, and it can live inside you', 'deed');
       if (swallower(w, c)) return say('Let it swallow you', 'deed');
       const p = prey(w, c);
       if (hunts(c)) {
         if (c.state === 'hunt' && c.target === -1) return say('It is after you', 'danger');
-        return say(c.full > 1 ? 'A hunter, busy with its last meal' : 'It hunts animals like you'.replace('animals', w.stage.micro ? 'cells' : 'animals'), 'danger');
+        const mob = p && p.bites < Infinity ? `. ${wants(w, c) ? 'Counts for your next step' : 'Can be brought down'}: ${effort(w, p)}` : '';
+        return say(`${c.full > 1 ? 'A hunter, busy with its last meal' : `It hunts ${w.stage.micro ? 'cells' : 'animals'} like you`}${mob}`, 'danger');
       }
       if (c.sp.id === 'phage') return say(NOTES['phage']!.role, 'danger');
       if (p) {
         const spiny = c.sp.sting ? ', with spines' : c.soft > 0 ? ', its new shell still soft' : '';
         if (p.whole) return say(`Food, small enough to swallow whole${spiny}`, 'food');
-        if (p.bites < Infinity) return say(`${wants(w, c) ? 'Counts for your next step' : 'Prey'}, about ${p.bites} ${p.bites === 1 ? 'bite' : 'bites'}${spiny}`, wants(w, c) ? 'deed' : 'food');
+        if (p.bites < Infinity) return say(`${wants(w, c) ? 'Counts for your next step' : 'Prey'}, ${effort(w, p)}${spiny}`, wants(w, c) ? 'deed' : 'food');
         return say('Too big for your mouth', 'plain');
       }
       if (c.sp.sting) return say(NOTES[c.sp.id]?.role ?? 'It stings', 'danger');
@@ -131,6 +150,7 @@ export function choices(w: World, thing: Thing): Choice[] {
   const t = w.traits, out: Choice[] = [];
   const about: Choice = { id: 'about', label: 'What is it?', icon: 'about', act: 'about' };
   switch (thing.kind) {
+    case 'kin': return [{ id: 'lead', label: 'Go on as this one', icon: 'join', act: 'lead' }];
     case 'self': return [...skills(w).slice(0, 5), ...actions(w).filter((a) => a.id !== 'feed' && a.id !== 'avoid')].filter((a) => !a.why);
     case 'grain': return [{ id: 'take', label: 'Collect it', icon: 'eat', order: { kind: 'take', grain: thing.grain } }];
     case 'find': return [{ id: 'gather', label: thing.find.kind === 'dna' ? 'Take it up' : 'Mate with it', icon: 'swap', order: { kind: 'gather', id: thing.id } }, about];
@@ -151,7 +171,8 @@ export function choices(w: World, thing: Thing): Choice[] {
       return out;
     }
     case 'creature': {
-      const { c, id } = thing, p = prey(w, c), shoal = !!c.sp.shoal;
+      const { c, id } = thing, p = prey(w, c), shoal = !!c.sp.shoal, clan = w.rivals?.of(c);
+      if (clan) return [{ id: 'raid', label: w.family.length > 1 ? 'Attack them together' : 'Attack them', icon: 'bite', order: { kind: 'raid', clan: clan.id } }, { id: 'avoid', label: 'Keep away from them', icon: 'away', order: { kind: 'avoid', id } }, about];
       if (c.state === 'dead') {
         const h = w.happenings?.now.find((q) => q.body === c);
         return h ? [{ id: 'visit', label: 'Feed around it', icon: 'feed', order: { kind: 'visit', id: h.id } }, about] : [about];
@@ -168,7 +189,7 @@ export function choices(w: World, thing: Thing): Choice[] {
       const eat = (): void => {
         if (!p) return;
         if (p.whole) out.push({ id: 'eat', label: 'Eat it', icon: 'eat', order: { kind: 'eat', id } });
-        else if (p.bites < Infinity) out.push({ id: 'eat', label: 'Attack it', icon: 'bite', order: { kind: 'eat', id } });
+        else if (p.bites < Infinity) out.push({ id: 'eat', label: w.family.length > 1 ? 'Attack it together' : 'Attack it', icon: 'bite', order: { kind: 'eat', id } });
         else out.push({ id: 'eat', label: 'Eat it', icon: 'eat', why: t.gape < 0.15 ? 'You have no mouth' : 'Too big to swallow, and you cannot bite' });
       };
       if (isPartner(w, c)) out.push({ id: 'meet', label: 'Take it in', icon: 'join', order: { kind: 'meet', id } });
@@ -190,6 +211,15 @@ export function choices(w: World, thing: Thing): Choice[] {
   }
 }
 
+/** What a plain click does with something, if there is only one thing anybody would want of it. */
+export function obvious(w: World, thing: Thing): Choice | null {
+  const clan = thing.kind === 'creature' && w.rivals?.of(thing.c);
+  // Against the odds it takes a second thought.
+  if (clan) return w.rivals!.odds(clan) < 1 ? choices(w, thing)[0]! : null;
+  const [first] = thing.kind === 'grain' || thing.kind === 'find' ? choices(w, thing) : thing.kind === 'creature' && !hunts(thing.c) ? choices(w, thing).filter((c) => ['eat', 'meet', 'visit'].includes(c.id)) : [];
+  return first && !first.why ? first : null;
+}
+
 /** What the mutations of this body make possible. */
 export function skills(w: World): Choice[] {
   return w.abilities.map((a) => {
@@ -203,8 +233,7 @@ export function skills(w: World): Choice[] {
 
 /** The bar of things that need no target. */
 export function actions(w: World, b?: Behaviour): Choice[] {
-  const p = w.you, t = w.traits, out: Choice[] = [];
-  const cells = w.deeds.some((d) => d.t.deed.kind === 'cells') && !w.colony;
+  const t = w.traits, out: Choice[] = [];
   const danger = b ? b.threat(w) : null;
   const near = danger ?? nearest(w);
   out.push({ id: 'feed', label: w.lineage.light ? 'Find light' : 'Feed', icon: 'feed', order: { kind: 'feed' } });
@@ -213,11 +242,6 @@ export function actions(w: World, b?: Behaviour): Choice[] {
   out.push({ id: 'rest', label: 'Rest', icon: 'rest', order: { kind: 'rest' } });
   out.push(near ? { id: 'avoid', label: 'Get away', icon: 'away', order: { kind: 'avoid', id: near.id } } : { id: 'avoid', label: 'Get away', icon: 'away', why: 'Nothing dangerous near you' });
   if (t.lungs > 0.15 && (w.stage.id === 'reef' || w.stage.id === 'delta')) out.push({ id: 'breathe', label: 'Get air', icon: 'air', order: { kind: 'breathe' }, ...(w.here.water ? {} : { why: 'You are breathing air' }) });
-  if (cells) out.push({ id: 'divide', label: 'Stay together', icon: 'stay', act: 'together' });
-  else {
-    const label = w.stage.micro ? 'Divide' : 'Reproduce';
-    out.push({ id: 'divide', label, icon: 'divide', act: 'divide', ...(p.biomass >= 1 && !w.colony ? {} : { why: w.colony ? 'The next divisions add cells to your body' : `You have grown ${Math.floor(p.biomass * 100)}% of what it takes` }) });
-  }
   out.push({ id: 'genome', label: 'Web of DNA', icon: 'genome', act: 'genome' });
   return out;
 }
@@ -289,7 +313,8 @@ export function doingText(w: World, d: Doing): string {
     case 'steer': return 'Following your hand';
     case 'stay': return 'Staying here, eating what comes close';
     case 'level': return 'Changing depth';
-    case 'eat': return `Hunting ${of}`;
+    case 'eat': return w.quarry ? `All of you attack ${of}` : `Hunting ${of}`;
+    case 'raid': return 'All of you attack the rivals';
     case 'take': return 'Collecting food';
     case 'meet': return `Approaching ${of}`;
     case 'follow': return `Following ${of}`;
@@ -317,6 +342,7 @@ export function orderText(w: World, o: Order): { text: string; icon: Icon } {
     case 'go': return { text: 'Go there', icon: o.hurry ? 'hurry' : 'go' };
     case 'level': return { text: 'Change depth', icon: o.y > w.you.y ? 'up' : 'down' };
     case 'eat': return { text: `Eat ${who}`, icon: 'eat' };
+    case 'raid': return { text: 'Attack the rivals', icon: 'bite' };
     case 'take': return { text: 'Collect', icon: 'eat' };
     case 'meet': return { text: `Meet ${who}`, icon: 'join' };
     case 'follow': return { text: `Follow ${who}`, icon: 'follow' };

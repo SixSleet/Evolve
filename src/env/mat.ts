@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../core/breath';
 import { Rng } from '../core/rng';
 import { scan } from '../gfx/assets';
 import { lit, translucency } from '../gfx/lit';
@@ -67,7 +68,7 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
   });
 
   const slime = await scan('coral_ground_02');
-  const terrain = new Terrain({
+  const terrain = await Terrain.create({
     field, color: slime.color, detail: slime.detail, repeat: 34, tint: new THREE.Color(0.3, 0.42, 0.15), desaturate: 0.72, relief: 0.8, roughness: [0.32, 0.8],
     hooks: {
       uniforms: { tNoise3: kit.world.uniforms.tNoise },
@@ -120,16 +121,17 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
     const c = h < -5 ? new THREE.Color(0.26, 0.09, 0.15) : k < 0.58 ? new THREE.Color(0.07, 0.27, 0.17) : k < 0.84 ? new THREE.Color(0.2, 0.27, 0.06) : new THREE.Color(0.36, 0.23, 0.08);
     return c.multiplyScalar(rng.range(0.7, 1.35));
   };
-  const add = (geo: THREE.BufferGeometry, look: ReturnType<typeof threadHooks>, items: Placement[]) => {
+  const add = async (geo: THREE.BufferGeometry, look: ReturnType<typeof threadHooks>, items: Placement[]) => {
     const hooks = { ...look, cut: true };
     const mat = lit(new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0 }), hooks);
     const mesh = instances(geo, mat, items, { hooks });
     scene.add(mesh);
     kit.own({ dispose: () => { geo.dispose(); mat.dispose(); mesh.dispose(); } });
+    await breathe();
   };
   const big = threadHooks(1.5, 0.75), fine = threadHooks(0.9, 0.6);
-  for (let v = 0; v < 5; v++) add(thread(rng, rng.range(46, 78), rng.range(1.5, 2.6), 0.34 * v * 0.5, 72, 9), big, place(34, [0.75, 1.3], -0.6, cyan));
-  for (let v = 0; v < 4; v++) add(thread(rng, rng.range(20, 34), rng.range(0.4, 0.62), 0.5, 34, 6), fine, place(150, [0.7, 1.4], -0.25, cyan));
+  for (let v = 0; v < 5; v++) await add(thread(rng, rng.range(46, 78), rng.range(1.5, 2.6), 0.34 * v * 0.5, 72, 9), big, place(34, [0.75, 1.3], -0.6, cyan));
+  for (let v = 0; v < 4; v++) await add(thread(rng, rng.range(20, 34), rng.range(0.4, 0.62), 0.5, 34, 6), fine, place(150, [0.7, 1.4], -0.25, cyan));
 
   // Bubbles of oxygen cling to the mat while the sun shines.
   const bubbleGeo = new THREE.SphereGeometry(1, 28, 20);
@@ -153,7 +155,8 @@ export async function createMat(pipeline: Pipeline, scene: THREE.Scene, layout: 
   const bubbleMat = lit(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.03, metalness: 1 }), bubbleHooks);
   scene.add(instances(bubbleGeo, bubbleMat, bubbles, { cast: false, receive: false }));
   kit.own(bubbleGeo, bubbleMat);
-  landmarks({ pipeline, scene, layout, noise: kit.world.uniforms.tNoise, own: (d) => kit.own(d) });
+  await breathe();
+  await landmarks({ pipeline, scene, layout, noise: kit.world.uniforms.tNoise, own: (d) => kit.own(d) });
   scene.add(ceiling(kit, 78, new THREE.Color(1, 1, 0.85)));
 
   return kit.finish({

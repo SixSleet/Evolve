@@ -30,8 +30,7 @@ export class MicroKit {
   readonly dust: Dust[];
   private readonly disposables: { dispose(): void }[] = [];
 
-  constructor(private readonly pipeline: Pipeline, readonly scene: THREE.Scene, field: Heightfield, private readonly o: MicroKitOptions) {
-    globals.uTile.value = field.size;
+  constructor(private readonly pipeline: Pipeline, readonly scene: THREE.Scene, private readonly field: Heightfield, private readonly o: MicroKitOptions) {
     this.world = new MicroWorld({ ...o, glowDir: o.glowDir ?? [0, -1, 0] });
     scene.environment = this.world.environment(pipeline.renderer);
     scene.environmentIntensity = o.ambient ?? 1;
@@ -75,7 +74,7 @@ export class MicroKit {
 
   /** Everything added so far becomes part of the opaque scene. */
   finish(extra: Partial<Environment> = {}): Environment {
-    const { world, key, look, dust } = this;
+    const { world, key, look, dust, field: { size: tile } } = this;
     this.scene.traverse((m) => {
       if (m instanceof THREE.Mesh && m.layers.mask === 1) m.layers.set(LAYER.opaque);
     });
@@ -88,6 +87,7 @@ export class MicroKit {
       medium: world.medium,
       update(camera, target, time, focus) {
         world.update(camera, time);
+        globals.uTile.value = tile;
         globals.uTime.value = time;
         globals.uEye.value.copy(camera.position);
         key.target.position.copy(target);

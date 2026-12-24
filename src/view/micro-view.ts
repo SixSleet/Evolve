@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CellBody, ORGANELLE, type Organelle } from '../bio/cell';
+import { breathe } from '../core/breath';
 import { Filaments } from '../bio/filaments';
 import { MicrobeSwarm, type Microbe } from '../bio/microbes';
 import type { Environment } from '../env/environment';
@@ -9,156 +9,19 @@ import { createSand } from '../env/sand';
 import { wrapped } from '../env/scatter';
 import { createVent } from '../env/vent';
 import { lit } from '../gfx/lit';
-import type { MicroWorld } from '../gfx/micro';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
-import type { Creature, World } from '../sim/world';
-import { microBody, neighbour, type MicroBody } from './micro-body';
+import { POISE, World, type Creature } from '../sim/world';
+import { Actor, smooth } from './actor';
+import { neighbour } from './micro-body';
+import { MicroFamily } from './micro-family';
 import { LooseDna } from './loose-dna';
 import { Puffs, spilt } from './puffs';
-import { aim, Anchor, type Mood, type StageView } from './stage-view';
+import { aim, Anchor, type Mood, type Place, type StageView } from './stage-view';
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 const tv = new THREE.Vector3(), tw = new THREE.Vector3(), tb = new THREE.Vector3(), td = new THREE.Vector3(), ts = new THREE.Vector3();
-const tq = new THREE.Quaternion(), roll = new THREE.Quaternion();
-const X = new THREE.Vector3(1, 0, 0);
-const smooth = (a: number, b: number, x: number) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
-
-interface ActorState {
-  pos: THREE.Vector3;
-  h: [number, number, number];
-  size: number;
-  phase: number;
-  effort: number;
-  bend: number;
-  time: number;
-  growth?: number;
-  divide?: number;
-  glow?: number;
-  tint?: THREE.Color;
-  /** Relative size of what is being digested, and how far that has got. */
-  prey?: number;
-  digest?: number;
-  virus?: number;
-  /** Hairs and arms drawn in, 0..1. How round that makes the body, and how thick a wall it builds. */
-  shut?: number;
-  round?: number;
-  wall?: number;
-  /** Gas vesicles filled beyond the usual, 0..1. */
-  swell?: number;
-}
-
-/** How a cell closes itself off, by the gene that lets it. */
-const SHUT: Record<string, { round: number; wall: number }> = {
-  cyst: { round: 1, wall: 1 }, zygote: { round: 1, wall: 1 }, slow: { round: 0.8, wall: 0.3 }, shell: { round: 0, wall: 0 },
-};
+const tq = new THREE.Quaternion();
 const POISON: Record<string, THREE.Color> = { cyano: C(0.66, 0.4, 0.84), alga: C(0.9, 0.74, 0.26) }, SAP = C(0.8, 0.82, 0.66);
-
-/** A detailed cell with its appendages and companions. */
-class Actor {
-  readonly cell: CellBody;
-  private angle = 0;
-  private lastPhase = 0;
-  private readonly fixed: Organelle[];
-  private readonly quat = new THREE.Quaternion();
-  private readonly centre = new THREE.Vector3();
-  private readonly meal: Organelle = { kind: ORGANELLE.prey, pos: new THREE.Vector3(), radius: 0, axis: X.clone(), stretch: 1, color: C(0.62, 0.8, 0.5) };
-  private readonly viral: Organelle[];
-
-  constructor(pipeline: Pipeline, world: MicroWorld, readonly body: MicroBody, hero: boolean) {
-    this.cell = new CellBody(pipeline, world, { ...body.form }, hero ? 24 : 18);
-    this.fixed = body.organelles;
-    this.viral = Array.from({ length: hero ? 7 : 0 }, (_, i) => {
-      const a = i * 2.4, y = 1 - (2 * (i + 0.5)) / 7, r = Math.sqrt(1 - y * y);
-      return { kind: ORGANELLE.granule, pos: new THREE.Vector3(y * 0.5, Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45), radius: 0, axis: X.clone(), stretch: 1, color: C(1, 0.35, 0.75) };
-    });
-  }
-
-  draw(s: ActorState, camera: THREE.PerspectiveCamera, fil: Filaments, swarm: Microbe[]): void {
-    const { body: b, cell } = this;
-    const dp = s.phase - this.lastPhase;
-    this.lastPhase = s.phase;
-    if (Math.abs(dp) < 3) this.angle += dp * 0.22 * b.spin;
-    aim(...s.h, this.quat).multiply(roll.setFromAxisAngle(X, this.angle));
-    const r = s.size * b.scale;
-    const grow = (s.growth ?? 0) * 0.38;
-    this.centre.copy(b.at).multiplyScalar(s.size).applyQuaternion(this.quat).add(s.pos);
-
-    const shut = s.shut ?? 0, ball = shut * (s.round ?? 1), f = cell.form, o = b.form;
-    f.halfAxis = THREE.MathUtils.lerp(o.halfAxis + grow, 0.06 + grow * 0.4, ball);
-    f.taperFront = o.taperFront * (1 - ball);
-    f.taperRear = o.taperRear * (1 - ball);
-    f.wobble = o.wobble * (1 - ball);
-    f.wall = shut * (s.wall ?? 0);
-    f.density = o.density * (1 + 0.5 * f.wall);
-    cell.split = smooth(0.45, 0.95, s.growth ?? 0);
-    cell.divide = s.divide ?? 0;
-    cell.glow = s.glow ?? 0;
-    if (s.tint) cell.glowTint.copy(s.tint);
-    cell.bendZ = THREE.MathUtils.clamp(s.bend * 0.03, -0.14, 0.14) / (0.6 + cell.form.halfAxis);
-    const list = (cell.organelles.length = 0, cell.organelles);
-    for (const o of this.fixed) list.push(s.swell && o.kind === ORGANELLE.vacuole ? { ...o, radius: o.radius * (1 + 0.55 * s.swell) } : o);
-    if (s.virus)
-      for (const [i, o] of this.viral.entries()) {
-        o.radius = 0.1 * smooth(i * 0.5, i * 0.5 + 1.5, s.virus);
-        list.push(o);
-      }
-    const p = s.prey ?? 0;
-    if (p > 0.01) {
-      const k = s.digest ?? 1;
-      const x = THREE.MathUtils.lerp(cell.form.halfAxis + 0.95, 0.12, smooth(0, 0.4, k));
-      const rad = Math.min(0.55, p / b.scale) * (1 - 0.35 * k);
-      this.meal.pos.set(x, 0, 0);
-      this.meal.radius = rad;
-      list.push(this.meal);
-      cell.prey.set(x, 0, 0, k < 0.45 ? rad : 0);
-    } else cell.prey.set(0, 0, 0, 0);
-
-    for (let i = 0; i < 4; i++) {
-      const pod = cell.pods[i]!, pods = b.pods * (1 - shut);
-      if (pods <= 0.02) {
-        pod.set(0, 0, 0, 0);
-        continue;
-      }
-      // Arms push out in turn, more of them forwards when on the move.
-      const w = s.time * (0.35 + 0.5 * s.effort) + i * 1.9;
-      const e = smooth(-0.5, 0.9, Math.sin(w));
-      const a = i * 1.7 + Math.floor((w + 1.57) / 6.283) * 2.3;
-      const fwd = 0.4 + 0.5 * Math.min(1, s.effort);
-      tv.set(fwd, Math.cos(a) * 0.42, Math.sin(a) * 0.8).normalize();
-      const len = (0.75 + 1.15 * e * pods) * (1 + cell.form.halfAxis * 0.4);
-      pod.set(tv.x * len, tv.y * len, tv.z * len, (0.34 + 0.12 * (1 - e)) * Math.min(1, pods * 2) * 0.8);
-    }
-    cell.mesh.visible = true;
-    cell.update(this.centre, this.quat, r, camera);
-
-    const near = shut < 0.95 && camera.position.distanceTo(s.pos) < s.size * 26 + 12;
-    if (near)
-      for (const f of b.hairs) {
-        tb.copy(f.base);
-        tb.x += Math.sign(tb.x) * grow * Math.min(1, Math.abs(f.base.x) / Math.max(0.3, b.form.halfAxis));
-        if (s.divide && s.divide > 0.02) tb.x += Math.sign(tb.x) * s.divide * 0.95;
-        tb.multiplyScalar(r).applyQuaternion(this.quat).add(this.centre);
-        fil.add({
-          base: tb, dir: td.copy(f.dir).applyQuaternion(this.quat), side: ts.copy(f.side).applyQuaternion(this.quat), length: f.length * r * (1 - shut), radius: f.radius * r,
-          amp: f.amp * r, waves: f.waves, rate: 0, phase: f.phase + s.phase * f.rate + s.time * f.idle, mode: f.mode, color: f.color,
-        });
-      }
-    for (const o of b.others)
-      swarm.push({
-        pos: o.pos.clone().multiplyScalar(s.size).applyQuaternion(this.quat).add(s.pos),
-        quat: new THREE.Quaternion().setFromUnitVectors(X, tv.copy(o.axis).normalize()).premultiply(this.quat),
-        radius: o.radius * s.size, half: o.half, color: o.color, core: o.core, density: o.density, seed: (o.pos.x * 7.13 + o.pos.y * 3.7) % 1, glow: (s.glow ?? 0) * 0.6,
-      });
-  }
-
-  hide(): void {
-    this.cell.mesh.visible = false;
-  }
-  dispose(): void {
-    this.cell.mesh.removeFromParent();
-    this.cell.dispose();
-  }
-}
 
 /** Tailed virus: icosahedral head, contractile tail, six folded fibres. */
 function phageGeometry(): THREE.BufferGeometry {
@@ -178,11 +41,18 @@ function phageGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** Other families: skin and what shows through it. */
+const CLANS = [[C(1, 0.36, 0.24), C(1, 0.62, 0.3)], [C(0.86, 0.3, 0.86), C(1, 0.55, 0.72)], [C(1, 0.62, 0.14), C(1, 0.36, 0.2)]] as const, PALE = C(0.62, 0.64, 0.62), SPEAR = C(1.25, 1.05, 0.9);
+
 const HEROES: Record<string, number> = { flagellate: 5, ciliate: 3, amoeba: 3, host: 4 };
+/** Most viruses in the picture. */
+const PHAGES = 110;
 
 export class MicroView implements StageView {
   readonly framing = { distance: 7, lift: 0.3 };
-  readonly pos = new THREE.Vector3();
+  readonly pos: THREE.Vector3;
+  readonly shown: THREE.Vector3;
+  readonly centre: THREE.Vector3;
   private readonly anchor = new Anchor();
   private readonly fil: Filaments;
   private readonly heroFil: Filaments;
@@ -194,27 +64,27 @@ export class MicroView implements StageView {
   private readonly pool = new Map<string, Actor[]>();
   /** Animation time that each paralysed neighbour has missed. */
   private readonly missed = new WeakMap<Creature, number>();
-  private player: Actor | null = null;
-  private genome: readonly string[] = [];
-  private cells = 1;
-  private digestMax = 1;
+  private readonly family: MicroFamily;
   private readonly m = new THREE.Matrix4();
 
-  private constructor(private readonly pipeline: Pipeline, readonly scene: THREE.Scene, readonly env: Environment, w: World) {
+  private constructor(private readonly pipeline: Pipeline, readonly scene: THREE.Scene, readonly env: Environment, w: Place) {
     const world = env.world!;
-    this.fil = new Filaments(world, 1400, 34, 4);
+    this.family = new MicroFamily(pipeline, scene, world);
+    ({ pos: this.pos, shown: this.shown, centre: this.centre } = this.family.follow);
+    this.fil = new Filaments(world, 3200, 34, 4);
     this.heroFil = new Filaments(world, 420, 84, 6);
-    this.swarm = new MicrobeSwarm(pipeline, world, 900);
+    this.swarm = new MicrobeSwarm(pipeline, world, 1800);
     const geo = phageGeometry();
     const mat = lit(new THREE.MeshStandardMaterial({ color: C(0.95, 0.78, 0.86), roughness: 0.35, metalness: 0, flatShading: true }), wrapped({}));
-    this.phages = new THREE.InstancedMesh(geo, mat, 60);
+    this.phages = new THREE.InstancedMesh(geo, mat, PHAGES);
     this.phages.frustumCulled = false;
     this.phages.layers.set(LAYER.opaque);
     this.puffs = new Puffs(pipeline, env.lamp!);
     this.purple = w.layout.rocks.filter((r) => r.kind === 'purple');
     scene.add(this.fil.mesh, this.heroFil.mesh, this.swarm.mesh, this.phages, this.puffs.mesh, this.dna.mesh);
     for (const [id, n] of Object.entries(HEROES)) {
-      if (!w.creatures.some((c) => c.sp.id === id)) continue;
+      // Those that come later in the history of this place are ready too.
+      if (!World.cast(w.lineage.id).some((sp) => sp.id === id)) continue;
       this.pool.set(id, Array.from({ length: n }, (_, i) => {
         const a = new Actor(pipeline, world, neighbour(id, 40 + i * 7), false);
         scene.add(a.cell.mesh);
@@ -223,43 +93,28 @@ export class MicroView implements StageView {
     }
   }
 
-  static async create(pipeline: Pipeline, w: World): Promise<MicroView> {
+  static async create(pipeline: Pipeline, w: Place): Promise<MicroView> {
     const scene = new THREE.Scene();
     const make = w.stage.id === 'vent' ? createVent : w.stage.id === 'mat' ? createMat : createSand;
-    return new MicroView(pipeline, scene, await make(pipeline, scene, w.layout), w);
+    const env = await make(pipeline, scene, w.layout);
+    await breathe();
+    return new MicroView(pipeline, scene, env, w);
   }
 
-  adopt(w: World, genome: readonly string[]): void {
-    this.genome = genome;
-    this.cells = w.you.cells;
-    this.player?.dispose();
-    const body = microBody(w.lineage.id, genome, this.cells);
-    this.player = new Actor(this.pipeline, this.env.world!, body, true);
-    this.scene.add(this.player.cell.mesh);
-    this.framing.distance = 7 + body.form.halfAxis * 2.6 * body.scale;
+  adopt(w: World, genome: readonly string[], secs = 0, from?: StageView): void {
+    this.family.adopt(w, genome, secs, from instanceof MicroView ? from.family : undefined);
   }
 
   update(w: World, camera: THREE.PerspectiveCamera, mood: Mood): void {
-    const { anchor, fil, heroFil } = this;
-    if (w.you.cells !== this.cells) this.adopt(w, this.genome);
+    const { anchor, fil, heroFil, family, framing } = this;
     anchor.follow(w, mood.lag);
-    anchor.player(this.pos);
-    const y = w.you;
     this.env.clock?.(w.clock);
     this.env.world!.uniforms.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.pipeline.height;
     const swarm: Microbe[] = [];
     fil.begin();
     heroFil.begin();
-
-    if (y.handling > this.digestMax || y.handling === 0) this.digestMax = Math.max(0.2, y.handling);
-    if (this.player) {
-      const dead = y.alive ? 0 : 1, act = w.posture?.id ?? '', fold = smooth(0, 1, w.fold), shut = SHUT[act];
-      this.player.draw({
-        pos: this.pos, h: [y.hx, y.hy, y.hz], size: w.traits.size, phase: y.phase, effort: y.effort, bend: y.bend, time: mood.time, growth: w.colony ? 0 : y.biomass, divide: mood.divide,
-        glow: mood.pain + dead * 0.5, tint: mood.painTint, prey: w.held ? w.held.size / w.traits.size : y.prey, digest: w.held ? 0.3 : 1 - y.handling / this.digestMax, virus: y.virus,
-        ...(shut ? { shut: fold, ...shut } : {}), ...(act === 'vesicles' ? { swell: fold } : {}),
-      }, camera, heroFil, swarm);
-    }
+    family.update(w, anchor, camera, mood, heroFil, fil, swarm);
+    framing.distance = family.reach * family.scale(w);
     this.threads(w, mood);
 
     this.neighbours(w, camera, mood, swarm);
@@ -354,7 +209,7 @@ export class MicroView implements StageView {
         continue;
       }
       if (id === 'phage') {
-        if (phages < 60 && d < 60) {
+        if (phages < PHAGES && d < 60) {
           tq.setFromEuler(new THREE.Euler(Math.sin(c.phase * 0.9 + c.id) * 2, c.phase * 0.5 + c.id, Math.cos(c.phase * 0.7 + c.id * 2) * 2));
           this.phages.setMatrixAt(phages++, this.m.compose(tw, tq, tv.setScalar(c.size * 1.7)));
         }
@@ -376,6 +231,8 @@ export class MicroView implements StageView {
         }
         const c = e.c;
         anchor.at(c, tw);
+        // It draws itself up before it shoots forward.
+        if (c.poise > 0) tw.addScaledVector(tv.set(c.hx, c.hy, c.hz), -0.3 * c.size * smooth(0, 1, 1 - c.poise / POISE)).addScaledVector(ts.set(-c.hz, 0, c.hx), 0.02 * c.size * Math.sin(mood.time * 47));
         a.draw({
           pos: tw.clone(), h: [c.hx, c.hy, c.hz], size: c.size, phase: c.phase, effort: c.numb > 0 ? 0 : c.state === 'hunt' || c.state === 'flee' ? 1.4 : 0.6, bend: c.bend, time: this.clock(c, mood) + c.id * 1.7,
           prey: c.jaw > 0.05 ? 0.3 * c.jaw : 0, digest: 1 - c.jaw * 0.8,
@@ -429,6 +286,19 @@ export class MicroView implements StageView {
         one(c.size, 1.25, C(1, 0.58, 0.34), C(1, 0.42, 0.24), 1.2);
         tail(4.6, 0.05, 0.34, C(1, 0.85, 0.7), 0, 1.25, 3);
         break;
+      case 'rival': {
+        const [skin, core] = CLANS[c.shoal % CLANS.length]!, k = 1 - Math.max(0, c.health) / c.sp.health;
+        swarm.push({ pos, quat, radius: c.size, half: 0.3, color: skin.clone().lerp(PALE, 0.75 * k), core: core.clone().lerp(PALE, 0.6 * k), density: 1.15 - 0.6 * k, seed: c.hue, glow: 0.08 + 0.35 * c.jaw });
+        if (d > 46) break;
+        // Spears all round, and further out while they are in somebody.
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quat), out = new THREE.Vector3(0, 0, 1).applyQuaternion(quat);
+        for (let i = 0; i < 8; i++) {
+          const a = i * 2.4 + c.hue * 6, lean = 0.35 + (i / 8) * 1.5;
+          const dir = fwd.clone().multiplyScalar(Math.cos(lean)).addScaledVector(up, Math.sin(lean) * Math.cos(a)).addScaledVector(out, Math.sin(lean) * Math.sin(a));
+          fil.add({ base: pos.clone().addScaledVector(dir, c.size * 0.96).addScaledVector(fwd, c.size * 0.3 * Math.cos(lean)), dir, side: up, length: c.size * (0.34 + 0.55 * c.jaw * Math.abs(Math.sin(mood.time * 9 + i * 1.9 + c.hue * 9))), radius: 0.045 * c.size, amp: 0, waves: 0, rate: 0, phase: 0, mode: 2, color: SPEAR });
+        }
+        break;
+      }
       case 'greenAlga':
         one(c.size, 0.18, C(0.42, 0.86, 0.3), C(0.16, 0.74, 0.12), 1.35);
         tail(2.8, 0.05, 0.4, C(0.95, 1, 0.9), 1, 0.18, 2);
@@ -444,7 +314,7 @@ export class MicroView implements StageView {
   }
 
   dispose(): void {
-    this.player?.dispose();
+    this.family.dispose();
     for (const l of this.pool.values()) for (const a of l) a.dispose();
     this.fil.dispose();
     this.heroFil.dispose();

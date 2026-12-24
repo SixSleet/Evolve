@@ -55,9 +55,9 @@ function ground(w: World, far: number): number {
 
 /**
  * Finds what is under a point of the screen. `body` is the player's position in view coordinates.
- * With `only` set to 'place' it looks past everything alive.
+ * With `mode` 'place' it looks past everything alive, with 'all' it sees the rest of the family too.
  */
-export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vector3, x: number, y: number, only?: 'place'): Hit | null {
+export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vector3, x: number, y: number, mode?: 'place' | 'all'): Hit | null {
   const you = w.you, micro = w.stage.micro, size = w.traits.size;
   O.copy(camera.position);
   D.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(camera).sub(O).normalize();
@@ -77,7 +77,7 @@ export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vect
     best = { thing, at: new THREE.Vector3(px, py, pz), radius };
   };
 
-  if (only !== 'place') {
+  if (mode !== 'place') {
     for (const c of [...w.creatures, ...w.remains]) {
       if (c.state === 'held') continue;
       const px = vx(c), pz = vz(c);
@@ -108,6 +108,12 @@ export function pick(w: World, camera: THREE.PerspectiveCamera, body: THREE.Vect
       const [t, gap] = approach(body.x, body.y, body.z, you.hx, you.hy, you.hz, micro ? 0 : size * 0.4);
       offer({ kind: 'self' }, body.x, body.y, body.z, t, gap, micro ? size * 1.1 : size * 0.15, micro ? size * 1.5 : size * 0.6, 5, 12);
     }
+    if (mode === 'all')
+      for (const p of w.family) {
+        if (p === you) continue;
+        const px = vx(p), pz = vz(p), [t, gap] = approach(px, p.y, pz, p.hx, p.hy, p.hz, micro ? 0 : size * 0.4);
+        offer({ kind: 'kin', p }, px, p.y, pz, t, gap, micro ? size * 1.1 : size * 0.15, micro ? size * 1.5 : size * 0.6, 5, 6);
+      }
     for (const find of w.finds) {
       if (find.going !== undefined) continue;
       const px = vx(find), pz = vz(find), loose = find.kind === 'dna';

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Environment } from '../env/environment';
-import type { FrameInput, Pipeline } from '../gfx/pipeline';
+import type { FrameInput } from '../gfx/pipeline';
 import { wrap } from '../sim/layout';
 import type { World } from '../sim/world';
 
@@ -11,8 +11,6 @@ export interface Mood {
   /** Animation clock, seconds. */
   time: number;
   dt: number;
-  /** 0 whole, 1 two daughters. */
-  divide: number;
   /** Recent damage, 0..1, and its colour. */
   pain: number;
   painTint: THREE.Color;
@@ -21,12 +19,20 @@ export interface Mood {
 export interface StageView {
   readonly scene: THREE.Scene;
   readonly env: Environment;
-  /** The player's position in view space, continuous across the seam of the world. */
+  /** Where the one that leads is in view space, continuous across the seam of the world: everything else is measured from there. */
   readonly pos: THREE.Vector3;
+  /** Where that one is drawn, which can be a little off right after a birth or on uneven ground. */
+  readonly shown: THREE.Vector3;
+  /** What the lens follows: between that one and the rest of the family. It moves on smoothly when another one leads. */
+  readonly centre: THREE.Vector3;
   /** Distance the camera likes to keep, the height it aims above the body, and how far it looks down on it. */
   readonly framing: { distance: number; lift: number; tilt?: number };
-  /** Takes over a new generation: rebuilds the player's body from its genome. */
-  adopt(w: World, genome: readonly string[]): void;
+  /**
+   * Shows the family the way this genome makes them, at once or with a change that takes `secs` and runs from the
+   * one that leads to the others. With `from`, the view of the place they come from, they arrive as what they were
+   * there, if this view can draw that.
+   */
+  adopt(w: World, genome: readonly string[], secs?: number, from?: StageView): void;
   update(w: World, camera: THREE.PerspectiveCamera, mood: Mood): void;
   dispose(): void;
 }
@@ -73,6 +79,37 @@ export class Anchor {
   }
 }
 
+const to = new THREE.Vector3(), one = new THREE.Vector3();
+/** Where the one that leads is, and the point between it and the others that the lens follows. */
+export class Follow {
+  readonly pos = new THREE.Vector3();
+  readonly shown = new THREE.Vector3();
+  readonly centre = new THREE.Vector3(NaN, 0, 0);
+  /** Where the lens is: nobody swims into it. */
+  readonly eye = new THREE.Vector3();
+  private readonly off = new THREE.Vector3();
+  private led = -1;
+
+  /** Before the family is drawn. */
+  begin(anchor: Anchor, camera: THREE.PerspectiveCamera): void {
+    this.eye.copy(camera.position);
+    anchor.player(this.pos);
+  }
+  /** Afterwards, when `shown` is known. */
+  end(w: World, anchor: Anchor, dt: number): void {
+    const { pos, off, centre, shown } = this, { family, you } = w;
+    to.set(0, 0, 0);
+    for (const p of family) to.add(anchor.at(p, one)).sub(pos);
+    to.multiplyScalar(0.35 / family.length);
+    if (Number.isNaN(centre.x)) off.copy(to);
+    // Another one leads: the picture does not jump there.
+    else if (this.led !== you.id) off.copy(centre).sub(shown);
+    else off.lerp(to, 1 - Math.exp(-dt * 2.2));
+    this.led = you.id;
+    centre.copy(shown).add(off);
+  }
+}
+
 const mx = new THREE.Matrix4(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 
 /** Rotation that points +x along a heading and keeps +y as upright as it can, or as close to `n` as it can. */
@@ -85,4 +122,5 @@ export function aim(hx: number, hy: number, hz: number, out: THREE.Quaternion, n
   return out.setFromRotationMatrix(mx.makeBasis(ax, ay, az));
 }
 
-export type ViewFactory = (pipeline: Pipeline, w: World) => Promise<StageView>;
+/** What scenery depends on: who lives there, and how the landmarks lie. Every world is one. */
+export type Place = Pick<World, 'lineage' | 'stage' | 'layout'>;

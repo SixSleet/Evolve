@@ -50,3 +50,6 @@ export function strand(m: Pick<Mutation, 'id' | 'gene' | 'kind'>, one?: Letter):
   }
   return h('div', { class: 'strand', 'aria-hidden': 'true' }, seq.map((q, i) => h('i', { class: `${q.b} ${q.c}`, style: { '--i': String(i) } }, q.b)));
 }
+
+/** What a road leads to, in the middle of a sentence. */
+export const inline = (becomes: string): string => (/^(Asgard|Paramecium|Volvox|Hibbertopterus)/.test(becomes) ? becomes : becomes.replace(/^./, (c) => c.toLowerCase()));

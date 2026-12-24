@@ -33,6 +33,22 @@ describe('going somewhere', () => {
     expect(t).toBeLessThan((21 / w.traits.speed) * 2 + 4);
   });
 
+  it.each(LINEAGE_LIST.map((l) => l.id).filter((id) => id !== 'arachnid' && id !== 'tetrapod'))('%s turns round at once when it is sent right back', (id) => {
+    const w = make(id, id === 'archaeon' ? { start: 0.85 } : {}), b = mind();
+    w.creatures.length = 0;
+    // Under way, and then to a place exactly behind it.
+    live(w, { act: () => ({ ...b.act(w), mx: w.you.hx, my: 0, mz: w.you.hz }) } as unknown as Behaviour, 1.5);
+    const p = w.you, at = { x: p.x, y: p.y, z: p.z }, l = Math.hypot(p.hx, p.hz), hx = p.hx / l, hz = p.hz / l, far = 5 * w.traits.size;
+    b.give({ kind: 'go', x: p.x - hx * far, y: p.y, z: p.z - hz * far });
+    let wrong = 0;
+    const { t } = live(w, b, 20, () => {
+      wrong = Math.max(wrong, wrap(p.x - at.x, w.tile) * hx + wrap(p.z - at.z, w.tile) * hz);
+      return !b.order;
+    });
+    expect(b.order).toBeNull();
+    expect(wrong).toBeLessThan(w.traits.size * 1.6 + 1.2);
+    expect(t).toBeLessThan((3 * far) / w.traits.speed + 2.5);
+  });
   it('swims around a grain of sand instead of into it', () => {
     const w = make('protist'), b = mind();
     w.creatures.length = 0;

@@ -14,7 +14,6 @@ import { Terrain } from './terrain';
 
 /** Sunlit seabed shared by the macroscopic marine stages. */
 export async function createSeabed(pipeline: Pipeline, scene: THREE.Scene, field: Heightfield, rng: Rng, rocks = true): Promise<Environment> {
-  globals.uTile.value = field.size;
   const water = new WaterWorld(pipeline, {
     sun: [0.42, 0.82, -0.38],
     sunColor: new THREE.Color(1.0, 0.95, 0.85).multiplyScalar(5.2),
@@ -49,7 +48,7 @@ export async function createSeabed(pipeline: Pipeline, scene: THREE.Scene, field
   scene.add(sun, sun.target);
 
   const sand = await scan('aerial_beach_01');
-  const terrain = new Terrain({
+  const terrain = await Terrain.create({
     field,
     color: sand.color,
     detail: sand.detail,
@@ -116,6 +115,7 @@ export async function createSeabed(pipeline: Pipeline, scene: THREE.Scene, field
     medium: water.medium,
     shafts: water.shafts,
     update(camera, target, time, focus) {
+      globals.uTile.value = field.size;
       globals.uTime.value = time;
       globals.uEye.value.copy(camera.position);
       water.update(camera);

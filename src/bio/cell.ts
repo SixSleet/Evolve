@@ -81,6 +81,8 @@ export class CellBody {
   readonly organelles: Organelle[] = [];
   readonly pods: THREE.Vector4[] = [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0));
   readonly prey = new THREE.Vector4(0, 0, 0, 0);
+  /** Which piece of all noise it is made of: offset and scale. */
+  readonly stuff = new THREE.Vector4(0, 0, 0, 1);
   divide = 0;
   split = 0;
   bendY = 0;
@@ -125,6 +127,7 @@ export class CellBody {
         uDivide: { value: 0 },
         uPods: { value: this.pods },
         uPrey: { value: this.prey },
+        uStuff: { value: this.stuff },
         uOrgA: { value: v4(maxOrganelles) },
         uOrgB: { value: v4(maxOrganelles) },
         uOrgC: { value: v4(maxOrganelles) },
@@ -168,10 +171,10 @@ export class CellBody {
 
     // Far to near, so the shader can composite in order.
     const eye = this.tmp.copy(camera.position).applyMatrix4(u.uToLocal!.value as THREE.Matrix4);
-    const sorted = this.organelles
-      .filter((o) => o.radius > 0.001)
-      .sort((a, b) => b.pos.distanceToSquared(eye) - a.pos.distanceToSquared(eye))
-      .slice(0, this.max);
+    let shown = this.organelles.filter((o) => o.radius > 0.001);
+    // Too many at once: the smallest are the ones nobody misses.
+    if (shown.length > this.max) shown = shown.sort((a, b) => b.radius - a.radius).slice(0, this.max);
+    const sorted = shown.sort((a, b) => b.pos.distanceToSquared(eye) - a.pos.distanceToSquared(eye));
     const A = u.uOrgA!.value as THREE.Vector4[];
     const B = u.uOrgB!.value as THREE.Vector4[];
     const C = u.uOrgC!.value as THREE.Vector4[];

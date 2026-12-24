@@ -1,5 +1,5 @@
 /** Where the fixed things are. Shared by collision, cover and the renderer, so they always agree. */
-import type { Heightfield } from '../core/heightfield';
+import { Heightfield } from '../core/heightfield';
 import { Rng } from '../core/rng';
 import { PLACES, type Site } from './sites';
 import { STAGES, type StageId } from './stages';
@@ -62,12 +62,16 @@ const KINDS: Partial<Record<StageId, Kind[]>> = {
 };
 
 const fields = new Map<StageId, Heightfield>();
+/** Measures the ground of a place in the background, before anyone gets there. */
+export async function survey(id: StageId): Promise<void> {
+  if (!fields.has(id)) fields.set(id, await Heightfield.measure(STAGES[id].ground()));
+}
 
 /** The ground is the same for everyone. Where the landmarks are depends on `map`. */
 export function layoutOf(id: StageId, map = 0): Layout {
   const key = `${id}:${map}`, hit = cache.get(key);
   if (hit) return hit;
-  const field = fields.get(id) ?? STAGES[id].field();
+  const field = fields.get(id) ?? new Heightfield(STAGES[id].ground());
   fields.set(id, field);
   const rng = new Rng(1000 + STAGES[id].index * 17);
   const half = field.size / 2;

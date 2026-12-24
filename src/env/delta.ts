@@ -26,7 +26,7 @@ const FAR = { FAR_DEPTH: FAR_DEPTH.toFixed(1) };
 
 /** Brown water, full of mud and rotting leaves, under a morning sky. */
 const WATER: Omit<WaterSpec, 'sun' | 'surfaceY'> = {
-  sunColor: C(1, 0.93, 0.8).multiplyScalar(5), deep: C(0.056, 0.058, 0.03), up: C(0.5, 0.45, 0.24), extinction: [0.031, 0.029, 0.05], scatter: [0.017, 0.0165, 0.01], kd: [0.03, 0.026, 0.05],
+  sunColor: C(1, 0.93, 0.8).multiplyScalar(5), deep: C(0.056, 0.058, 0.03), up: C(0.5, 0.45, 0.24), extinction: [0.022, 0.0205, 0.037], scatter: [0.0125, 0.012, 0.0075], kd: [0.027, 0.0235, 0.045],
   causticScale: 17, causticGain: 0.7, shaftGain: 1, shaftRange: 46, waveTile: 46, steep: 0.034, skyTop: C(0.2, 0.44, 0.96), skyLow: C(0.95, 0.98, 0.98),
 };
 const NOON = 0.8, AMBIENT = 0.8;
@@ -93,7 +93,6 @@ void main() {
 /** The river mouth, its mudflats and the first forest. What grows there depends on when, and on how small you are. */
 export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout: Layout, small: boolean): Promise<Marine> {
   const { field } = layout, tile = field.size;
-  globals.uTile.value = tile;
   const spec: WaterSpec = { ...WATER, sunColor: WATER.sunColor.clone(), deep: WATER.deep.clone(), up: WATER.up.clone(), skyTop: WATER.skyTop.clone(), skyLow: WATER.skyLow.clone(), sun: [0.4, 0.7, -0.36], surfaceY: 0 };
   const water = new WaterWorld(pipeline, spec);
   const light: LitHooks = {
@@ -158,7 +157,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
     // What shines on wet mud is a film of water, and water mirrors half as much as dry mineral does.
     material: 'material.specularColor = mix(material.specularColor, vec3(0.02), gWet); material.specularColorBlended = mix(material.specularColorBlended, vec3(0.02), gWet);',
   };
-  const terrain = new Terrain({ field, color: mud.color, detail: mud.detail, repeat: small ? 30 : 20, tint: C(1.12, 0.96, 0.72), desaturate: 0.2, relief: 1.15, roughness: [0.35, 0.95], far: 190, close: 0.85, hooks: mergeHooks(bed, shore) });
+  const terrain = await Terrain.create({ field, color: mud.color, detail: mud.detail, repeat: small ? 30 : 20, tint: C(1.12, 0.96, 0.72), desaturate: 0.2, relief: 1.15, roughness: [0.35, 0.95], far: 190, close: 0.85, hooks: mergeHooks(bed, shore) });
   terrain.mesh.layers.set(LAYER.opaque);
   scene.add(terrain.mesh);
 
@@ -216,12 +215,12 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
       });
     })));
   await Promise.all(jobs);
-  if (small) for (let i = 0; i < 3; i++) yard.grow(() => prototaxites(71 + i), yard.planted('trunk', 3, i), 1024, 0);
-  for (let i = 0; i < 2; i++) yard.grow(() => sinter(91 + i), yard.planted('sinter', 2, i), 1024, 0.6);
-  for (let i = 0; i < 3; i++) yard.grow(() => rhyniophyte(84 + i), yard.planted('stalk', 3, i), 256, 0.2);
+  if (small) for (let i = 0; i < 3; i++) await yard.grow(() => prototaxites(71 + i), yard.planted('trunk', 3, i), 1024, 0);
+  for (let i = 0; i < 2; i++) await yard.grow(() => sinter(91 + i), yard.planted('sinter', 2, i), 1024, 0.6);
+  for (let i = 0; i < 3; i++) await yard.grow(() => rhyniophyte(84 + i), yard.planted('stalk', 3, i), 256, 0.2);
   // They still gasp, and now and then one of them flaps.
   const side = new THREE.Quaternion(), nose = new V(1, 0, 0);
-  yard.lay(fishAt(youngLobefin), yard.planted('stranded', 1, 0), {
+  await yard.lay(fishAt(youngLobefin), yard.planted('stranded', 1, 0), {
     lean: 1,
     set: (pose, q, i) => {
       pose.quat.multiply(side.setFromAxisAngle(nose, (i % 2 ? 1 : -1) * 1.45));
@@ -237,7 +236,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
   });
   // Knee-high stems without leaves, all there was on land before the forests.
   const thicket: [number, number] = small ? [4, 11] : [1, 2.6];
-  for (let i = 0; i < 3; i++) yard.grow(() => rhyniophyte(81 + i), yard.strewn(small ? 70 : 52, thicket, small ? 7 : 4, small ? 0.3 : -0.3, small ? 20 : 3), 256, 0.2);
+  for (let i = 0; i < 3; i++) await yard.grow(() => rhyniophyte(81 + i), yard.strewn(small ? 70 : 52, thicket, small ? 7 : 4, small ? 0.3 : -0.3, small ? 20 : 3), 256, 0.2);
 
   const dust = new Dust(pipeline, {
     count: 420, range: 26, size: [0.006, 0.04], colorA: C(1, 0.95, 0.8), colorB: C(0.8, 0.85, 0.6), drift: new V(0.3, 0.02, 0.16), swirl: 0.9, brightness: 0.55, sun: water.sunAir, haze: 0.03,
@@ -281,6 +280,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
       film.visible = above;
       rain.update(above);
       water.surface.visible = !above;
+      globals.uTile.value = tile;
       globals.uTime.value = time;
       globals.uEye.value.copy(camera.position);
       water.update(camera);

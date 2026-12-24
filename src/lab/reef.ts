@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
+import { Heightfield } from '../core/heightfield';
 import { reefField } from '../env/fields';
 import { createSeabed } from '../env/seabed';
 import type { LabContext, LabScene } from './lab';
@@ -7,7 +8,7 @@ import type { LabContext, LabScene } from './lab';
 export async function create({ pipeline, camera, params }: LabContext): Promise<LabScene> {
   const num = (k: string, d: number) => Number(params.get(k) ?? d);
   const scene = new THREE.Scene();
-  const field = reefField();
+  const field = new Heightfield(reefField());
   const env = await createSeabed(pipeline, scene, field, new Rng(4));
   const x = num('x', 10), z = num('z', 20);
   const pos = new THREE.Vector3(x, field.height(x, z) + num('h', 5), z);

@@ -1,33 +1,45 @@
 import * as THREE from 'three';
+import { breathe } from '../core/breath';
 import type { Heightfield } from '../core/heightfield';
 import { lit, type LitHooks } from '../gfx/lit';
 
+const reliefs = new WeakMap<Heightfield, Uint16Array<ArrayBuffer>>();
+/** Where a texel looks for whatever shuts out the light: distance in texels, share. */
+const RINGS = [[2, 0.5], [5, 0.3], [11, 0.2]] as const;
+const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const;
+
 /** height, normal.x, normal.z, openness (1 = exposed, 0 = deep crevice) */
-export function heightTexture(h: Heightfield): THREE.DataTexture {
-  const n = h.res;
+async function relief(h: Heightfield): Promise<Uint16Array<ArrayBuffer>> {
+  const known = reliefs.get(h);
+  if (known) return known;
+  const n = h.res, { data } = h, e = h.size / n, half = THREE.DataUtils.toHalfFloat;
   const out = new Uint16Array(n * n * 4);
-  const half = THREE.DataUtils.toHalfFloat;
-  const e = h.size / n;
-  const at = (i: number, j: number) => h.data[(((j % n) + n) % n) * n + (((i % n) + n) % n)]!;
-  for (let j = 0; j < n; j++)
+  const row = (j: number) => (((j % n) + n) % n) * n, col = (i: number) => ((i % n) + n) % n;
+  const probes = RINGS.flatMap(([r, w]) => AROUND.map(([a, b]) => ({ i: Math.round(a * r), j: Math.round(b * r), near: 1 / (r * e), share: (w * 0.125) / 1.5708 })));
+  for (let j = 0; j < n; j++) {
+    const rows = probes.map((p) => row(j + p.j)), here = j * n, up = row(j + 1), down = row(j - 1);
     for (let i = 0; i < n; i++) {
-      const c = at(i, j);
-      const dx = (at(i + 1, j) - at(i - 1, j)) / (2 * e);
-      const dz = (at(i, j + 1) - at(i, j - 1)) / (2 * e);
-      const l = 1 / Math.hypot(dx, 1, dz);
+      const c = data[here + i]!;
+      const dx = (data[here + col(i + 1)]! - data[here + col(i - 1)]!) / (2 * e), dz = (data[up + i]! - data[down + i]!) / (2 * e);
+      const l = 1 / Math.sqrt(dx * dx + 1 + dz * dz);
       let occ = 0;
-      for (const [r, w] of [[2, 0.5], [5, 0.3], [11, 0.2]] as const)
-        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const) {
-          const d = at(Math.round(i + a * r), Math.round(j + b * r)) - c;
-          occ += (Math.max(0, Math.atan2(d, r * e)) / 1.5708) * w * 0.125;
-        }
-      const o = (j * n + i) * 4;
+      for (let k = 0; k < probes.length; k++) {
+        const p = probes[k]!, d = data[rows[k]! + col(i + p.i)]! - c;
+        if (d > 0) occ += Math.atan(d * p.near) * p.share;
+      }
+      const o = (here + i) * 4;
       out[o] = half(c);
       out[o + 1] = half(-dx * l);
       out[o + 2] = half(-dz * l);
-      out[o + 3] = half(Math.pow(Math.max(0, 1 - occ * 1.5), 1.4));
+      out[o + 3] = half(Math.max(0, 1 - occ * 1.5) ** 1.4);
     }
-  const t = new THREE.DataTexture(out, n, n, THREE.RGBAFormat, THREE.HalfFloatType);
+    await breathe();
+  }
+  reliefs.set(h, out);
+  return out;
+}
+async function heightTexture(h: Heightfield): Promise<THREE.DataTexture> {
+  const t = new THREE.DataTexture(await relief(h), h.res, h.res, THREE.RGBAFormat, THREE.HalfFloatType);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.minFilter = THREE.LinearFilter;
   t.magFilter = THREE.LinearFilter;
@@ -82,10 +94,12 @@ export interface TerrainOptions {
 
 export class Terrain {
   readonly mesh: THREE.Mesh;
-  readonly heightMap: THREE.DataTexture;
 
-  constructor(o: TerrainOptions) {
-    this.heightMap = heightTexture(o.field);
+  static async create(o: TerrainOptions): Promise<Terrain> {
+    return new Terrain(o, await heightTexture(o.field));
+  }
+
+  private constructor(o: TerrainOptions, readonly heightMap: THREE.DataTexture) {
     const h = o.hooks ?? {};
     const uniforms: Record<string, THREE.IUniform> = {
       tHeight: { value: this.heightMap },

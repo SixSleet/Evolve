@@ -111,6 +111,9 @@ uniform vec4 uMotion;  // wobble amplitude, wobble frequency, bend y, bend z
 uniform float uDivide; // 0 whole .. 1 two daughters
 uniform vec4 uPods[4]; // pseudopod tip xyz (cell space), radius (0 = off)
 uniform vec4 uPrey;    // engulfed or half-engulfed prey: xyz, radius (0 = off)
+uniform vec4 uStuff;   // xyz, scale: which piece of all noise this cell is made of. A daughter keeps hers.
+
+vec3 stuff(vec3 p) { return p * uStuff.w + uStuff.xyz; }
 
 float smin(float a, float b, float k) {
   float h = max(k - abs(a - b), 0.0) / k;
@@ -153,7 +156,7 @@ float cellField(vec3 p) {
     if (uPods[i].w > 0.001) d = smin(d, sdSeg(p, uPods[i].xyz, uPods[i].w), 0.42);
   if (uPrey.w > 0.001) d = smin(d, length(p - uPrey.xyz) - uPrey.w * 1.22, 0.34);
   if (uMotion.x > 0.0) {
-    float n = textureLod(tNoise, p * uMotion.y * 0.11 + vec3(uTime * 0.013, -uTime * 0.009, uTime * 0.011), 0.0).r - 0.5;
+    float n = textureLod(tNoise, stuff(p) * uMotion.y * 0.11 + vec3(uTime * 0.013, -uTime * 0.009, uTime * 0.011), 0.0).r - 0.5;
     d += n * uMotion.x;
   }
   return d;
@@ -208,6 +211,7 @@ vec3 fieldNormal(vec3 p) {
 /** Hexagonal protein lattice (archaeal S-layer) as height, projected from the dominant axis. */
 float lattice(vec3 p, vec3 n) {
   vec3 a = abs(n);
+  p = stuff(p);
   vec2 q = a.x > a.y && a.x > a.z ? p.yz : (a.y > a.z ? p.xz : p.xy);
   q *= 17.0;
   const vec2 s = vec2(1.0, 1.7320508);
@@ -255,7 +259,7 @@ void main() {
   // Membrane relief: proteins and glycocalyx, or the crystalline S-layer.
   vec3 bumpN = n;
   if (uSurface.x > 0.0) {
-    vec3 j = textureLod(tNoise, p * 0.9, 0.0).rgb * 0.45 + textureLod(tNoise, p * 2.9, 0.0).brg * 0.55 - 0.5;
+    vec3 m = stuff(p), j = textureLod(tNoise, m * 0.9, 0.0).rgb * 0.45 + textureLod(tNoise, m * 2.9, 0.0).brg * 0.55 - 0.5;
     bumpN = normalize(n + (j - n * dot(j, n)) * uSurface.x);
   }
   float hex = 0.0;
@@ -288,7 +292,8 @@ void main() {
     float sd = cellField(q);
     if (sd > 0.0 && i > 0) { exitT = s; break; }
     float depth = max(-sd, 0.0);
-    vec4 nz = textureLod(tNoise, q * uInside.w * 0.27 + flow, 0.0);
+    vec3 m = stuff(q);
+    vec4 nz = textureLod(tNoise, m * uInside.w * 0.27 + flow, 0.0);
     // The rim of the cell is clear (ectoplasm); structure sits deeper in.
     float inner = smoothstep(0.02, 0.2, depth);
     float cloud = nz.r * nz.r * 1.7 + nz.g * nz.g * 0.6;
@@ -301,7 +306,7 @@ void main() {
       if (uSplit < 0.001) qa.x = q.x;
       float len = 0.5 + uBody.x * mix(0.62, 0.3, uSplit);
       float shell = length(qa / vec3(len, 0.5, 0.5));
-      float strands = smoothstep(0.6, 0.8, textureLod(tNoise, q * 0.74 + vec3(0.21) + flow * 0.8, 0.0).a);
+      float strands = smoothstep(0.6, 0.8, textureLod(tNoise, m * 0.74 + vec3(0.21) + flow * 0.8, 0.0).a);
       nuc = strands * smoothstep(1.05, 0.55, shell) * uInside.z * 3.2;
     }
     float toKey = max(-cellField(q + keyL * 0.45) + 0.45, 0.0);
@@ -323,8 +328,9 @@ void main() {
       vec3 q = p + rin * (exitT * f * f * 0.9 + 0.05);
       float dep = -cellField(q);
       if (dep < 0.05) continue;
-      float g = textureLod(tNoise, q * uInside.w * 0.95 - flow * 2.1 + float(k) * 0.37, 0.0).b;
-      float big = textureLod(tNoise, q * uInside.w * 0.36 + flow + float(k) * 0.21, 0.0).b;
+      vec3 m = stuff(q);
+      float g = textureLod(tNoise, m * uInside.w * 0.95 - flow * 2.1 + float(k) * 0.37, 0.0).b;
+      float big = textureLod(tNoise, m * uInside.w * 0.36 + flow + float(k) * 0.21, 0.0).b;
       float dotS = smoothstep(0.7, 0.8, g) * 0.55 + smoothstep(0.76, 0.82, big);
       float lit = exp(-max(-cellField(q + keyL * 0.4) + 0.4, 0.0) * 0.9);
       grains += dotS * smoothstep(0.05, 0.25, dep) * exp(-f * 1.4) *
@@ -452,7 +458,7 @@ void main() {
       float in1 = k == 0 ? 0.8 : 0.9, q = 1.0 - in1 * in1;
       path += (ndv - sqrt(max(ndv * ndv - q, 0.0))) * (k == 0 ? 1.15 : 1.6);
     }
-    float grit = 0.75 + 0.5 * textureLod(tNoise, p * 1.7, 0.0).r;
+    float grit = 0.75 + 0.5 * textureLod(tNoise, stuff(p) * 1.7, 0.0).r;
     vec3 body = uWall.rgb * (uKeyColor * (0.12 + 0.62 * open * open) + mix(uGroundColor, uSkyColor, nw.y * 0.5 + 0.5) * 0.7);
     col = mix(col, body * grit, uWall.w * clamp(path * 0.95, 0.0, 0.95));
   }
