@@ -65,7 +65,6 @@ export type GameEvent =
   | { type: 'gulp' }
   | { type: 'splash'; out: boolean }
   | { type: 'cells'; count: number }
-  | { type: 'deed'; id: string }
   | { type: 'met'; species: string }
   | { type: 'use'; id: string; hits: number }
   /** A bite that found nothing to hold on to. */
@@ -1331,6 +1330,8 @@ export class World {
 
   private addCells(): void {
     const p = this.you;
+    // A body that is complete does not grow on.
+    if (this.done.some((t) => t.deed.kind === 'cells')) return;
     p.cells *= 2;
     p.biomass = 0.12;
     this.events.push({ type: 'cells', count: p.cells });
@@ -1373,7 +1374,6 @@ export class World {
     for (const d of this.deeds) {
       if (d.progress >= 1) continue;
       const k = d.t.deed;
-      const was = d.progress;
       const floor = this.layout.field.height(p.x, p.z);
       switch (k.kind) {
         case 'rise':
@@ -1408,12 +1408,10 @@ export class World {
         default:
           break;
       }
-      d.progress = Math.min(1, d.progress);
-      if (was < 1 && d.progress >= 1) this.events.push({ type: 'deed', id: d.t.id });
     }
     for (const d of this.deeds) if (d.progress > 1) d.progress = 1;
   }
-  /** Transitions whose deed is done. */
+  /** Transitions whose deed is done, by whatever part of the world. This is the only place to ask: nobody is sent word of it. */
   get done(): Transition[] {
     return this.deeds.filter((d) => d.progress >= 1 - 1e-6).map((d) => d.t);
   }
@@ -1756,7 +1754,6 @@ export class World {
     const swallowed = this.deeds.find((q) => q.t.deed.kind === 'swallowed' && q.t.deed.species === sp.id);
     if (swallowed) {
       swallowed.progress = 1;
-      this.events.push({ type: 'deed', id: swallowed.t.id });
       c.full = 30;
       c.state = 'rest';
       c.timer = 3;

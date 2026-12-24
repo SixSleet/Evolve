@@ -34,6 +34,22 @@ describe.each(LINEAGE_LIST.map((l) => l.id))('world of %s', (id) => {
   });
 });
 
+describe('a body of many cells', () => {
+  it('is complete at sixteen, says so, and does not grow on', () => {
+    const goal = LINEAGE_LIST.find((l) => l.id === 'protist')!.transitions.find((t) => t.id === 'toAnimal')!;
+    const w = make('protist', { genome: goal.needs, harm: 0 }), seen: number[] = [];
+    if (goal.deed.kind !== 'cells') throw new Error('another deed');
+    w.stayTogether();
+    for (let i = 0; i < 30; i++) {
+      w.you.biomass = 1;
+      run(w, 0.2);
+      seen.push(w.you.cells);
+      expect(w.done.some((t) => t.id === 'toAnimal')).toBe(w.you.cells >= goal.deed.count);
+    }
+    expect(Math.max(...seen)).toBe(goal.deed.count);
+  });
+});
+
 describe('physiology', () => {
   it('starves a body that does nothing', () => {
     const w = run(make('protist', { harm: 1 }), 300);

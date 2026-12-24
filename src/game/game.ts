@@ -751,10 +751,6 @@ export class Game {
           this.hud.note(`First sight: ${name(e.species)}`, 'plain', 4);
         }
         return;
-      case 'deed': {
-        const t = w.lineage.transitions.find((x) => x.id === e.id);
-        if (t) void this.crossOver(t);
-      }
     }
   }
 
@@ -952,6 +948,9 @@ export class Game {
       const list = w.events.splice(0);
       if (mode === 'play') {
         for (const e of list) if (this.mode === 'play') this.on(e);
+        // Looked up every time, so that a step that is done cannot go unnoticed.
+        const next = w.done[0];
+        if (next && this.mode === 'play' && w.you.alive) void this.crossOver(next);
         if (this.run) this.run.seconds += wdt;
       }
     }
