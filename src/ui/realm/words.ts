@@ -1,5 +1,6 @@
 /** What the map says about genes and places. */
-import { changes, type Clade } from '../../sim/realm/clade';
+import { changes, compare, type Clade } from '../../sim/realm/clade';
+import type { Run } from '../../sim/run';
 import { powerOf, powersOf } from '../../sim/realm/powers';
 import type { Realm } from '../../sim/realm/realm';
 import { fit, has, NEED, STAT, type Need } from '../../sim/realm/stats';
@@ -20,9 +21,9 @@ export interface Worth {
 }
 const NEEDS = Object.keys(NEED) as Need[];
 
-/** What a gene, with everything on the way to it, would mean for a species on this map. */
-export function worthOf(r: Realm, c: Clade, id: string): Worth {
-  const { stats, traits } = changes(c, id), list: (Effect & { w: number })[] = [];
+/** What a gene, with everything on the way to it, would mean for a species on this map. `as`: the line with it, if that has given something up for it. */
+export function worthOf(r: Realm, c: Clade, id: string, as?: Run): Worth {
+  const { stats, traits } = as ? compare(c, as) : changes(c, id), list: (Effect & { w: number })[] = [];
   let later: string | null = null;
   for (const { key, by } of stats) list.push({ text: `${STAT[key]} ${by < 0 ? '−' : '+'}${Math.round(Math.abs(by) * 100)}%`, good: by > 0, w: Math.abs(by) });
   // Only what some place here asks for matters.

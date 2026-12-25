@@ -4,7 +4,7 @@ import { globals, LANDS, SEE_ALL } from '../../gfx/globals';
 import { wrap } from '../../sim/layout';
 import type { Realm } from '../../sim/realm/realm';
 import type { MapCamera } from './map-camera';
-import { SIDES } from './sides';
+import { sideOf } from './sides';
 
 const N = 64;
 const cl = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -46,12 +46,12 @@ export class Land {
         land.set(0, 0, 0, 0);
         continue;
       }
-      const owner = r.told[i]!, mine = owner === 0, side = SIDES[owner < 0 ? 1 : owner]!, tone = (this.tone[i] ??= side.ground.clone()).lerp(side.ground, k);
+      const owner = r.told[i]!, mine = r.mine(owner), side = sideOf(r, owner), tone = (this.tone[i] ??= side.ground.clone()).lerp(side.ground, k);
       const bright = (owner < 0 ? 0.5 : mine ? 1 : 0.9) * (r.seen[i] ? 1 : 0.55);
       this.glow[i] = (this.glow[i] ?? bright) + (bright - (this.glow[i] ?? bright)) * k;
       land.set(p.x, p.z, p.r + 1.2, r.taker[i]! >= 0 && r.seen[i] ? cl(r.hold[i]!) : 0);
       has.set(tone.r, tone.g, tone.b, this.glow[i]!);
-      const by = r.taker[i]!, next = SIDES[by < 0 ? 1 : by]!.ground;
+      const by = r.taker[i]!, next = sideOf(r, by).ground;
       gets.set(next.r, next.g, next.b, (at.over === i ? 0.75 : 0) + (at.picked.has(i) ? 0.9 : 0));
     }
   }

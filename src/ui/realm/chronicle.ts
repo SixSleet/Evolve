@@ -4,7 +4,7 @@
  */
 import type { Realm } from '../../sim/realm/realm';
 import type { Turn } from '../../sim/realm/turns';
-import { SIDES } from '../../view/realm/sides';
+import { sideOf } from '../../view/realm/sides';
 import { fill, h, uiScale } from '../dom';
 import { icon, sign } from '../icons';
 import { ago, eraAt } from '../time';
@@ -12,8 +12,8 @@ import { omenInk, TURN_SIGN } from './overlay';
 
 /** Pixels for a second, seconds between two samples, and where the present is. */
 const PPS = 5, BEAT = 0.5, NOW = 0.74, HIGH = 50;
-/** From the bottom up: yours grows from the ground, those who were here first lie on top. */
-const ORDER = [0, 4, 3, 2, 1];
+/** From the bottom up: yours grow from the ground, those who were here first lie on top. */
+const RANK = { you: 0, rival: 1, wild: 2 };
 interface Mark { t: number; ink: string; c: number; gone?: true }
 
 export class Chronicle {
@@ -72,18 +72,17 @@ export class Chronicle {
     const live = r.clades.map(() => 0);
     for (const u of r.units) live[u.c]!++;
     const all = [...list, { t: r.time, n: live }], sum = all.map((s) => s.n.reduce((a, b) => a + b, 0) || 1), base = all.map(() => 0);
-    for (const i of ORDER) {
-      if (!r.clades[i]) continue;
+    for (const { i, side } of [...r.clades].sort((a, b) => RANK[a.side] - RANK[b.side] || (a.side === 'you' ? a.i - b.i : b.i - a.i))) {
       c.beginPath();
       all.forEach((s, j) => {
         const y = HIGH * (1 - base[j]!);
         if (j) c.lineTo(x(s.t), y);
         else c.moveTo(x(s.t), y);
       });
-      for (let j = all.length - 1; j >= 0; j--) c.lineTo(x(all[j]!.t), HIGH * (1 - (base[j] = base[j]! + all[j]!.n[i]! / sum[j]!)));
+      for (let j = all.length - 1; j >= 0; j--) c.lineTo(x(all[j]!.t), HIGH * (1 - (base[j] = base[j]! + (all[j]!.n[i] ?? 0) / sum[j]!)));
       c.closePath();
-      c.globalAlpha = i === 1 ? 0.2 : i ? 0.74 : 0.95;
-      c.fillStyle = SIDES[i]!.css;
+      c.globalAlpha = side === 'wild' ? 0.2 : side === 'you' ? 0.95 : 0.74;
+      c.fillStyle = sideOf(r, i).css;
       c.fill();
     }
     c.globalAlpha = 1;

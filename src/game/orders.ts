@@ -1,6 +1,7 @@
 /** What the player has picked and where they want it to go. Knows nothing of screens: it gets points on the map. */
 import type { Power } from '../sim/realm/powers';
 import type { Realm, Unit } from '../sim/realm/realm';
+import { whose } from '../sim/realm/split';
 
 /** What lies under the pointer: a place, one of your groups in the open, or bare ground. */
 export interface Spotted {
@@ -40,17 +41,19 @@ export function bandsOf(r: Realm, only: (c: number) => boolean): Band[] {
 }
 const near = (d: number, size: number) => d - size * Math.round(d / size);
 
+/** So many of each species. */
+export type Troop = ReadonlyMap<number, number>;
 /** How a fight would most likely go: over 1 in favour of those who come. Two against one is four times as good, not twice. */
-export function odds(r: Realm, c: number, n: number, place: number): number {
-  const p = r.places[place]!, a = r.clades[c]!.stats, mine = n + r.n[c]![place]!;
+export function odds(r: Realm, who: Troop, place: number): number {
+  const p = r.places[place]!, mine = r.clades.reduce((s, k) => s + (k.side === 'you' ? r.might(k.i, (who.get(k.i) ?? 0) + r.n[k.i]![place]!) : 0), 0);
   let against = 0;
   r.clades.forEach((k, i) => {
     const m = r.n[i]![place]!;
-    if (i === c || !m) return;
+    if (k.side === 'you' || !m) return;
     const home = r.owner[place] === i ? 1.15 * (p.perk === 'cover' ? 1.4 : 1) : 1, bold = k.side === 'rival' ? r.level.vigour ** 0.5 : 1;
     against += m * Math.sqrt(k.stats.attack * bold * k.stats.defence * home);
   });
-  return against ? (mine * Math.sqrt(a.attack * a.defence)) ** 2 / against ** 2 : Infinity;
+  return against ? mine ** 2 / against ** 2 : Infinity;
 }
 
 export class Orders {
@@ -70,7 +73,8 @@ export class Orders {
   constructor(public realm: Realm, private readonly hands: {
     /** So many left for there. */
     sent(n: number, to: Spotted, share: number): void;
-    picked(): void;
+    /** With the place that was touched last, or -1. */
+    picked(place: number): void;
     /** A power was used on a place, or could not be. */
     used(p: Power, place: number): void;
     /** What a frame on the screen holds. */
@@ -91,27 +95,26 @@ export class Orders {
   get any(): boolean {
     return this.places.size + this.bands.size > 0;
   }
-  /** Some of yours live there. */
+  /** Some of yours live there, whichever species. */
   mine(place: number): boolean {
-    return place >= 0 && this.realm.n[0]![place]! > 0;
+    return place >= 0 && this.realm.our[place]! > 0;
   }
   /** Those who left or died are no longer picked. */
   tidy(): void {
     for (const p of this.places) if (!this.mine(p)) this.places.delete(p);
     if (!this.bands.size) return;
-    const there = new Set(this.realm.units.filter((u) => u.c === 0 && (u.go || u.at < 0)).map((u) => u.band));
+    const there = new Set(this.realm.units.filter((u) => this.realm.mine(u.c) && (u.go || u.at < 0)).map((u) => u.band));
     for (const b of this.bands) if (!there.has(b)) this.bands.delete(b);
   }
   shareOf(m: { shift: boolean; ctrl: boolean }): Share {
     return m.shift ? 1 : m.ctrl ? 0.25 : this.share;
   }
-  /** How many would go right now. */
-  going(from: { places: readonly number[]; bands: readonly number[] }, share: number, to = -1): number {
-    const { realm: r } = this;
-    let n = 0;
-    for (const p of from.places) if (p !== to && r.n[0]![p]) n += Math.max(1, Math.round(r.n[0]![p]! * share));
-    for (const u of r.units) if (u.c === 0 && !u.dead && from.bands.includes(u.band) && (u.go || u.at < 0)) n++;
-    return n;
+  /** How many of each species would go right now. */
+  going(from: { places: readonly number[]; bands: readonly number[] }, share: number, to = -1): Map<number, number> {
+    const { realm: r } = this, all = new Map<number, number>(), add = (c: number, n: number) => all.set(c, (all.get(c) ?? 0) + n);
+    for (const { i } of r.line) for (const p of from.places) if (p !== to && r.n[i]![p]) add(i, Math.max(1, Math.round(r.n[i]![p]! * share)));
+    if (from.bands.length) for (const u of r.units) if (r.mine(u.c) && !u.dead && from.bands.includes(u.band) && (u.go || u.at < 0)) add(u.c, 1);
+    return all;
   }
 
   press(at: Spotted, x: number, y: number): void {
@@ -123,6 +126,8 @@ export class Orders {
     const { from } = this, own = this.mine(from.place);
     if (this.aiming) return;
     if (own || from.band >= 0) {
+      // Another species of yours lives there: it is the one to look at now.
+      if (!this.drag && own && whose(this.realm, from.place) !== this.realm.you) this.hands.picked(from.place);
       // From one that is picked, everything that is picked goes along.
       const all = own ? this.places.has(from.place) : this.bands.has(from.band);
       this.drag ??= all ? { places: [...this.places], bands: [...this.bands] } : own ? { places: [from.place], bands: [] } : { places: [], bands: [from.band] };
@@ -143,7 +148,7 @@ export class Orders {
       if (!m.shift) this.clear();
       for (const p of got.places) this.places.add(p);
       for (const b of got.bands) this.bands.add(b);
-      return this.hands.picked();
+      return this.hands.picked(-1);
     }
     if (drawn) return;
     this.click(at, m);
@@ -155,11 +160,11 @@ export class Orders {
       if (!m.shift) this.clear();
       if (had) set.delete(id);
       else set.add(id);
-      this.hands.picked();
+      this.hands.picked(own ? at.place : -1);
     } else if (at.place >= 0 && this.any) this.order(at, m);
     else if (this.any) {
       this.clear();
-      this.hands.picked();
+      this.hands.picked(-1);
     }
   }
   /** What is picked goes there. */
@@ -172,24 +177,24 @@ export class Orders {
     // Whoever is sent into the dark settles if there is a place.
     const dark = at.place < 0 && ground ? r.places.find((p) => r.apart(p, ground) < p.r) : undefined, to = dark ? dark.i : at.place >= 0 ? at.place : ground;
     if (to === null) return;
-    const n = this.realm.send(0, from, to, share);
+    const n = r.line.reduce((s, c) => s + r.send(c.i, from, to, share), 0);
     if (n) this.hands.sent(n, at, share);
   }
   /** The next of your places, the largest first. */
   next(step = 1): number {
-    const list = this.realm.places.filter((p) => this.mine(p.i)).sort((a, b) => this.realm.n[0]![b.i]! - this.realm.n[0]![a.i]!).map((p) => p.i);
+    const list = this.realm.places.filter((p) => this.mine(p.i)).sort((a, b) => this.realm.our[b.i]! - this.realm.our[a.i]!).map((p) => p.i);
     if (!list.length) return -1;
     const at = this.places.size === 1 ? list.indexOf([...this.places][0]!) : -1, to = list[(at + step + list.length) % list.length]!;
     this.clear();
     this.places.add(to);
-    this.hands.picked();
+    this.hands.picked(to);
     return to;
   }
   everyone(): void {
     this.clear();
     for (const p of this.realm.places) if (this.mine(p.i)) this.places.add(p.i);
-    for (const b of bandsOf(this.realm, (c) => c === 0)) this.bands.add(b.id);
-    this.hands.picked();
+    for (const b of bandsOf(this.realm, (c) => this.realm.mine(c))) this.bands.add(b.id);
+    this.hands.picked(-1);
   }
   cancel(): void {
     this.drag = this.box = null;

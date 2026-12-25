@@ -104,8 +104,9 @@ A habitat takes two to five minutes, and there are up to eight on the way from t
 1. **Spread.** Send groups to places that would feed them. Where there is room, they multiply.
 2. **Mutate.** The more of you there are, the more often a mutation worth keeping turns up. Three cards show what could
    become of it (`src/sim/offers.ts`): better, worse, which places it opens, which roads it closes.
-3. **Hold on.** Others want the same food, hunters follow the crowds, and the Earth does what it does.
-4. **Take the great step.** With the genes for it, one landmark becomes the way on. Hold it with 16, and with nobody else
+3. **Branch.** Those who live in one place become a species of their own, set apart by one gene. You lead both.
+4. **Hold on.** Others want the same food, hunters follow the crowds, and the Earth does what it does.
+5. **Take the great step.** With the genes for it, one landmark becomes the way on. Hold it with 16, and with nobody else
    there, for 30 seconds in all. What is reached is not lost when you are driven out.
 
 A body plan's part of the web holds far more than one line can take, so two runs differ.
@@ -117,7 +118,7 @@ you are down to one place, or to a handful, for 20 seconds. From the second time
 ## Species on a map
 
 `src/sim/realm/` is the whole game without a picture. A habitat (`realm.ts`) is 17 places on a map without edges, and up to
-620 individuals of up to five species.
+620 individuals of up to seven species: up to three of yours, those who were there before, and two or three rivals.
 
 - **Places** (`places.ts`). Each feeds so many, less so if it does not suit the body, and asks for something: heat, oxygen,
   shade, gills, lungs, support, skin, a foothold, protection. Where they lie follows from the ground: hollows hold
@@ -135,6 +136,38 @@ you are down to one place, or to a handful, for 20 seconds. From the second time
 - **What a gene means** (`stats.ts`). Eight numbers are worked out of the 31 traits of a body: growth, numbers, attack,
   defence, speed, sight, mutations, virus defence. The cards show those, and what the body can stand.
 - **Sight.** You see what lives within sight of yours, and what you last saw elsewhere.
+
+### Your own species
+
+A species that is cut in two goes two ways: that is how most of them begin
+([Berkeley on speciation as it happens](https://evolution.berkeley.edu/evo-news/speciation-in-real-time)). So does yours (`split.ts`).
+Whoever lives in one place, at least 8 of them, can be split off, and one gene sets them apart. Three are offered: the major
+genes of ways your line did not take, and whichever opens up most ground around that place. The mother pays for it out of
+her mutations. If the gene does not go with one the line has, the daughter gives that one up, unless she was born with it.
+
+- Up to three species are yours at once. Each has its own genes, mutations and goal; the cards, powers and the great step
+  are those of whichever you touched last. None of them plays by itself.
+- Sisters never fight. They get in each other's way only by half where they share a place, since they do not eat quite the same.
+- Two smaller species find more mutations than one large one, because those grow with the square root of the number. They
+  also have less of a crowd each, and a rival fights whoever stands in one place, not all of you.
+- A virus lives in one species only.
+- When the one you lead dies out, you go on with a sister. It is over only when none of them is left.
+- Whichever completes a great step first is the one you go on with.
+
+### The tree of life
+
+`src/sim/branches.ts` keeps one twig for every species that ever parted from your line: your own, and the rivals, who
+went their own way while the years ran. It is part of the saved line. At a great step (`legacy.ts`) everyone who stays behind is
+sealed: they are alive today, as a real species. Which one follows from the same nine gene families that decide your own end,
+among the living groups that lie nearest to that body plan and are not yours. Nobody is there twice. Those who died out in
+the habitat keep the year of their death.
+
+A species of yours also keeps its genes, so it can be led on later (`leadOn` in `run.ts`). Going back to an earlier fork adds
+a branch as well, instead of erasing what has been.
+
+The page (`src/ui/tree.ts`) stands the tree in the rock it grew through, in the colours of the stratigraphic chart. The years are not to
+scale: every habitat you have seen gets the same room. Whoever parted first stands furthest out, so no branch ever crosses another
+(`tree-plan.ts`, and a test for it).
 
 ### The others
 

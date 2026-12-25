@@ -176,6 +176,8 @@ export interface Turn {
   state: 'warn' | 'on' | 'after' | 'over';
   /** You had somebody there when it began. */
   felt: boolean;
+  /** The species that a virus lives on. It leaves all others alone. */
+  host: number;
 }
 
 export class Turns {
@@ -210,7 +212,7 @@ export class Turns {
       if (state !== t.state) {
         t.state = state;
         if (state === 'on') {
-          t.felt = t.places.some((p) => r.n[0]![p]! > 0);
+          t.felt = t.places.some((p) => r.our[p]! > 0);
           if (kind.virus) this.infect(t);
         }
         r.news.push({ t: 'turn', turn: t, state });
@@ -222,15 +224,15 @@ export class Turns {
     for (let i = this.list.length - 1; i >= 0; i--) if (this.list[i]!.state === 'over') this.list.splice(i, 1);
   }
 
-  freeze(): { next: number; list: { kind: string; told: number; at: number; places: number[]; state: Turn['state']; felt: boolean }[] } {
-    return { next: this.next, list: this.list.map((t) => ({ kind: t.kind.id, told: t.told, at: t.at, places: t.places, state: t.state, felt: t.felt })) };
+  freeze(): { next: number; list: { kind: string; told: number; at: number; places: number[]; state: Turn['state']; felt: boolean; host?: number }[] } {
+    return { next: this.next, list: this.list.map((t) => ({ kind: t.kind.id, told: t.told, at: t.at, places: t.places, state: t.state, felt: t.felt, host: t.host })) };
   }
   thaw(f: ReturnType<Turns['freeze']>): void {
     this.next = f.next;
     this.list.length = 0;
     for (const t of f.list) {
       const kind = TURNS[this.r.stage.id].find((k) => k.id === t.kind), mid = this.r.places[t.places[0]!];
-      if (kind && mid) this.list.push({ id: this.id++, kind, told: t.told, at: t.at, places: t.places, x: mid.x, z: mid.z, state: t.state, felt: t.felt });
+      if (kind && mid) this.list.push({ id: this.id++, kind, told: t.told, at: t.at, places: t.places, x: mid.x, z: mid.z, state: t.state, felt: t.felt, host: t.host ?? 0 });
     }
   }
 
@@ -240,8 +242,8 @@ export class Turns {
     // Nothing spreads as well as a virus among many of the same kind: whoever takes over gets one sooner or later.
     const sick = !id && this.top().share > 0.42 && r.rng.chance(0.55) ? fresh.find((k) => k.virus) : undefined, kind = sick ?? r.rng.pick(fresh.length ? fresh : all);
     this.last = [...this.last, kind.id].slice(-Math.min(2, all.length - 1));
-    const places = this.pick(kind), mid = r.places[places[0]!]!;
-    const t: Turn = { id: this.id++, kind, told: r.time, at: r.time + kind.warn, places: places.length ? places : [0], x: mid.x, z: mid.z, state: 'warn', felt: false };
+    const host = this.top().c, places = this.pick(kind), mid = r.places[places[0]!]!;
+    const t: Turn = { id: this.id++, kind, told: r.time, at: r.time + kind.warn, places: places.length ? places : [0], x: mid.x, z: mid.z, state: 'warn', felt: false, host };
     this.list.push(t);
     r.news.push({ t: 'turn', turn: t, state: 'warn' });
     return t;
@@ -286,7 +288,7 @@ export class Turns {
     // Being over the last one does not help against this one.
     for (const u of this.r.units) u.ill = 0;
     for (const p of t.places) {
-      const list = this.r.units.filter((u) => u.at === p && !u.go && !u.dead);
+      const list = this.r.units.filter((u) => u.at === p && u.c === t.host && !u.go && !u.dead);
       for (let i = 0; i < Math.min(4, list.length); i++) this.sicken(t, this.r.rng.pick(list));
     }
   }
@@ -311,7 +313,7 @@ export class Turns {
       u.hp -= (0.078 + 0.1 * u.seed) * dt;
       u.hit = r.time;
       if (late || u.go || u.at < 0 || !r.rng.chance(dt * 0.62)) continue;
-      const near = r.units.filter((o) => o !== u && o.at === u.at && !o.go && !o.dead && !o.ill && Math.hypot(wrap(o.x - u.x, r.size), wrap(o.z - u.z, r.size)) < 7);
+      const near = r.units.filter((o) => o !== u && o.c === t.host && o.at === u.at && !o.go && !o.dead && !o.ill && Math.hypot(wrap(o.x - u.x, r.size), wrap(o.z - u.z, r.size)) < 7);
       if (near.length) this.sicken(t, r.rng.pick(near));
     }
   }

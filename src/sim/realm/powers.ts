@@ -65,7 +65,7 @@ export function powersOf(lineage: LineageId, genome: readonly string[]): Power[]
 
 /** Uses a power. Returns false where it would do nothing. */
 export function use(r: Realm, c: Clade, p: Power, place = -1): boolean {
-  const mine = r.units.filter((u) => u.c === c.i && !u.dead), there = mine.filter((u) => u.at === place && !u.go), foes = r.units.filter((u) => u.c !== c.i && u.at === place && !u.go && !u.dead);
+  const mine = r.units.filter((u) => u.c === c.i && !u.dead), there = mine.filter((u) => u.at === place && !u.go), foes = r.units.filter((u) => r.foes(u.c, c.i) && u.at === place && !u.go && !u.dead);
   const beast = r.hunters.list.find((h) => h.at === place && h.state === 'hunt');
   switch (p.kind) {
     case 'rush':

@@ -13,13 +13,14 @@ const passesOf = ({ env }: RealmScene) => [env.background, env.medium, env.shaft
 /** The habitat behind a great step, made ready while the present one is still on screen. */
 export class Next {
   readonly view: Promise<RealmScene>;
-  private readonly road: string | null;
+  /** The step, and what the line would be born with after it: the ground depends on both. */
+  private readonly to: string;
 
   /** Without a road the line has taken the step already. `built` are the settings that scenery depends on. */
   constructor(private readonly pipeline: Pipeline, camera: THREE.Camera, run: Run, road: Transition | null, readonly built: string) {
-    this.road = road?.id ?? null;
     const then = structuredClone(run);
     if (road) cross(then, road);
+    this.to = `${road?.id} ${then.genome.join()}`;
     this.view = this.build(then, camera);
     // Whoever waits for it hears about it.
     this.view.catch(() => {});
@@ -36,8 +37,10 @@ export class Next {
     await upload(this.pipeline.renderer, view.scene, passesOf(view));
     return view;
   }
-  fits(road: Transition, built: string): boolean {
-    return this.road === road.id && this.built === built;
+  fits(run: Run, road: Transition, built: string): boolean {
+    const then = structuredClone(run);
+    cross(then, road);
+    return this.to === `${road.id} ${then.genome.join()}` && this.built === built;
   }
   /** Nobody goes there after all. */
   drop(): void {

@@ -164,9 +164,9 @@ export abstract class RealmScene {
   tell(n: News, r: Realm, cam: MapCamera): void {
     this.crowd.tell(n);
     if (n.t === 'mutated') {
-      if (n.c === 0 || r.clades[n.c]!.side === 'rival') this.crowd.sweep(r, n.c, cam);
+      if (n.c !== r.wild.i) this.crowd.sweep(r, n.c, cam);
       this.dress(r, n.c);
-    } else if (n.t === 'split') {
+    } else if (n.t === 'split' || n.t === 'branched') {
       this.dress(r, n.into);
       this.crowd.sweep(r, n.into, cam);
     } else if (n.t === 'power' && n.power.kind === 'poison') {
@@ -182,12 +182,12 @@ export abstract class RealmScene {
   wear(r: Realm, genome: readonly string[] | null): void {
     if (genome?.join() === this.worn?.join()) return;
     this.worn = genome;
-    this.dress(r, 0);
+    this.dress(r, r.lead);
   }
   /** A species as it looks right now. */
   protected shown(r: Realm, c: number): Clade {
     const k = r.clades[c]!;
-    return c === 0 && this.worn ? { ...k, run: { ...k.run, genome: [...this.worn] } } : k;
+    return c === r.lead && this.worn ? { ...k, run: { ...k.run, genome: [...this.worn] } } : k;
   }
   /** Another realm on the same ground: everybody is new. */
   adopt(r: Realm): void {

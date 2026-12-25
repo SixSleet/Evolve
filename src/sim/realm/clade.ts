@@ -16,8 +16,13 @@ export type Temper = 'spreader' | 'raider' | 'hoarder';
 
 export interface Clade {
   i: number;
+  /** Several species can be yours. */
   side: Side;
   name: string;
+  /** Which colour it has on the map. */
+  look: number;
+  /** Which twig of the tree of life it is. -1: none yet. */
+  twig: number;
   lineage: LineageId;
   /** Genes and mutations, in the same shape as the saved line. */
   run: Run;
@@ -49,7 +54,7 @@ export function bodyOf(run: Run, genome: readonly string[] = run.genome, small: 
   return applyFx(LINEAGES[run.lineage].base, [...legacyOf(run), ...small, ...genome.map((g) => nodes.find((n) => n.id === g)?.fx)]);
 }
 export function clade(i: number, side: Side, name: string, run: Run, temper: Temper = 'spreader'): Clade {
-  const c: Clade = { i, side, name, lineage: run.lineage, run, traits: bodyOf(run), stats: { ...PLAIN }, green: LINEAGES[run.lineage].base.light > 0, temper, due: 0, turn: 0, gone: false, births: 0, fallen: 0, felled: 0, rush: 0, tight: 0, powers: [], ready: new Map() };
+  const c: Clade = { i, side, name, look: i, twig: side === 'you' ? run.twig : -1, lineage: run.lineage, run, traits: bodyOf(run), stats: { ...PLAIN }, green: LINEAGES[run.lineage].base.light > 0, temper, due: 0, turn: 0, gone: false, births: 0, fallen: 0, felled: 0, rush: 0, tight: 0, powers: [], ready: new Map() };
   express(c);
   return c;
 }
@@ -81,7 +86,11 @@ const one = (id: string | null) => (id ? [id] : []);
 export interface Change { key: StatKey; by: number }
 /** What a gene would change, in stats: the largest first. */
 export function changes(c: Clade, id: string): { stats: Change[]; traits: Traits } {
-  const steps = route(c.run, id) ?? [], run: Run = { ...c.run, genome: [...c.run.genome, ...steps.filter((s) => !s.includes('.'))], letters: [...c.run.letters, ...steps.filter((s) => s.includes('.'))] };
+  const steps = route(c.run, id) ?? [];
+  return compare(c, { ...c.run, genome: [...c.run.genome, ...steps.filter((s) => !s.includes('.'))], letters: [...c.run.letters, ...steps.filter((s) => s.includes('.'))] });
+}
+/** How a species would differ with the genes of another line. */
+export function compare(c: Clade, run: Run): { stats: Change[]; traits: Traits } {
   const traits = bodyOf(run), next = statsOf(c.lineage, traits);
   const stats = STAT_KEYS.map((key): Change => ({ key, by: key === 'immunity' ? next[key] - c.stats[key] : next[key] / c.stats[key] - 1 })).filter((d) => Math.abs(d.by) >= 0.03).sort((a, b) => Math.abs(b.by) - Math.abs(a.by));
   return { stats, traits };

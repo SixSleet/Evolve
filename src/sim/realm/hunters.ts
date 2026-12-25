@@ -108,7 +108,7 @@ export class Hunters {
   come(id?: string): Hunter {
     const { r } = this, kind = this.kinds.find((k) => k.id === id) ?? (r.time < 80 ? this.kinds[0]! : r.rng.pick(this.kinds));
     const a = r.rng.range(0, 6.28), from = r.places[r.rng.int(r.places.length)]!, x = wrap(from.x + Math.cos(a) * 60, r.size), z = wrap(from.z + Math.sin(a) * 60, r.size);
-    const h: Hunter = { id: this.id++, kind, x, z, vx: 0, vz: 0, h: a + Math.PI, hp: 1, at: this.feast(x, z), state: 'come', timer: 60, bite: 1, prey: null, hit: -9, blame: r.clades.map(() => 0), since: r.time };
+    const h: Hunter = { id: this.id++, kind, x, z, vx: 0, vz: 0, h: a + Math.PI, hp: 1, at: this.feast(x, z), state: 'come', timer: 60, bite: 1, prey: null, hit: -9, blame: [0], since: r.time };
     this.list.push(h);
     r.news.push({ t: 'hunter', hunter: h, what: 'comes' });
     return h;
@@ -167,16 +167,16 @@ export class Hunters {
     const { r } = this;
     for (const c of r.clades) {
       const n = r.n[c.i]![h.at]!;
-      if (n < BRAVE || c.side === 'wild') continue;
+      if (!n || (c.side === 'you' ? r.our[h.at]! : n) < BRAVE || c.side === 'wild') continue;
       const harm = (Math.min(n, 26) * 0.052 * c.stats.attack * dt) / h.kind.health;
       h.hp -= harm;
-      h.blame[c.i]! += harm;
+      h.blame[c.i] = (h.blame[c.i] ?? 0) + harm;
       h.hit = r.time;
     }
     if (h.hp > 0) return;
     h.state = 'dead';
     h.since = r.time;
-    const by = h.blame.indexOf(Math.max(...h.blame));
+    const by = r.clades.reduce((a, c) => ((h.blame[c.i] ?? 0) > (h.blame[a] ?? 0) ? c.i : a), 0);
     r.news.push({ t: 'hunter', hunter: h, what: 'felled', by });
     r.earn(r.clades[by]!, 3, 'hunter', h.at);
     // There is a lot to eat now.

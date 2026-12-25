@@ -11,11 +11,14 @@ import { fill, h, uiScale } from './dom';
 import { glyph, strandGlyph } from './glyphs';
 import { ago } from './time';
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 /** Every family of genes has a colour, and always its picture with it. */
 export const HUE: Record<Family, string> = { sense: '#f2d36b', move: '#7cc4f0', cover: '#c9b29a', power: '#ff9d5c', guard: '#8fe0a8', bond: '#f49ac1', hunt: '#ef6a5a', store: '#b7a2f2', copy: '#e8eef0' };
 const rgb = (hex: string): RGB => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as RGB;
-const TINT = Object.fromEntries(FAMILY_IDS.map((f) => [f, rgb(HUE[f])])) as Record<Family, RGB>;
+export const TINT = Object.fromEntries(FAMILY_IDS.map((f) => [f, rgb(HUE[f])])) as Record<Family, RGB>;
+
+/** Everything a line has changed itself, letters included, from the first cell until now. */
+export const changesOf = (line: Line): number => whole(line).reduce((n, p) => n + p.genome.length - (p.born ?? 0) + (p.letters?.length ?? 0), 0);
 
 type Gift = { id: string; family: Family };
 export interface Stop {
@@ -61,9 +64,9 @@ export function plan(width: number, height: number): Plan {
   return { width, height, cell, pitch, amp, at };
 }
 
-const css = (c: RGB, a = 1) => `rgb(${c[0] | 0} ${c[1] | 0} ${c[2] | 0} / ${a})`;
-const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-const DEEP: RGB = [20, 54, 62], PALE: RGB = [186, 214, 209], PAPER: RGB = [237, 243, 240];
+export const css = (c: RGB, a = 1) => `rgb(${c[0] | 0} ${c[1] | 0} ${c[2] | 0} / ${a})`;
+export const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+export const DEEP: RGB = [20, 54, 62], PALE: RGB = [186, 214, 209], PAPER: RGB = [237, 243, 240];
 const CLEAR = { past: 1, now: 1, next: 0.72, maybe: 0.34, lost: 0.13 };
 
 interface Look { own: RGB; pulse: RGB | null; ends: LineageId | null }

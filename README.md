@@ -13,13 +13,20 @@ Runs entirely in the browser with WebGL 2. No server, no account, no tracking. P
 - **Send them.** Hold the left button on your people, drag to another place and let go. Half of them go, or a quarter, or all. You can stop time and give orders at leisure
 - **Places feed only so many.** Where you are too many they starve, where there is room they multiply. Every place asks something of a body: it is too hot, too bright, too deep, too dry. A mutation can open it up
 - **Mutations keep coming**, the more of you there are the sooner. Three cards show what they could become: what gets better, what gets worse, which places open up, and which ways close. Take one and all of you change
+- **Split off a species of your own.** Whoever lives in one place can go its own way, with a gene that sets it apart. You lead up to three at once, each with its own genes and its own mutations. A virus that kills one spares the others, and what one cannot stand may suit its sister
 - **Two or three other species** live there too, and evolve as you do. They spread, take places from you, and can be driven out. Whoever has more in a fight usually wins, and twice as many count four times as much
 - **Large hunters** follow the crowds. Leave until they have moved on, or bring seven or more: together you can kill what is far larger than any of you
 - **The Earth does not wait.** Vents erupt, ice comes, dead water rises. A line at the top shows what is coming and when, so you can leave, or be the first one back
 - **Powers.** 43 of the genes let you do something at a moment of your choice: fire harpoons, roll up, release poison, dash, see the whole map
 - **The great step.** With the right genes, hold one place with 16 of you for 30 seconds in all. Then millions of years pass, and you go on as something new
 
-If your species dies out, a few that had drifted off in time carry on with all of its genes and three mutations on top.
+If all of your species die out, a few that had drifted off in time carry on with all of their genes and three mutations on top.
+
+## Your tree of life
+
+Everything that ever split off from your line grows a branch in one tree, from the first cell at the bottom to today at the top. When you take a great step, whoever stays behind does not vanish: it lives on as something real. The sister you left at the reef may be a lemon shark by now, and the rivals you never got rid of are in there too. Those that died out end in the rock.
+
+T opens the tree. Your own line is drawn as DNA, with a pair of bases for every gene you took, in the colour of its family. Point at a species to read what became of it. Any species of yours that you left behind can be led on from where you left it, and the tree keeps growing from there.
 
 ## Where and when
 
@@ -56,8 +63,9 @@ Made for a PC with a mouse.
 | Z, X, C | Send a quarter, half or all of them |
 | A | Pick everybody |
 | Tab, H | The next of your places, back to the largest one |
+| S | Whoever lives in the place you picked becomes a species of its own |
 | Space, + and − | Stop time, faster, slower. You can give orders while time stands still |
-| G | The web of DNA |
+| G, T | The web of DNA, your tree of life |
 | O, Esc | Settings, menu |
 
 The map only moves when you move it. A click on the small map, on a warning or on "Show" takes you there.

@@ -5,14 +5,15 @@ import { pathTo } from '../../sim/genome';
 import { familyOf } from '../../sim/heritage';
 import type { Transition } from '../../sim/lineages';
 import { goalAhead, offers, type Offer } from '../../sim/offers';
-import { aimOf, mutation, openRoads, readyRoads, yearOf, type Run } from '../../sim/run';
+import { aimOf, mutation, openRoads, readyRoads, type Run } from '../../sim/run';
 import { inText, PERK } from '../../sim/realm/places';
 import { GATE, type Realm } from '../../sim/realm/realm';
+import { SPECIES, sprouts, whose, whyNot, type Sprout } from '../../sim/realm/split';
 import { has, NEED, type Need } from '../../sim/realm/stats';
 import type { Turn } from '../../sim/realm/turns';
 import { TREES } from '../../sim/trees';
 import type { MapCamera } from '../../view/realm/map-camera';
-import { SIDES } from '../../view/realm/sides';
+import { sideOf } from '../../view/realm/sides';
 import { fill, h, type Child } from '../dom';
 import { glyph } from '../glyphs';
 import { icon, type Sign } from '../icons';
@@ -42,6 +43,13 @@ export interface HudHooks {
   step(t: Transition): void;
   /** Stops evolving: no way on is left. */
   end(): void;
+  /** Another species of yours is the one to look at. */
+  follow(c: number): void;
+  /** Some of yours are to go their own way. Without a place: ask for one. */
+  part(): void;
+  /** They do, with this gene. */
+  branch(place: number, s: Sprout): void;
+  tree(): void;
 }
 export const POWER_KEYS = ['Q', 'W', 'E', 'R'];
 const SHARES: [Share, string, string][] = [[0.25, '¼', 'Z'], [0.5, '½', 'X'], [1, 'All', 'C']];
@@ -56,6 +64,10 @@ export class RealmHud {
   /** How often the cards were dealt anew. */
   turn = 0;
   cards: { o: Offer; w: Worth }[] = [];
+  /** Those who are about to go their own way, and what could set them apart. */
+  parting: { place: number; list: { s: Sprout; w: Worth }[] } | null = null;
+  private readonly kinds = h('div', { class: 'm-kinds', role: 'group', 'aria-label': 'Your species' });
+  private readonly split = h('button', { type: 'button', class: 'm-split', title: 'Those who live in one place become a species of their own (S)' }, icon('fork'), h('span', {}, 'Split off'), kbd('S'));
   private readonly purse = h('div', { class: 'm-purse' });
   private readonly ring = h('i', { class: 'm-ring' }, h('b'));
   private readonly purseText = h('span');
@@ -79,16 +91,17 @@ export class RealmHud {
     this.chronicle = new Chronicle((t) => this.go(t));
     this.mini = new MiniMap((x, z) => hooks.fly(x, z));
     this.purse.append(this.ring, this.purseText);
+    this.split.addEventListener('click', () => hooks.part());
     for (const [s, text, key] of SHARES) this.shares.append(h('button', { type: 'button', 'data-share': s, title: `${s === 1 ? 'Everybody goes' : `${s * 100}% go`} when you send them (${key})`, onclick: () => hooks.share(s) }, text));
     for (const [n, sign, text] of RATES) this.clock.append(h('button', { type: 'button', 'data-rate': n, 'aria-label': text, title: n ? text : `${text} (Space). You can still give orders.`, onclick: () => hooks.rate(n) }, icon(sign)));
     this.clock.append(h('button', { type: 'button', 'aria-label': 'Menu', title: 'Menu (Esc)', onclick: () => hooks.menu() }, icon('menu')));
     this.el = h('div', { class: 'rh' },
       h('div', { class: 'm-left' }, this.quest),
-      h('div', { class: 'm-mid' }, h('div', { class: 'm-top' }, this.chronicle.el, this.alarms, this.wire), this.cheer),
-      h('section', { class: 'm-deck' }, this.purse, this.deck,
-        h('div', { class: 'm-row' }, h('button', { type: 'button', class: 'plainlink', onclick: () => this.others() }, 'Other genes'), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.web() }, 'Whole web', kbd('G')))),
+      h('div', { class: 'm-mid' }, h('div', { class: 'm-top' }, this.chronicle.el, this.alarms, this.wire)),
+      h('section', { class: 'm-deck' }, this.kinds, this.purse, this.deck,
+        h('div', { class: 'm-row m-more' }, h('button', { type: 'button', class: 'plainlink', onclick: () => this.others() }, 'Other genes'), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.web() }, 'Web', kbd('G')), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.tree() }, 'Tree', kbd('T')))),
       h('div', { class: 'm-low' }, this.mini.el, this.spot),
-      h('div', { class: 'm-tools' }, this.coach, h('div', { class: 'm-row' }, this.powers, this.shares)),
+      h('div', { class: 'm-tools' }, this.cheer, this.coach, h('div', { class: 'm-row' }, this.split, this.powers, this.shares)),
       this.clock);
   }
 
@@ -96,7 +109,8 @@ export class RealmHud {
     this.r = r;
     this.keys.clear();
     this.wait = 0;
-    const year = yearOf(r.you.run);
+    this.parting = null;
+    const { year } = r;
     tintEra(year);
     this.column.set(year);
     this.chronicle.begin();
@@ -127,18 +141,57 @@ export class RealmHud {
   // ── Genes ──────────────────────────────────────────────────────────────
 
   others(): void {
+    if (this.parting) return this.stay();
     this.turn++;
     this.deal();
+  }
+  /** Those who live there choose what sets them apart. */
+  part(place: number): void {
+    const { r } = this, c = whose(r, place)!;
+    this.parting = { place, list: sprouts(r, place).map((s) => ({ s, w: worthOf(r, c, s.id, s.run) })) };
+    this.keys.delete('deck');
+    this.hooks.light([]);
+  }
+  /** They stay what they are. */
+  stay(): void {
+    if (!this.parting) return;
+    this.parting = null;
+    this.keys.delete('deck');
+    this.hooks.light([]);
   }
   /** New cards: after a mutation, or when the player wants others. */
   deal(): void {
     const { r } = this, c = r.you;
+    this.parting = null;
     this.cards = offers(c.run, this.turn).map((o) => ({ o, w: worthOf(r, c, o.id) }));
     this.keys.delete('deck');
     this.keys.delete('quest');
     this.hooks.light([]);
   }
+  private drawParting(): void {
+    const { r } = this, { place, list } = this.parting!, c = whose(r, place) ?? r.you, l = c.lineage, { points } = c.run;
+    fill(this.deck,
+      h('div', { class: 'm-part' }, h('h2', {}, 'What sets them apart?'), h('p', {}, `The ${r.n[c.i]![place]} in ${inText(r.places[place]!.name)} become a species of their own, and you lead both.`)),
+      list.map(({ s, w }, i) => {
+        const m = mutation(l, s.id), n = s.steps.length, can = points >= n, k = classOf(l, [s.id]);
+        return h('button', {
+          type: 'button', class: can ? 'm-gene can' : 'm-gene', style: { '--f': HUE[familyOf(l, s.id)] }, 'data-sprout': s.id, title: m.gain,
+          onclick: () => this.hooks.branch(place, s), onpointerenter: () => this.hooks.light(w.opens), onpointerleave: () => this.hooks.light([]),
+        },
+          h('i', { class: 'm-bead' }, glyph(l, s.id)),
+          h('span', { class: 'm-what' },
+            h('b', {}, m.name),
+            h('span', { class: 'm-fx' }, w.list.map((e) => h('em', { class: e.good ? 'good' : 'bad' }, e.text)), w.power ? h('em', { class: 'new' }, `Power: ${w.power.toLowerCase()}`) : null),
+            w.opens.length ? h('small', {}, `Opens ${many(w.opens.length, 'more place')}`) : null,
+            k ? h('small', {}, `Leads to: ${k.becomes.replace(/^The /, 'the ')}`) : null,
+            s.drops.length ? h('small', { class: 'cost' }, `They give up: ${s.drops.slice(0, 3).map((g) => mutation(l, g).name.toLowerCase()).join(', ')}${s.drops.length > 3 ? ` and ${s.drops.length - 3} more` : ''}`) : null),
+          price(n, points, can ? i + 1 : 0));
+      }),
+      h('button', { type: 'button', class: 'plainlink m-stay', onclick: () => this.stay() }, 'Stay one species', kbd('Esc')));
+  }
   private drawDeck(): void {
+    this.deck.classList.toggle('m-parting', !!this.parting);
+    if (this.parting) return this.drawParting();
     const { r, cards } = this, { run } = r.you, l = run.lineage, goal = goalAhead(run) ? WEB.spots.get(run.aim!)! : null;
     fill(this.deck, cards.map(({ o, w }, i) => {
       const m = mutation(l, o.id), can = run.points >= o.steps, ends = goal && !o.goal && !goalAhead({ ...run, genome: [...run.genome, o.id] });
@@ -156,7 +209,7 @@ export class RealmHud {
           o.to ? h('small', {}, `Towards: ${o.to.name.toLowerCase()}`) : null,
           ends ? h('small', { class: 'cost' }, 'Rules out your goal') : null,
           o.closes.length ? h('small', { class: 'cost' }, `Rules out: ${o.closes.map((t) => t.name.toLowerCase()).join(', ')}`) : null),
-        h('span', { class: 'm-price', 'aria-label': many(o.steps, 'mutation') }, can ? kbd(String(i + 1)) : null, h('span', { class: 'm-pips', style: { '--row': String(o.steps > 4 ? Math.ceil(Math.min(8, o.steps) / 2) : 4) } }, Array.from({ length: Math.min(8, o.steps) }, (_, k) => h('i', { class: k < run.points ? 'on' : '' })))));
+        price(o.steps, run.points, can ? i + 1 : 0));
     }));
     if (!cards.length) fill(this.deck, h('p', { class: 'dim' }, 'Nothing left to take here. The next great step is what counts now.'));
   }
@@ -198,21 +251,21 @@ export class RealmHud {
   private drawSpot(o: Orders): void {
     const { r } = this, i = o.over.place >= 0 ? o.over.place : o.places.size === 1 ? [...o.places][0]! : -1, p = r.places[i];
     if (!p || !r.known[i]) return this.once('spot', '', () => fill(this.spot));
-    const n = r.clades.map((c) => r.n[c.i]![i]!), room = Math.round(r.room[0]![i]!), asks = Object.entries(r.asks(p)) as [Need, number][], turns = r.turns.list.filter((t) => t.places.includes(i) && t.state !== 'over');
-    const key = [i, r.seen[i], r.told[i], ...(r.seen[i] ? n : [n[0]]), room, ...asks.map(([k, v]) => `${k}${v.toFixed(2)}${has(r.you.traits, k).toFixed(2)}`), ...turns.map((t) => t.id + t.state), r.you.run.places.length].join();
+    const me = whose(r, i) ?? r.you, n = r.clades.map((c) => r.n[c.i]![i]!), ours = r.our[i]!, load = Math.round(r.load(me.i, i)), room = Math.round(r.room[me.i]![i]!), several = r.line.length > 1, asks = Object.entries(r.asks(p)) as [Need, number][], turns = r.turns.list.filter((t) => t.places.includes(i) && t.state !== 'over');
+    const key = [i, me.i, several, r.seen[i], r.told[i], ...n.map((k, c) => (r.seen[i] || r.mine(c) ? k : 0)), room, load, ...asks.map(([k, v]) => `${k}${v.toFixed(2)}${has(me.traits, k).toFixed(2)}`), ...turns.map((t) => t.id + t.state), r.you.run.places.length].join();
     this.once('spot', key, () => {
-      const who: Child[] = r.clades.filter((c) => n[c.i] && (r.seen[i] || !c.i)).map((c) => h('b', { style: { color: SIDES[c.i]!.css } }, c.i ? `${c.name} ${n[c.i]}` : `You ${n[0]}`));
-      const mine = !!n[0], full = room >= 1 ? `Feeds ${room} of you` : 'Would not feed you';
+      const who: Child[] = r.clades.filter((c) => n[c.i] && (r.seen[i] || c.side === 'you')).map((c) => h('b', { style: { color: sideOf(r, c.i).css } }, `${c.side === 'you' && !several ? 'You' : c.name} ${n[c.i]}`));
+      const full = room >= 1 ? `Feeds ${room} ${several ? `of the ${me.name}` : 'of you'}` : several ? `Would not feed the ${me.name}` : 'Would not feed you';
       fill(this.spot,
         h('h2', {}, p.name),
-        h('p', { class: 'm-whos' }, who.length ? who : r.seen[i] ? 'Nobody lives here' : r.told[i]! > 0 ? `${r.clades[r.told[i]!]!.name} lived here when you last looked` : 'You cannot see it from where you are'),
-        h('p', {}, mine && n[0]! > room + 1 ? h('span', { class: 'bad' }, `${full}: ${n[0]! - room} too many`) : full),
+        h('p', { class: 'm-whos' }, who.length ? who : r.seen[i] ? 'Nobody lives here' : r.clades[r.told[i]!]?.side === 'rival' ? `${r.clades[r.told[i]!]!.name} lived here when you last looked` : 'You cannot see it from where you are'),
+        h('p', {}, ours && load > room + 1 ? h('span', { class: 'bad' }, `${full}: ${load - room} too many`) : full),
         asks.filter(([k, v]) => v > 0.02 && (k !== 'heat' || v > 45)).map(([k, v]) => {
-          const have = has(r.you.traits, k), ok = have >= v;
-          return h('p', { class: ok ? 'good' : 'bad' }, `${NEED[k].name}: needs ${NEED[k].show(v)}, you have ${NEED[k].show(have)}`);
+          const have = has(me.traits, k), ok = have >= v;
+          return h('p', { class: ok ? 'good' : 'bad' }, `${NEED[k].name}: needs ${NEED[k].show(v)}, ${several ? 'they' : 'you'} have ${NEED[k].show(have)}`);
         }),
         p.perk ? h('p', { class: 'm-perk' }, icon(PERK_SIGN[p.perk]), `${PERK[p.perk].name}. ${PERK[p.perk].text}`) : null,
-        p.site && !r.you.run.places.includes(p.id) ? h('p', { class: 'm-gift' }, 'A landmark: 2 mutations for you if you settle here first') : null,
+        p.site && !r.you.run.places.includes(p.id) ? h('p', { class: 'm-gift' }, 'A landmark: settle here for 2 mutations') : null,
         turns.map((t) => h('p', { style: { color: omenInk(t) } }, t.kind.name)),
         p.site ? h('p', { class: 'm-lore' }, p.site) : null);
     });
@@ -278,12 +331,14 @@ export class RealmHud {
       // A gene that has just come within reach lights up.
       this.keys.delete('deck');
     });
-    this.once('deck', '1', () => this.drawDeck());
+    const { parting: q } = this;
+    this.once('deck', q ? `${q.place}:${whose(r, q.place)?.run.points}:${r.our[q.place]}` : '1', () => this.drawDeck());
+    this.drawKinds();
     const g = r.gate;
-    this.once('quest', `${c.run.genome.length}:${g?.place}:${g?.road.id}`, () => this.drawQuest());
+    this.once('quest', `${r.lead}:${c.run.genome.length}:${g?.place}:${g?.road.id}`, () => this.drawQuest());
     if (g) {
-      const n = r.n[0]![g.place]!, q = this.quest;
-      this.once('gate', `${n}:${Math.floor(g.held * 10)}`, () => {
+      const n = r.n[r.lead]![g.place]!, q = this.quest;
+      this.once('gate', `${r.lead}:${n}:${Math.floor(g.held * 10)}`, () => {
         q.querySelector('.m-count')!.textContent = String(Math.min(n, GATE.n));
         (q.querySelector('.track i') as HTMLElement).style.transform = `scaleX(${Math.min(1, g.held / GATE.secs)})`;
         q.querySelector('.m-secs')!.textContent = `${Math.ceil(GATE.secs - g.held)} s`;
@@ -291,6 +346,11 @@ export class RealmHud {
     }
     this.once('rate', String(s.rate), () => this.clock.querySelectorAll<HTMLElement>('[data-rate]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.rate) === s.rate))));
     this.once('share', String(s.share), () => this.shares.querySelectorAll<HTMLElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.share) === s.share))));
+    this.once('split', `${r.ours > 1 && r.line.length < SPECIES}:${r.places.some((p) => !whyNot(r, p.i))}:${o.aiming?.id === 'split'}`, () => {
+      this.split.hidden = r.ours < 2 || r.line.length >= SPECIES;
+      this.split.classList.toggle('some', r.places.some((p) => !whyNot(r, p.i)));
+      this.split.classList.toggle('aiming', o.aiming?.id === 'split');
+    });
     this.once('powers', c.powers.map((p) => p.id).join(), () => fill(this.powers, c.powers.slice(0, 4).map((p, i) =>
       h('button', { type: 'button', 'data-power': p.id, title: p.text, onclick: () => this.hooks.power(i) }, h('i', { class: 'm-cool' }), icon(p.icon as Sign), h('span', {}, p.label), kbd(POWER_KEYS[i]!)))));
     c.powers.slice(0, 4).forEach((p, i) => {
@@ -302,13 +362,23 @@ export class RealmHud {
     });
     this.drawSpot(o);
   }
+  /** Your species side by side, once there is more than one. */
+  private drawKinds(): void {
+    const { r } = this, list = r.line, n = list.map((c) => r.total(c.i));
+    this.once('kinds', list.length > 1 ? list.map((c, k) => `${c.i}${c.name}${n[k]}${c.run.points}`).join() + r.lead : '', () => fill(this.kinds, list.length < 2 ? null : list.map((c, k) =>
+      h('button', { type: 'button', 'data-kind': c.i, style: { '--f': sideOf(r, c.i).css }, 'aria-pressed': String(c.i === r.lead), title: `${c.name}: ${n[k]} of them, ${many(c.run.points, 'mutation')} to use`, onclick: () => this.hooks.follow(c.i) },
+        h('span', {}, c.name), h('b', {}, n[k]), c.run.points && c.i !== r.lead ? h('i', {}, c.run.points) : null))));
+  }
   /** The genes have changed: the year moves on. */
   aged(): void {
-    const year = yearOf(this.r.you.run);
+    const { year } = this.r;
     this.column.set(year);
     this.chronicle.set(year);
     tintEra(year);
   }
 }
 
+/** What a gene costs, and which of it you have. */
+const price = (n: number, has: number, key: number): HTMLElement =>
+  h('span', { class: 'm-price', 'aria-label': many(n, 'mutation') }, key ? kbd(String(key)) : null, h('span', { class: 'm-pips', style: { '--row': String(n > 4 ? Math.ceil(Math.min(8, n) / 2) : 4) } }, Array.from({ length: Math.min(8, n) }, (_, k) => h('i', { class: k < has ? 'on' : '' }))));
 const needsOf = (run: Run, t: Transition): { id: string; done: boolean }[] => pathTo(TREES[run.lineage], t.needs).map((id) => ({ id, done: run.genome.includes(id) }));

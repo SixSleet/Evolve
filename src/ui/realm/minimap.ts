@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { Orders } from '../../game/orders';
 import type { Realm } from '../../sim/realm/realm';
 import type { MapCamera } from '../../view/realm/map-camera';
-import { SIDES } from '../../view/realm/sides';
+import { sideOf } from '../../view/realm/sides';
 import { h, uiScale } from '../dom';
 import { omenInk } from './overlay';
 
@@ -103,7 +103,7 @@ export class MiniMap {
         c.fill();
         continue;
       }
-      const who = r.told[p.i]!, ink = SIDES[who < 0 ? 1 : who]!.css, q = Math.max(4.4, p.r * s * 0.95);
+      const who = r.told[p.i]!, ink = sideOf(r, who).css, q = Math.max(4.4, p.r * s * 0.95);
       c.globalAlpha = r.seen[p.i] ? 1 : 0.55;
       c.fillStyle = who < 0 ? 'rgb(195 205 196 / 0.3)' : ink;
       c.strokeStyle = o.places.has(p.i) || o.over.place === p.i ? '#fff' : 'rgb(7 20 24 / 0.9)';
@@ -114,7 +114,7 @@ export class MiniMap {
       c.stroke();
       const { taker, hold } = r;
       if (taker[p.i]! >= 0 && hold[p.i]! > 0 && r.seen[p.i]) {
-        c.strokeStyle = SIDES[taker[p.i]!]!.css;
+        c.strokeStyle = sideOf(r, taker[p.i]!).css;
         c.lineWidth = 2.4;
         c.beginPath();
         c.arc(x, y, q + 2.4, -1.57, -1.57 + 6.283 * Math.min(1, hold[p.i]!));
@@ -122,8 +122,8 @@ export class MiniMap {
       }
       c.globalAlpha = 1;
     }
-    for (const u of r.units) if (u.go && (u.c === 0 || (u.c > 1 && r.sees(u.x, u.z)))) {
-      c.fillStyle = SIDES[u.c]!.css;
+    for (const u of r.units) if (u.go && (r.mine(u.c) || (u.c !== r.wild.i && r.sees(u.x, u.z)))) {
+      c.fillStyle = sideOf(r, u.c).css;
       c.fillRect(X(u.x) - 1, X(u.z) - 1, 2, 2);
     }
     for (const t of r.turns.list) if (t.state === 'warn' || t.state === 'on') for (const i of t.places.length < 9 ? t.places : []) {
@@ -136,8 +136,8 @@ export class MiniMap {
       c.stroke();
       c.globalAlpha = 1;
     }
-    if (r.gate) {
-      const p = r.places[r.gate.place]!, q = p.r * s + 5 + 3 * ((time * 0.8) % 1);
+    for (const g of r.gates.values()) {
+      const p = r.places[g.place]!, q = p.r * s + 5 + 3 * ((time * 0.8) % 1);
       c.strokeStyle = '#ffc861';
       c.lineWidth = 2;
       c.beginPath();

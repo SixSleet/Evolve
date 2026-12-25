@@ -183,10 +183,11 @@ export interface Forecast {
   kin: Kin;
 }
 /** The living thing that fits a line best: its first family counts in full, its second by half. */
-export function kinOf(ending: EndingId, spells: readonly Spell[]): Kin {
+export function rankKin(ending: EndingId, spells: readonly Spell[]): Kin[] {
   const list = strands(spells, ORDER.length), at = (f: Family) => list.find((s) => s.family === f)!.lead;
-  return KIN[ending].map((kin) => ({ kin, s: at(kin.by[0]) + at(kin.by[1]) / 2 })).reduce((a, b) => (b.s > a.s + 1e-9 ? b : a)).kin;
+  return KIN[ending].map((kin) => ({ kin, s: at(kin.by[0]) + at(kin.by[1]) / 2 })).sort((a, b) => (Math.abs(a.s - b.s) < 1e-9 ? 0 : b.s - a.s)).map((x) => x.kin);
 }
+export const kinOf = (ending: EndingId, spells: readonly Spell[]): Kin => rankKin(ending, spells)[0]!;
 /** If this line follows its strengths, and goes as far as it can: which classes, and what is alive today. */
 export function forecast(line: Line): Forecast | null {
   const spells = whole(line);

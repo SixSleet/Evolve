@@ -4,6 +4,7 @@ import type { Power } from '../../src/sim/realm/powers';
 import type { Realm } from '../../src/sim/realm/realm';
 import { count, home, live, make, next, put, STEP } from './realm';
 
+const sum = (m: ReadonlyMap<number, number>) => [...m.values()].reduce((a, b) => a + b, 0);
 const PLAIN = { shift: false, ctrl: false }, SHIFT = { shift: true, ctrl: false }, CTRL = { shift: false, ctrl: true };
 const at = (place: number): Spotted => ({ ...NOTHING, place }), on = (band: number): Spotted => ({ ...NOTHING, band }), ground = (x: number, z: number): Spotted => ({ ...NOTHING, ground: { x, z } });
 
@@ -40,12 +41,12 @@ describe('with the mouse', () => {
   });
   it('says before you let go how many will go, and then exactly so many do', () => {
     const { r, o, a, b, c, drag } = desk();
-    for (const share of [0.25, 0.5, 1]) expect(o.going({ places: [a, b], bands: [] }, share)).toBe(Math.max(1, Math.round(20 * share)) + Math.max(1, Math.round(12 * share)));
-    const n = o.going({ places: [a], bands: [] }, o.share, c);
+    for (const share of [0.25, 0.5, 1]) expect(sum(o.going({ places: [a, b], bands: [] }, share))).toBe(Math.max(1, Math.round(20 * share)) + Math.max(1, Math.round(12 * share)));
+    const n = sum(o.going({ places: [a], bands: [] }, o.share, c));
     drag(at(a), at(c));
     expect(coming(r, c)).toBe(n);
     // Whoever lives there already does not go.
-    expect(o.going({ places: [b], bands: [] }, 1, b)).toBe(0);
+    expect(sum(o.going({ places: [b], bands: [] }, 1, b))).toBe(0);
   });
   it('a click picks a place, another click lets go of it, and Shift picks more', () => {
     const { o, a, b, click } = desk();
@@ -101,7 +102,7 @@ describe('with the mouse', () => {
     drag(on(band!.id), at(b));
     expect(coming(r, c)).toBe(0);
     expect(coming(r, b)).toBe(10);
-    expect(o.going({ places: [], bands: [r.units.find((u) => u.go)!.band] }, 0.5)).toBe(10);
+    expect(sum(o.going({ places: [], bands: [r.units.find((u) => u.go)!.band] }, 0.5))).toBe(10);
   });
   it('sent into the dark they settle in the place that lies there', () => {
     const { r, a, c, drag } = desk(), p = r.places[c]!;
@@ -153,7 +154,7 @@ it('the arrow is right about how a fight would end', () => {
     // Somebody has to be left, or it would be over.
     put(r, next(r, p), 0, 6);
     r.step(STEP);
-    const q = odds(r, 0, come, p);
+    const q = odds(r, new Map([[0, come]]), p);
     put(r, p, 0, come, false);
     for (let k = 0; k < 90 / STEP && count(r, 0, p) && count(r, 2, p); k++) r.step(STEP);
     return { q, won: count(r, 0, p) > 0 };
@@ -166,5 +167,5 @@ it('the arrow is right about how a fight would end', () => {
   const empty = make('luca', { quiet: true }), p = home(empty);
   empty.units.length = 0;
   empty.step(STEP);
-  expect(odds(empty, 0, 3, p)).toBe(Infinity);
+  expect(odds(empty, new Map([[0, 3]]), p)).toBe(Infinity);
 });

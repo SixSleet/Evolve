@@ -12,7 +12,7 @@ export interface Memory {
 /** Enemies that live in a place or are on their way there, as strength. */
 export function threat(r: Realm, c: number, p: number, there = true): number {
   let s = 0;
-  for (const o of r.clades) if (o.i !== c && !o.gone) s += r.might(o.i, (there ? r.n[o.i]![p]! : 0) + (o.side === 'wild' ? 0 : r.coming[o.i]![p]!));
+  for (const o of r.clades) if (r.foes(o.i, c) && !o.gone) s += r.might(o.i, (there ? r.n[o.i]![p]! : 0) + (o.side === 'wild' ? 0 : r.coming[o.i]![p]!));
   return s;
 }
 
@@ -43,7 +43,7 @@ export function think(r: Realm, c: Clade, _m: Memory): void {
   // Powers, where they do most.
   for (const w of c.powers) {
     if ((c.ready.get(w.id) ?? 0) > r.time) continue;
-    const hard = own.find((p, k) => n(p.i) > 5 && danger[k]! > n(p.i) * 0.6 && r.clades.some((o) => o.i !== c.i && r.n[o.i]![p.i]! > 3));
+    const hard = own.find((p, k) => n(p.i) > 5 && danger[k]! > n(p.i) * 0.6 && r.clades.some((o) => r.foes(o.i, c.i) && r.n[o.i]![p.i]! > 3));
     if (w.kind === 'poison' || w.kind === 'strike' || w.kind === 'hold') {
       const doomed = w.kind === 'hold' ? own.find((p) => r.turns.threatens(p.i)?.state === 'on' && r.turns.threatens(p.i)!.kind.harm) : undefined;
       if (hard || doomed) r.use(c, w.id, (doomed ?? hard)!.i);
@@ -56,16 +56,18 @@ export function think(r: Realm, c: Clade, _m: Memory): void {
   // Those who can be spared.
   const spare = own.map((p, k) => ({ p, n: Math.max(0, n(p.i) - Math.max(3, danger[k]! * 1.2, room(p.i) * (c.temper === 'hoarder' ? 0.45 : 0.28))) })).filter((s) => s.n >= 3);
   if (!spare.length) return;
-  const hub = r.gate && !c.gone ? r.gate.place : -1;
+  const hubs = r.mine(c.i) ? [r.gates.get(c.i)?.place ?? -1] : [...r.gates.values()].map((g) => g.place);
   // Whoever holds almost everything makes enemies.
-  const leader = r.clades.filter((o) => o.side !== 'wild' && o.i !== c.i).sort((a, b) => r.held(b.i) - r.held(a.i))[0], big = leader && r.held(leader.i) > r.places.length * 0.42 ? leader.i : -1;
+  const wide = (o: number) => (r.mine(o) ? r.ours : r.held(o)), big = r.clades.filter((o) => o.side !== 'wild' && r.foes(o.i, c.i) && wide(o.i) > r.places.length * 0.42).map((o) => o.i);
   let best: { q: number; from: typeof spare; need: number } | null = null, top = 0;
   for (const q of r.places) {
     if (r.owner[q.i] === c.i && n(q.i) > 0) continue;
     if (r.coming[c.i]![q.i]! > 0 && r.n[c.i]![q.i]! + r.coming[c.i]![q.i]! > threat(r, c.i, q.i) / one) continue;
-    if (r.time < r.level.peace && r.owner[q.i] === 0) continue;
+    if (r.time < r.level.peace && r.mine(r.owner[q.i]!)) continue;
+    // Your species leave each other's places alone.
+    if (r.owner[q.i]! >= 0 && r.owner[q.i] !== c.i && !r.foes(r.owner[q.i]!, c.i)) continue;
     const gain = room(q.i) * (q.perk ? 1.35 : 1);
-    if ((gain < 5 && q.i !== hub) || doom(q.i)) continue;
+    if ((gain < 5 && !hubs.includes(q.i)) || doom(q.i)) continue;
     const foe = r.owner[q.i]!, there = threat(r, c.i, q.i) / one;
     const from = spare.slice().sort((a, b) => r.apart(a.p, q) - r.apart(b.p, q)).filter((s) => r.apart(s.p, q) < 115);
     // They keep multiplying while you are on your way.
@@ -74,7 +76,7 @@ export function think(r: Realm, c: Clade, _m: Memory): void {
     const team = from.filter((s) => (sum < need ? ((sum += s.n), true) : false));
     if (sum < need || !team.length) continue;
     const way = r.apart(team[0]!.p, q), raid = foe < 0 ? (c.temper === 'raider' ? 0.8 : 1.25) : (c.temper === 'raider' ? 1.5 : 0.85) * boldness;
-    const score = ((gain * raid) / (need + 7) / (1 + way / 60)) * (q.i === hub ? 3 : 1) * (foe === big && big >= 0 ? 1.35 : 1) * r.rng.range(0.8, 1.2);
+    const score = ((gain * raid) / (need + 7) / (1 + way / 60)) * (hubs.includes(q.i) ? 3 : 1) * (big.includes(foe) ? 1.35 : 1) * r.rng.range(0.8, 1.2);
     if (score > top) [top, best] = [score, { q: q.i, from: team, need }];
   }
   if (best && top > 0.18) {

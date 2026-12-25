@@ -1,4 +1,5 @@
 /** A line of descent: what persists while bodies come and go. */
+import { readTree, root, sprout, twig, twigAt, type Twig } from './branches';
 import { isClosed, pathTo, reachable, type Mutation } from './genome';
 import { classOf } from './classes';
 import { included, inherited, treeOf, worth, type Line } from './heritage';
@@ -40,6 +41,9 @@ export interface Run {
   ending: EndingId | 'stayed' | null;
   /** Landmarks it has settled, in every habitat. */
   places: string[];
+  /** Every species that has grown out of the first cell, and which of them this is. */
+  tree: Twig[];
+  twig: number;
 }
 
 /** What a line gains by being the first of its kind at a landmark. */
@@ -48,7 +52,7 @@ export const FIND = 2;
 export const SPOILS = 2;
 
 export function newRun(seed: number): Run {
-  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, letters: [], points: 0, aim: null, deaths: 0, path: [], ending: null, places: [] };
+  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, letters: [], points: 0, aim: null, deaths: 0, path: [], ending: null, places: [], tree: [root()], twig: 0 };
 }
 
 export const nodesOf = (id: LineageId): Mutation[] => TREES[id].nodes;
@@ -148,16 +152,31 @@ export function cross(run: Run, t: Transition): void {
   beBorn(run);
 }
 
-/** Back to the start of an earlier chapter, to take another road. */
+/** When a chapter of a line began. */
+export const startOf = (run: Pick<Run, 'path'>, chapter: number, lineage: LineageId): number => yearOf({ path: run.path.slice(0, chapter), ending: null, lineage, genome: [] });
+
+/** Back to the start of an earlier chapter, to take another road. What has been stays in the tree, as a branch of its own. */
 export function rewind(run: Run, chapter: number): void {
   const c = run.path[chapter];
   if (!c) throw new Error(`no chapter ${chapter}`);
+  const since = startOf(run, chapter, c.lineage), trunk = twigAt(run.tree, run.twig, since);
+  if (trunk && twig(run.tree, run.twig)?.till != null) run.twig = sprout(run.tree, { from: trunk.id, own: true, name: 'Another try', at: chapter, lineage: c.lineage, gene: null, since }).id;
   run.path = run.path.slice(0, chapter);
   Object.assign(run, { lineage: c.lineage, deaths: 0, points: 0, ending: null });
   // What was found from here on is there to be found again.
   const from = STAGES[LINEAGES[c.lineage].stage].index, later = STAGE_LIST.filter((s) => s.index >= from).flatMap((s) => PLACES[s.id].map((p) => p.id));
   run.places = run.places.filter((id) => !later.includes(id));
   beBorn(run);
+}
+
+/** Another species of yours is led on, from where it was left. Whoever you led until now has to be in the tree already. */
+export function leadOn(run: Run, id: number): boolean {
+  const t = twig(run.tree, id), left = t?.left;
+  if (!t || !left) return false;
+  delete t.left;
+  Object.assign(t, { till: null, kin: null });
+  Object.assign(run, { lineage: left.lineage, genome: [...left.genome], born: left.born, letters: [...left.letters], points: left.points, path: left.path.map((c) => ({ ...c })), aim: null, deaths: 0, ending: null, twig: id });
+  return true;
 }
 
 /** The line stops changing, and is still here today. */
@@ -236,10 +255,12 @@ export function parse(raw: string): Run | null {
     const known = (l: LineageId, list: unknown) => (Array.isArray(list) ? [...new Set(list.filter((id): id is string => !!spotOf(l, String(id))?.letter))] : []);
     const letters = joined({ lineage: r.lineage, genome: kept, letters: known(r.lineage, r.letters) }), had = Array.isArray(r.letters) ? r.letters.length : 0;
     // Before there was a web, a line could take one gene each time, and one more for every place it had found.
+    const tree = readTree(r.tree), me = twig(tree, Number(r.twig)) ? Number(r.twig) : 0;
     const old = r.points === undefined, points = old ? count(extra) * 3 + (Array.isArray(offered) ? 4 : 0) : count(r.points);
     return {
       v: 1, seed: Number(r.seed) || 1, lineage: r.lineage, genome: kept, born, letters, points: points + had - letters.length, aim: typeof r.aim === 'string' && WEB.spots.has(r.aim) ? r.aim : null,
       deaths: count(r.deaths), path: r.path.map((c) => ({ ...c, letters: known(c.lineage, c.letters) })), ending: r.ending ?? null, places: Array.isArray(r.places) ? r.places.filter((id) => !!placeOf(id)) : [],
+      tree, twig: me,
     };
   } catch {
     return null;

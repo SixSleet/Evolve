@@ -300,6 +300,82 @@ const JOBS = {
     await p.end();
   },
 
+  /** A second species of your own, and the tree that they grow. */
+  async split() {
+    const p = await open('split'), { page, get, until, press, spot } = p;
+    await begin(p);
+    const a = await pair(p);
+    await p.drag(await spot(a.from), await spot(a.to));
+    await p.pass(9);
+    // No rival is in the way, and there are enough in both places, whatever the map is like.
+    await get(({ from, to }) => {
+      const { realm: r, run } = window.__game;
+      for (const u of r.units) if (u.c !== 0 && (u.at === to || u.at === from)) u.hp = -1;
+      const crowd = r.units.filter((u) => u.c === 0 && !u.dead).sort((a, b) => Number(b.at === to) - Number(a.at === to));
+      crowd.forEach((u, k) => { const at = k < 10 ? to : from, q = r.places[at]; Object.assign(u, { at, go: false, band: -1, x: q.x + Math.cos(k * 2.4) * 4, z: q.z + Math.sin(k * 2.4) * 4 }); });
+      run.points = 9;
+    }, a);
+    await p.pass(0.2);
+    await page.keyboard.press('s');
+    say(await until(() => window.__game.orders.aiming?.id === 'split' && /Click one of your places/.test(document.querySelector('.m-wire').textContent)), 'S asks who goes their own way');
+    const at = await spot(a.to);
+    await page.mouse.click(at.x, at.y);
+    say(await until(() => /What sets them apart/.test(document.querySelector('.m-deck').textContent)), 'a click on a place asks what sets them apart');
+    await p.wait(300);
+    await p.shot('cards');
+    say(await get(() => document.querySelectorAll('[data-sprout]').length === 3), 'there are three genes to choose from');
+    await page.keyboard.press('Escape');
+    say(await until(() => !document.querySelector('[data-sprout]') && window.__game.mode === 'play'), 'Escape keeps them one species');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(at.x, at.y);
+    await press('.m-split');
+    await until(() => !!document.querySelector('.m-gene.can[data-sprout]'));
+    await press('.m-gene.can[data-sprout]');
+    await p.pass(0.2);
+    say(await get((i) => { const { realm: r } = window.__game; return r.line.length === 2 && r.owner[i] !== 0 && r.mine(r.owner[i]); }, a.to), 'whoever lives there is a species of their own');
+    say(await until(() => /A new species/.test(document.querySelector('.m-praise.on')?.textContent ?? '')), 'it is announced');
+    say(await until(() => document.querySelectorAll('.m-kinds button').length === 2), 'both are listed');
+    await p.shot('two');
+    await press('.m-kinds [aria-pressed="false"]');
+    say(await until(() => { const g = window.__game; return g.realm.lead !== 0 && g.run === g.realm.you.run && g.run.genome.length > 0; }), 'a click on the other one shows its genes');
+    await p.rest();
+    const home = await get(() => window.__game.realm.n[0].findIndex((n) => n > 0)), back = await spot(home);
+    if (back.free) {
+      await page.mouse.click(back.x, back.y);
+      say(await until(() => window.__game.realm.lead === 0), 'and so does touching one of its places');
+    }
+    // The tree of life.
+    await page.keyboard.press('t');
+    say(await until(() => document.querySelectorAll('.tip.own').length === 2 && document.querySelectorAll('.tip.other').length > 0), 'T shows the tree of life with both of them');
+    await p.wait(500);
+    await p.shot('tree');
+    await press('.tip.own:not(.you) span');
+    say(await until(() => /It split off/.test(document.querySelector('.tale').textContent)), 'each has its story');
+    await page.keyboard.press('Escape');
+    say(await until(() => window.__game.mode === 'play'), 'Escape goes back to the map');
+    // Both are there again after a reload.
+    const print = () => get(() => { const { realm: r } = window.__game; return JSON.stringify([r.lead, r.line.map((c) => [c.name, c.run.genome.join(), r.total(c.i)]), r.you.run.tree.length]); });
+    await page.keyboard.press('Escape');
+    await until(() => /Resume/.test(document.querySelector('.overlay').textContent));
+    const was = await print();
+    await p.reload();
+    await press('button', 'Continue');
+    await until(() => window.__game.mode === 'play');
+    await get(() => void (window.__game.rate = 0));
+    say(was === await print(), 'both are there again after a reload', was);
+    // Whoever stays behind can be led on later.
+    await get(() => window.__game.stayHere());
+    say(await until(() => /lived/.test(document.querySelector('.overlay h1').textContent)), 'the line stops here');
+    await press('.overlay button', 'See your tree of life');
+    say(await until(() => document.querySelectorAll('.tip.alive.own').length === 2), 'both live on until today');
+    await p.wait(500);
+    await p.shot('today');
+    await press('.tip.own:not(.you) i');
+    await press('.tale button', 'Lead this species');
+    say(await until(() => { const g = window.__game; return g.mode === 'play' && g.run.twig > 0 && g.run.genome.length > 0; }, null, 60000), 'the other one can be led on from where it was left');
+    await p.end();
+  },
+
   /** What is left behind is there again. */
   async save() {
     const p = await open('save'), { page, get, until, press, spot } = p;

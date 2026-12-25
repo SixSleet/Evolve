@@ -46,7 +46,7 @@ export class Crowd {
   constructor(private readonly ground: Ground, private readonly floats: (lift: number, c: number) => number, private readonly onTop: (c: number) => boolean) {}
 
   private meet(u: Unit, r: Realm, fresh: boolean): Body {
-    const b: Body = { u, x: u.x, y: this.height(u), z: u.z, h: u.h, bend: 0, v: 0, phase: u.seed * 40, grown: fresh && r.time - u.born < 1 ? 0.35 : 1, seen: u.c === 0 || r.sees(u.x, u.z) ? 1 : 0, flash: 0, due: 0, gone: 0, starved: false, hurt: 9, bite: 0 };
+    const b: Body = { u, x: u.x, y: this.height(u), z: u.z, h: u.h, bend: 0, v: 0, phase: u.seed * 40, grown: fresh && r.time - u.born < 1 ? 0.35 : 1, seen: r.mine(u.c) || r.sees(u.x, u.z) ? 1 : 0, flash: 0, due: 0, gone: 0, starved: false, hurt: 9, bite: 0 };
     this.by.set(u.id, b);
     this.list.push(b);
     return b;
@@ -83,7 +83,7 @@ export class Crowd {
       b.x = u.x + size * Math.round((cam.at.x - u.x) / size);
       b.z = u.z + size * Math.round((cam.at.z - u.z) / size);
       b.grown = Math.min(1, b.grown + dt / RAISE);
-      if (u.c === 0) b.seen = 1;
+      if (r.mine(u.c)) b.seen = 1;
       else if (u.id % 6 === step) b.seen += ((r.sees(u.x, u.z) ? 1 : 0) - b.seen) * Math.min(1, real * 24);
       if (b.due > 0 && (b.due -= real) <= 0) b.flash = 1;
       b.flash = Math.max(0, b.flash - real / 1.1);
@@ -93,7 +93,7 @@ export class Crowd {
 
   /** New genes run through everybody of a species, from the middle of the picture or from where they are most. */
   sweep(r: Realm, c: number, cam: MapCamera): number {
-    const from = c === 0 ? { x: cam.at.x, z: cam.at.z } : r.places[r.n[c]!.indexOf(Math.max(...r.n[c]!))] ?? { x: 0, z: 0 };
+    const from = r.mine(c) ? { x: cam.at.x, z: cam.at.z } : r.places[r.n[c]!.indexOf(Math.max(...r.n[c]!))] ?? { x: 0, z: 0 };
     let last = 0;
     for (const b of this.list) if (b.u.c === c && !b.gone) {
       b.due = 0.02 + r.apart(b.u, from) / SWEEP;

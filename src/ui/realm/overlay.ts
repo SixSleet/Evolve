@@ -4,11 +4,12 @@ import { bandsOf, odds, type Band, type Orders } from '../../game/orders';
 import type { News, Realm } from '../../sim/realm/realm';
 import { mutation } from '../../sim/run';
 import type { Perk, Spot } from '../../sim/realm/places';
+import { whose } from '../../sim/realm/split';
 import { lacks, NEED } from '../../sim/realm/stats';
 import type { Turn } from '../../sim/realm/turns';
 import type { Ground } from '../../view/realm/ground';
 import type { MapCamera } from '../../view/realm/map-camera';
-import { SIDES } from '../../view/realm/sides';
+import { sideOf } from '../../view/realm/sides';
 import { sign, type Sign } from '../icons';
 
 const INK = 'rgb(7 22 26 / 0.84)', PAPER = '#edf3f0', SOFT = '#b4c8c5', GOOD = '#9adcae', BAD = '#ff9275', GOLD = '#ffc861';
@@ -63,16 +64,16 @@ export class Overlay {
     this.floats.push({ x: at.x, z: at.z, y, text, ink, t: 0, big });
   }
   tell(n: News, r: Realm, ground: Ground): void {
-    if (n.t === 'took' && (n.by === 0 || n.from === 0)) {
+    if (n.t === 'took' && (r.mine(n.by) || r.mine(n.from))) {
       const p = r.places[n.place]!;
-      this.rise(p, ground.top(p.x, p.z) + 3, n.by === 0 ? 'Yours' : 'Lost', n.by === 0 ? SIDES[0]!.css : BAD, true);
+      this.rise(p, ground.top(p.x, p.z) + 3, r.mine(n.by) ? 'Yours' : 'Lost', r.mine(n.by) ? sideOf(r, n.by).css : BAD, true);
     } else if (n.t === 'point' && n.place !== undefined) {
       const p = r.places[n.place]!;
       this.rise(p, ground.top(p.x, p.z) + 6, `+${n.n} ${n.n === 1 ? 'mutation' : 'mutations'}`, '#9cc8ff', true);
-    } else if (n.t === 'mutated' && n.c > 1) {
+    } else if (n.t === 'mutated' && r.clades[n.c]!.side === 'rival') {
       // Others evolve as well, where you can see them.
       const p = r.places.filter((q) => r.seen[q.i] && r.n[n.c]![q.i]).sort((a, b) => r.n[n.c]![b.i]! - r.n[n.c]![a.i]!)[0], id = [...n.ids].reverse().find((g) => !g.includes('.'));
-      if (p && id) this.rise(p, ground.top(p.x, p.z) + 4, mutation(r.clades[n.c]!.lineage, id).name, SIDES[n.c]!.css);
+      if (p && id) this.rise(p, ground.top(p.x, p.z) + 4, mutation(r.clades[n.c]!.lineage, id).name, sideOf(r, n.c).css);
     }
   }
 
@@ -83,7 +84,7 @@ export class Overlay {
     c.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     c.clearRect(0, 0, this.w, this.h);
     c.lineCap = c.lineJoin = 'round';
-    const bands = bandsOf(r, (i) => i !== 1);
+    const bands = bandsOf(r, (i) => i !== r.wild.i);
     for (const b of bands) this.band(r, cam, ground, o, b, time);
     if (hint && !o.drag) this.hint(r, cam, hint, time);
     if (o.drag) this.arrows(r, cam, ground, o, time);
@@ -98,7 +99,7 @@ export class Overlay {
     if (o.box) {
       const { x0, y0, x1, y1 } = o.box;
       c.fillStyle = 'rgb(111 227 220 / 0.1)';
-      c.strokeStyle = SIDES[0]!.css;
+      c.strokeStyle = sideOf(r, r.lead).css;
       c.lineWidth = 1.5;
       c.fillRect(x0, y0, x1 - x0, y1 - y0);
       c.strokeRect(x0, y0, x1 - x0, y1 - y0);
@@ -132,13 +133,13 @@ export class Overlay {
 
   /** The flag of a place: who lives there and how many, how full it is, what is special about it. */
   private place(r: Realm, cam: MapCamera, o: Orders, p: Spot, d: Dot & { rx: number; ry: number }, time: number, real: number): void {
-    const { c, k } = this, i = p.i, seen = r.seen[i]!, mine = r.n[0]![i]!, y = d.y - d.ry - 15 * k;
-    const here = r.clades.map((q) => ({ q, n: r.n[q.i]![i]! })).filter((s) => s.n > 0 && (seen || s.q.i === 0));
+    const { c, k } = this, i = p.i, seen = r.seen[i]!, mine = r.our[i]!, y = d.y - d.ry - 15 * k, lead = whose(r, i) ?? r.you;
+    const here = r.clades.map((q) => ({ q, n: r.n[q.i]![i]! })).filter((s) => s.n > 0 && (seen || s.q.side === 'you'));
     const over = o.over.place === i, picked = o.places.has(i), asked = over || picked || !!o.drag || o.any;
     const items: { w: number; draw: (x: number) => void }[] = [];
     // Numbers grow for a moment when they change.
     for (const { q, n } of here) {
-      const text = String(n), ink = SIDES[q.i]!.css, size = q.i === 0 ? 20 : q.side === 'wild' ? 14 : 18;
+      const text = String(n), ink = sideOf(r, q.i).css, size = q.side === 'you' ? 20 : q.side === 'wild' ? 14 : 18;
       c.font = `700 ${size * k}px 'Archivo Variable', system-ui, sans-serif`;
       const w = c.measureText(text).width + 3 * k;
       items.push({ w, draw: (x) => {
@@ -149,12 +150,12 @@ export class Overlay {
       } });
     }
     if (!seen && !mine) {
-      const who = r.told[i]!, ink = who > 0 ? SIDES[who]!.css : SOFT;
+      const who = r.told[i]!, ink = who >= 0 ? sideOf(r, who).css : SOFT;
       items.push({ w: 10 * k, draw: (x) => { c.font = `700 ${16 * k}px 'Archivo Variable', system-ui, sans-serif`; c.textAlign = 'left'; c.fillStyle = ink; c.fillText('?', x, y + 0.5 * k); } });
     }
     if (p.perk) items.push({ w: 16 * k, draw: (x) => this.icon(PERK_SIGN[p.perk!], x + 8 * k, y, 17, '#cfe0dd', 1.9) });
     if (items.length) {
-      const fight = mine > 0 && here.some((s) => s.q.i !== 0), ring = mine > 0 && !fight ? 13 * k : 0, gap = 7 * k, w = items.reduce((s, q) => s + q.w + gap, -gap) + (ring ? ring * 2 + 5 * k : 0), h = 27 * k, x0 = d.x - w / 2 - 9 * k;
+      const fight = mine > 0 && here.some((s) => s.q.side !== 'you'), ring = mine > 0 && !fight ? 13 * k : 0, gap = 7 * k, w = items.reduce((s, q) => s + q.w + gap, -gap) + (ring ? ring * 2 + 5 * k : 0), h = 27 * k, x0 = d.x - w / 2 - 9 * k;
       c.fillStyle = INK;
       c.beginPath();
       c.roundRect(x0, y - h / 2, w + 18 * k, h, 4 * k);
@@ -167,7 +168,7 @@ export class Overlay {
       let x = x0 + 9 * k;
       if (ring) {
         // How many more it feeds.
-        const room = r.room[0]![i]!, full = cl(mine / Math.max(1, room)), at = (this.shown[i] = (this.shown[i] ?? full) + (full - (this.shown[i] ?? full)) * (1 - Math.exp(-real * 6))), ink = mine > room + 1 ? BAD : at > 0.93 ? GOLD : SIDES[0]!.css;
+        const room = r.room[lead.i]![i]!, load = r.load(lead.i, i), full = cl(load / Math.max(1, room)), at = (this.shown[i] = (this.shown[i] ?? full) + (full - (this.shown[i] ?? full)) * (1 - Math.exp(-real * 6))), ink = load > room + 1 ? BAD : at > 0.93 ? GOLD : sideOf(r, lead.i).css;
         c.lineWidth = 3.4 * k;
         c.strokeStyle = 'rgb(237 243 240 / 0.16)';
         c.beginPath();
@@ -189,7 +190,7 @@ export class Overlay {
     if (over || picked || cam.dist < 40) this.words(p.name, d.x, y - 23 * k, 14, PAPER, 'center', 1, 620);
     // Why they could not live there.
     if (asked && !(o.drag && over)) {
-      const no = lacks(r.asks(p), r.you.traits), fit = r.fits[0]![i]!;
+      const no = lacks(r.asks(p), r.you.traits), fit = r.fits[r.lead]![i]!;
       if (no && !mine) this.words(NEED[no.need].lacks, d.x, y + 23 * k, 13, fit < 0 ? BAD : GOLD, 'center', 1, 620);
     }
     this.warnings(r, p, d, y, time);
@@ -200,7 +201,7 @@ export class Overlay {
     let at = x;
     might.forEach((m, i) => {
       const part = (m / all) * w;
-      c.fillStyle = SIDES[i]!.css;
+      c.fillStyle = sideOf(r, i).css;
       c.fillRect(at, y, part, 4 * k);
       at += part;
     });
@@ -234,11 +235,11 @@ export class Overlay {
   // ── Who is on the way ──────────────────────────────────────────────────
 
   private band(r: Realm, cam: MapCamera, ground: Ground, o: Orders, b: Band, time: number): void {
-    const own = b.c === 0;
+    const own = r.mine(b.c);
     // You see only what your own can see.
     if (!own && !r.sees(b.x, b.z)) return;
-    const { c, k } = this, ink = SIDES[b.c]!.css, y = ground.top(b.x, b.z) + 2, a = this.at(cam, b.x, y, b.z), to = r.places[b.to], going = Math.hypot(near(b.tx - b.x, r.size), near(b.tz - b.z, r.size)) > 3;
-    const threat = !own && to && (r.owner[b.to] === 0 || r.n[0]![b.to]! > 0);
+    const { c, k } = this, ink = sideOf(r, b.c).css, y = ground.top(b.x, b.z) + 2, a = this.at(cam, b.x, y, b.z), to = r.places[b.to], going = Math.hypot(near(b.tx - b.x, r.size), near(b.tz - b.z, r.size)) > 3;
+    const threat = !own && to && (r.mine(r.owner[b.to]!) || r.our[b.to]! > 0);
     if (going && (own || threat)) {
       const ex = b.x + near((to?.x ?? b.tx) - b.x, r.size), ez = b.z + near((to?.z ?? b.tz) - b.z, r.size), e = this.line(cam, b.x, y, b.z, ex, (to?.y ?? ground.floor(ex, ez)) + 1, ez);
       if (e) {
@@ -286,10 +287,11 @@ export class Overlay {
   private arrows(r: Realm, cam: MapCamera, ground: Ground, o: Orders, time: number): void {
     const { c, k } = this, { drag, over } = o, to = over.place >= 0 ? r.places[over.place]! : null, end = to ?? over.ground;
     if (!drag || !end) return;
-    const bands = bandsOf(r, (i) => i === 0), from = [...drag.places.filter((p) => p !== over.place).map((p) => r.places[p]!), ...bands.filter((b) => drag.bands.includes(b.id))];
+    const bands = bandsOf(r, (i) => r.mine(i)), from = [...drag.places.filter((p) => p !== over.place).map((p) => r.places[p]!), ...bands.filter((b) => drag.bands.includes(b.id))];
     if (!from.length) return;
-    const share = this.shared, n = o.going(drag, share, over.place), fit = to ? r.fits[0]![to.i]! : 1, foes = to && r.seen[to.i] && r.clades.some((q) => q.i && r.n[q.i]![to.i]), q = to && foes ? odds(r, 0, n, to.i) : Infinity;
-    const ink = fit < 0 ? BAD : q < 0.75 ? BAD : q < 1.35 || fit < 1 ? GOLD : SIDES[0]!.css;
+    const troop = o.going(drag, this.shared, over.place), n = [...troop.values()].reduce((a, b) => a + b, 0), who = r.clades[[...troop].sort((a, b) => b[1] - a[1])[0]?.[0] ?? r.lead]!, plain = sideOf(r, who.i).css;
+    const fit = to ? r.fits[who.i]![to.i]! : 1, foes = to && r.seen[to.i] && r.clades.some((q) => q.side !== 'you' && r.n[q.i]![to.i]), q = to && foes ? odds(r, troop, to.i) : Infinity;
+    const ink = fit < 0 ? BAD : q < 0.75 ? BAD : q < 1.35 || fit < 1 ? GOLD : plain;
     let tip: Dot | null = null;
     for (const f of from) {
       const ex = f.x + near(end.x - f.x, r.size), ez = f.z + near(end.z - f.z, r.size), l = this.line(cam, f.x, ground.floor(f.x, f.z) + 1, f.z, ex, ground.floor(end.x, end.z) + 1, ez);
@@ -319,10 +321,10 @@ export class Overlay {
     }
     if (!tip) return;
     // One line that says how it would end.
-    const no = to ? lacks(r.asks(to), r.you.traits) : null, room = to ? Math.round(r.room[0]![to.i]! - r.n[0]![to.i]!) : 0;
-    const say = !to ? 'Camp in the open' : no && fit < 0 ? `${NEED[no.need].lacks}: they would die there` : foes ? (q < 0.75 ? 'They are stronger' : q < 1.35 ? 'It could go either way' : 'You are stronger') : no ? `${NEED[no.need].lacks}: feeds only a few` : r.owner[to.i] === 0 ? (n > room ? `Room for ${Math.max(0, room)} more` : 'Join them') : r.seen[to.i] ? 'Settle there' : 'Nobody knows who is there';
+    const no = to ? lacks(r.asks(to), who.traits) : null, room = to ? Math.round(r.room[who.i]![to.i]! - r.load(who.i, to.i)) : 0;
+    const say = !to ? 'Camp in the open' : no && fit < 0 ? `${NEED[no.need].lacks}: they would die there` : foes ? (q < 0.75 ? 'They are stronger' : q < 1.35 ? 'It could go either way' : 'You are stronger') : no ? `${NEED[no.need].lacks}: feeds only a few` : r.mine(r.owner[to.i]!) ? (n > room ? `Room for ${Math.max(0, room)} more` : 'Join them') : r.seen[to.i] ? 'Settle there' : 'Nobody knows who is there';
     this.words(String(n), tip.x, tip.y - 40 * k, 26, PAPER, 'center', 1, 720);
-    this.words(say, tip.x, tip.y - 18 * k, 14, ink === SIDES[0]!.css ? PAPER : ink, 'center', 1, 640);
+    this.words(say, tip.x, tip.y - 18 * k, 14, ink === plain ? PAPER : ink, 'center', 1, 640);
   }
   /** Share that goes with the keys that are held right now. */
   shared = 0.5;

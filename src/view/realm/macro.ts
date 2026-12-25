@@ -76,12 +76,12 @@ export class MacroRealm extends RealmScene {
   /** Sews what has been ordered. */
   private sew(r: Realm): void {
     for (const c of this.stale) {
-      const { lineage, run } = this.shown(r, c), key = `${lineage}:${run.genome.join()}`, had = this.now[c];
+      const { lineage, run, look } = this.shown(r, c), key = `${look}:${lineage}:${run.genome.join()}`, had = this.now[c];
       if (had?.key === key) continue;
       const body = macroBody(lineage, run.genome);
       this.was[c]?.herd.dispose();
       this.was[c] = had;
-      this.now[c] = { key, body, herd: new Herd(this.pipeline, this.scene, body.make, this.sea.light, SIDES[c]!.skin, 512) };
+      this.now[c] = { key, body, herd: new Herd(this.pipeline, this.scene, body.make, this.sea.light, SIDES[look]!.skin, 512) };
       this.air[c] = body.gait === 'swim' ? 0.8 : body.gait === 'pulse' ? 1.2 : 0;
     }
     this.stale.clear();

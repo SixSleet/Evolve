@@ -1,31 +1,49 @@
 /** Plays your side, for tests: how long a habitat takes, how often it is lost, how much there is to decide. */
 import { offers } from '../offers';
 import { aimOf, readyRoads } from '../run';
+import type { Clade } from './clade';
 import { think, threat, type Memory } from './mind';
 import type { Realm } from './realm';
+import { SPECIES, sprouts, whyNot } from './split';
 
-export interface Bot { m: Memory; wits: number; turn: number; cards: number; orders: number }
-export const bot = (wits = 3): Bot => ({ m: { wait: 1, wish: null }, wits, turn: 0, cards: 0, orders: 0 });
+export interface Bot { m: Memory[]; wits: number; turn: number; cards: number; orders: number; /** It also makes species of its own, this many. */ kinds: number; parted: number }
+export const bot = (wits = 3, kinds = 1): Bot => ({ m: [], wits, turn: 0, cards: 0, orders: 0, kinds, parted: 0 });
 
-/** One moment of its attention. It looks at the map every `wits` seconds. */
+/** One moment of its attention. It looks at the map every `wits` seconds, once for each of its species. */
 export function play(r: Realm, b: Bot, dt: number): void {
-  if (r.over || (b.m.wait -= dt) > 0) return;
-  b.m.wait = b.wits;
-  const c = r.you, before = r.units.reduce((n, u) => n + Number(u.c === 0 && u.go), 0);
-  think(r, c, b.m);
-  if (r.units.reduce((n, u) => n + Number(u.c === 0 && u.go), 0) > before) b.orders++;
+  if (r.over) return;
+  for (const c of r.line) {
+    const m = (b.m[c.i] ??= { wait: 1, wish: null });
+    if ((m.wait -= dt) > 0) continue;
+    m.wait = b.wits;
+    lead(r, b, c, m);
+    if (r.over) return;
+  }
+}
+function lead(r: Realm, b: Bot, c: Clade, m: Memory): void {
+  const i = c.i, going = () => r.units.reduce((n, u) => n + Number(u.c === i && u.go), 0), before = going();
+  think(r, c, m);
+  if (going() > before) b.orders++;
   // A card towards the way on when there is one, otherwise the cheapest.
-  const road = aimOf(c.run).road, ready = readyRoads(c.run).find((t) => t.to) ?? readyRoads(c.run)[0];
-  if (ready && !r.gate && r.held(0) >= 5 && r.total(0) >= 60) r.open(ready);
+  const road = aimOf(c.run).road, ready = readyRoads(c.run).find((t) => t.to) ?? readyRoads(c.run)[0], gate = r.gates.get(i);
+  if (ready && !gate && r.held(i) >= 5 && r.total(i) >= 60) {
+    r.follow(i);
+    r.open(ready);
+  }
   const list = offers(c.run, b.turn), want = list.find((o) => o.to && (o.to.to || road)) ?? list[0];
   const pick = want && want.steps <= c.run.points ? want : want && want.steps > 5 ? list.find((o) => o.steps <= c.run.points && o.steps <= 2) : null;
   if (pick && r.mutate(c, pick.id)) {
     b.cards++;
     b.turn++;
   }
-  if (r.gate && r.n[0]![r.gate.place]! + r.coming[0]![r.gate.place]! < 26) {
+  if (gate && r.n[i]![gate.place]! + r.coming[i]![gate.place]! < 26) {
     // Those who are needed at home stay there.
-    const one = r.might(0, 1), g = r.places[r.gate.place]!, near = r.places.filter((p) => p !== g && r.n[0]![p.i]! > 7 + (1.3 * threat(r, 0, p.i)) / one).sort((x, y) => r.apart(x, g) - r.apart(y, g)).slice(0, 2);
-    if (near.reduce((n, p) => n + r.n[0]![p.i]! * 0.55, 0) > (1.3 * threat(r, 0, g.i)) / one) for (const p of near) r.send(0, { places: [p.i] }, g.i, 0.55);
+    const one = r.might(i, 1), g = r.places[gate.place]!, near = r.places.filter((p) => p !== g && r.n[i]![p.i]! > 7 + (1.3 * threat(r, i, p.i)) / one).sort((x, y) => r.apart(x, g) - r.apart(y, g)).slice(0, 2);
+    if (near.reduce((n, p) => n + r.n[i]![p.i]! * 0.55, 0) > (1.3 * threat(r, i, g.i)) / one) for (const p of near) r.send(i, { places: [p.i] }, g.i, 0.55);
+  }
+  if (r.line.length < Math.min(SPECIES, b.kinds) && r.held(i) >= 4) {
+    // Those furthest from the rest go their own way.
+    const at = r.places.filter((p) => r.n[i]![p.i] && !whyNot(r, p.i)).sort((x, y) => r.n[i]![y.i]! - r.n[i]![x.i]!)[1] ?? null, s = at && sprouts(r, at.i).find((q) => q.steps.length <= c.run.points);
+    if (at && s && r.branch(at.i, s)) b.parted++;
   }
 }

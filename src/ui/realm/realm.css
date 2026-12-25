@@ -91,6 +91,23 @@
 .m-deck > .m-row .plainlink { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px; border-radius: 3px; background: var(--ink); color: var(--soft); font-size: 0.88rem; font-weight: 600; text-decoration: none; }
 .m-deck > .m-row .plainlink:hover { color: var(--paper); background: var(--slate); }
 
+/* Your species, once there is more than one. */
+.m-kinds { display: grid; gap: 3px; }
+.m-kinds:empty { display: none; }
+.m-kinds button { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 9px; padding: 6px 12px 7px; text-align: left; background: var(--ink); border-radius: 3px; box-shadow: inset 4px 0 0 var(--f); color: var(--soft); font-size: 0.92rem; font-weight: 600; line-height: 1.2; }
+.m-kinds button:hover { background: rgb(28 62 70 / 0.92); color: var(--paper); }
+.m-kinds [aria-pressed='true'] { background: var(--f); color: var(--deep); }
+.m-kinds [aria-pressed='true']:hover { background: var(--f); color: var(--deep); }
+.m-kinds span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-kinds b { font-variant-numeric: tabular-nums; }
+.m-kinds i { display: grid; place-items: center; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px; background: var(--dna); color: var(--deep); font-style: normal; font-size: 0.82rem; font-weight: 720; }
+.m-part { display: grid; gap: 3px; padding: 11px 13px 12px; background: var(--paper); color: var(--deep); border-radius: 3px 3px 0 0; font-size: 0.92rem; line-height: 1.34; }
+.m-part h2 { font-size: 1.12rem; }
+.m-cards > .m-gene:not(:first-child, :last-child) { border-radius: 0; }
+.m-parting + .m-more { display: none; }
+.m-cards > .m-stay { justify-self: stretch; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px; border-radius: 0 0 3px 3px; background: var(--ink); color: var(--soft); font-size: 0.9rem; font-weight: 600; text-decoration: none; }
+.m-cards > .m-stay:hover { background: var(--slate); color: var(--paper); }
+
 /* --- the map, and what is under the pointer -------------------------------------------- */
 .m-low { left: calc(var(--in) + var(--col) + var(--pad) * 0.7); bottom: calc(var(--pad) * 0.6); display: flex; align-items: flex-end; gap: 10px; }
 .m-mini { width: 188px; aspect-ratio: 1; pointer-events: auto; cursor: pointer; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 2px rgb(9 26 30 / 0.8); }
@@ -114,6 +131,13 @@
 .m-powers { display: flex; gap: 5px; }
 .m-powers button { position: relative; overflow: hidden; display: grid; justify-items: center; align-content: center; gap: 2px; width: 84px; height: 72px; padding: 5px 4px 6px; border-radius: 3px; background: rgb(16 44 51 / 0.92); font-size: 0.8rem; font-weight: 600; line-height: 1.14; text-align: center; }
 .m-powers .icon { width: 27px; height: 27px; color: var(--gold); }
+.m-split { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; width: 84px; height: 72px; padding: 5px 4px 6px; border-radius: 3px; background: rgb(16 44 51 / 0.92); font-size: 0.8rem; font-weight: 600; line-height: 1.14; color: var(--mute); }
+.m-split .icon { width: 27px; height: 27px; }
+.m-split kbd { position: absolute; left: 4px; top: 4px; font-size: 0.7rem; }
+.m-split.some { color: var(--paper); }
+.m-split.some .icon { color: var(--dna); }
+.m-split:hover { background: rgb(35 78 88 / 0.96); }
+.m-split.aiming { box-shadow: inset 0 0 0 2px var(--dna); }
 .m-powers kbd { position: absolute; left: 4px; top: 4px; font-size: 0.7rem; }
 .m-powers button:hover { background: rgb(35 78 88 / 0.96); }
 .m-powers .aiming { box-shadow: inset 0 0 0 2px var(--gold); }
@@ -138,7 +162,7 @@
 .m-clock button:last-child { margin-left: 6px; background: rgb(180 200 197 / 0.1); }
 
 /* --- a moment worth remembering: below the news, never on top of it ---------------------------- */
-.m-praise { transform: translateY(8px); display: grid; justify-items: center; gap: 5px; max-width: 38rem; margin-top: 12px; text-align: center; opacity: 0; transition: opacity 0.5s, transform 0.5s; text-shadow: 0 2px 14px rgb(5 16 19 / 0.9), 0 0 3px rgb(5 16 19 / 0.7); }
+.m-praise { transform: translateY(8px); display: grid; justify-items: center; gap: 5px; max-width: 38rem; margin: 0 auto 10px; text-align: center; opacity: 0; transition: opacity 0.5s, transform 0.5s; text-shadow: 0 2px 14px rgb(5 16 19 / 0.9), 0 0 3px rgb(5 16 19 / 0.7); }
 .m-praise.on { opacity: 1; transform: none; transition-duration: 0.18s; }
 .m-praise i { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 50%; background: var(--f); color: var(--deep); }
 .m-praise i svg { width: 66%; height: 66%; }
@@ -152,11 +176,12 @@
 .compact .m-mini { width: 164px; }
 .tiny .m-gene { grid-template-columns: 1fr auto; }
 .tiny .m-gene > .m-bead { display: none; }
-.tiny .m-powers button { width: 66px; height: 60px; font-size: 0.72rem; }
+.tiny .m-powers button, .tiny .m-split { width: 66px; height: 60px; font-size: 0.72rem; }
 .tiny .m-year { display: none; }
 .short .m-what small:not(.cost, .goal) { display: none; }
 .short .m-mini { width: 144px; }
-.short .m-powers button { height: 60px; }
+.short .m-powers button, .short .m-split { height: 60px; }
+.short .m-part p { display: none; }
 .short .m-gene { padding-block: 6px 7px; }
 .short .m-gene .m-bead { width: 34px; height: 34px; }
 .flat .m-spotcard { display: none; }

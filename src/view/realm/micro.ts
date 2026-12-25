@@ -57,7 +57,7 @@ function dye(body: MicroBody, s: Side): MicroBody {
   return { ...body, form, others: body.others.map((o) => ({ ...o, color: o.color.clone().lerp(s.skin, 0.62), core: o.core.clone().lerp(s.core, 0.3) })) };
 }
 function skinOf(c: Clade): Skin {
-  const s = SIDES[c.i]!, body = dye(microBody(c.lineage, c.run.genome), s), { form } = body;
+  const s = SIDES[c.look]!, body = dye(microBody(c.lineage, c.run.genome), s), { form } = body;
   // What it holds inside shows through: green for those that live on light, orange for grains of sulfur, and so on.
   const inside = s.core.clone();
   let n = 0;
