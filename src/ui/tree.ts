@@ -1,5 +1,6 @@
 /** The tree of life that you made. It grows upwards through the rock, from the first cell to whatever lives today. */
-import { DAWN, kinById, twig, type Twig } from '../sim/branches';
+import { later, many, say } from '../lang';
+import { DAWN, kinById, named, twig, type Twig } from '../sim/branches';
 import { classOf } from '../sim/classes';
 import { familyOf } from '../sim/heritage';
 import { LINEAGES } from '../sim/lineages';
@@ -10,12 +11,11 @@ import { endGlyph, glyph } from './glyphs';
 import { changesOf, css, DEEP, HUE, mix, TINT, type RGB } from './line';
 import { ago, ERAS } from './time';
 import { along, planTree, wayTo, type Limb, type TreePlan } from './tree-plan';
-import { many } from './web/words';
 
 const PALE: RGB = [186, 214, 209], PAPER: RGB = [237, 243, 240], YOURS: RGB = [154, 220, 174], SISTER: RGB = [156, 200, 255], OTHER: RGB = [206, 184, 160];
-const WHERE: Record<StageId, string> = {
+const WHERE: Record<StageId, string> = later({
   vent: 'at the hydrothermal vent', mat: 'in the microbial mat', sand: 'between the grains of sand', seafloor: 'on the Ediacaran sea floor', cambrian: 'on the Cambrian shelf', reef: 'on the Devonian reef', delta: 'in the river delta',
-};
+});
 type P = [number, number];
 interface Hooks { back: () => void; back_: string; lead: (id: number) => void }
 
@@ -86,9 +86,9 @@ export class TreePage {
     const own = run.tree.filter((t) => t.own), rivals = run.tree.filter((t) => !t.own), gone = (l: readonly Twig[]) => l.filter((t) => t.till).length;
     this.el = h('div', { class: 'treepage' }, this.field,
       h('aside', { class: 'treeside' },
-        h('h1', {}, 'Your tree of life'),
-        own.length < 2 ? h('p', {}, 'One line so far. Split off a species of your own on the map, and a new branch grows here.')
-          : h('p', {}, `${own.length} species of yours${gone(own) ? `, ${gone(own)} of them extinct` : ''}. ${rivals.length ? `${many(rivals.length, 'other')} lived beside them${gone(rivals) ? `, and ${gone(rivals)} died out` : ''}.` : ''}`),
+        h('h1', {}, say('Your tree of life')),
+        own.length < 2 ? h('p', {}, say('One line so far. Split off a species of your own on the map, and a new branch grows here.'))
+          : h('p', {}, [say(gone(own) ? '{n} species of yours, {gone} of them extinct.' : '{n} species of yours.', { n: own.length, gone: gone(own) }), rivals.length ? ` ${say(gone(rivals) ? '{others} lived beside them, and {gone} died out.' : '{others} lived beside them.', { others: many(rivals.length, 'other'), gone: gone(rivals) })}` : ''].join('')),
         this.tale,
         h('div', { class: 'choices' }, h('button', { type: 'button', class: 'quiet', onclick: hooks.back }, hooks.back_))));
     this.tell(this.pick);
@@ -128,14 +128,14 @@ export class TreePage {
     const eras = ERAS.map((e) => ({ e, a: plan.y(Math.min(DAWN, e.from)), b: plan.y(e.to) })).filter(({ e, a, b }) => e.to < DAWN && a - b > 15);
     this.marks.classList.toggle('tight', plan.unit < 34);
     fill(this.marks,
-      h('span', { class: 'today', style: { top: `${plan.y(0)}px` } }, 'Today'),
+      h('span', { class: 'today', style: { top: `${plan.y(0)}px` } }, say('Today')),
       eras.map(({ e, a, b }) => h('span', { class: 'age', style: { top: `${(a + b) / 2}px`, '--c': e.color } }, e.name)),
       plan.limbs.map((l) => this.tip(l)));
   }
   private tip(l: Limb): HTMLElement {
-    const { t } = l, k = kinById(t.kin), you = t.id === this.run.twig, name = you && !this.run.ending ? 'You are here' : k && l.is === 'alive' ? k.kin.name : t.name, crowd = this.plan.unit < 22;
+    const { t } = l, k = kinById(t.kin), you = t.id === this.run.twig, name = you && !this.run.ending ? say('You are here') : k && l.is === 'alive' ? k.kin.name : named(t.name), crowd = this.plan.unit < 22;
     return h('button', {
-      type: 'button', 'data-twig': t.id, class: `tip ${l.is} ${t.own ? 'own' : 'other'} ${you ? 'you' : ''} ${crowd && !t.own ? 'mute' : ''}`, 'aria-label': `${name}. ${l.is === 'gone' ? 'Extinct' : l.is === 'alive' ? 'Alive today' : 'Still changing'}`, 'aria-pressed': String(t.id === this.pick),
+      type: 'button', 'data-twig': t.id, class: `tip ${l.is} ${t.own ? 'own' : 'other'} ${you ? 'you' : ''} ${crowd && !t.own ? 'mute' : ''}`, 'aria-label': `${name}. ${say(l.is === 'gone' ? 'Extinct' : l.is === 'alive' ? 'Alive today' : 'Still changing')}`, 'aria-pressed': String(t.id === this.pick),
       style: { left: `${l.x}px`, top: `${l.high}px`, '--w': `${Math.min(38, Math.max(15, l.wide * 0.84))}px` },
       onpointerenter: () => this.choose(t.id), onfocus: () => this.choose(t.id), onclick: () => this.choose(t.id),
     }, h('i', {}, l.is === 'alive' && k ? endGlyph(k.ending) : null), h('span', {}, name));
@@ -151,18 +151,18 @@ export class TreePage {
   // --- words ------------------------------------------------------------------------------------
 
   private tell(id: number): void {
-    const { run } = this, t = twig(run.tree, id)!, k = kinById(t.kin), you = id === run.twig, place = WHERE[LINEAGES[t.lineage].stage], mother = twig(run.tree, t.from), { left } = t;
-    const apart = t.gene ? h('p', { class: 'gene', style: { '--f': HUE[familyOf(t.lineage, t.gene)] } }, h('i', {}, glyph(t.lineage, t.gene)), h('span', {}, h('b', {}, mutation(t.lineage, t.gene).name), h('small', {}, 'The gene that set it apart'))) : null;
-    const since = !mother ? null : t.gene ? `It split off from ${mother.from < 0 ? 'your first line' : `the ${mother.name}`} ${ago(t.since)}, ${place}.` : t.own ? `You went back and began again, ${ago(t.since)}.` : null;
-    const body = left ? `${classOf(left.lineage, left.genome)?.name ?? LINEAGES[left.lineage].name}, with ${many(changesOf(left), 'mutation')} since the first cell.` : null;
+    const { run } = this, t = twig(run.tree, id)!, k = kinById(t.kin), you = id === run.twig, place = say(WHERE[LINEAGES[t.lineage].stage]), name = named(t.name), mother = twig(run.tree, t.from), { left } = t;
+    const apart = t.gene ? h('p', { class: 'gene', style: { '--f': HUE[familyOf(t.lineage, t.gene)] } }, h('i', {}, glyph(t.lineage, t.gene)), h('span', {}, h('b', {}, mutation(t.lineage, t.gene).name), h('small', {}, say('The gene that set it apart')))) : null;
+    const since = !mother ? null : t.gene ? say(mother.from < 0 ? 'It split off from your first line {when}, {place}.' : 'It split off from the {name} {when}, {place}.', { name: named(mother.name), when: ago(t.since), place }) : t.own ? say('You went back and began again, {when}.', { when: ago(t.since) }) : null;
+    const body = left ? say('{what}, with {mutations} since the first cell.', { what: classOf(left.lineage, left.genome)?.name ?? LINEAGES[left.lineage].name, mutations: many(changesOf(left), 'mutation') }) : null;
     fill(this.tale,
-      you && !run.ending ? [h('h2', {}, LINEAGES[run.lineage].name), h('p', {}, `The species you lead now. ${ago(this.year)}, ${many(changesOf(run), 'mutation')} since the first cell.`), apart, since ? h('p', { class: 'dim' }, since) : null]
+      you && !run.ending ? [h('h2', {}, LINEAGES[run.lineage].name), h('p', {}, `${say('The species you lead now.')} ${say('{when}, {mutations} since the first cell.', { when: ago(this.year), mutations: many(changesOf(run), 'mutation') })}`), apart, since ? h('p', { class: 'dim' }, since) : null]
         : k && t.till === 0 ? [h('h2', {}, k.kin.name), h('p', { class: 'latin' }, k.kin.latin), h('p', {}, k.kin.text), apart,
-          h('p', { class: 'dim' }, t.own ? [you ? 'This is what became of the line you led to the end. ' : `This is what your ${t.name} is today. `, since] : `They were the ${t.name} on your map. They went their own way ${ago(t.since)}.`),
-          body && !you ? h('p', { class: 'dim' }, `As you left it: ${body}`) : null]
-          : t.till ? [h('h2', {}, t.name), h('p', {}, `Extinct. The last ones lived ${ago(t.till)}, ${place}.`), apart, h('p', { class: 'dim' }, since ?? `They had parted from your line ${ago(t.since)}.`)]
-            : [h('h2', {}, t.name), h('p', {}, t.own ? 'One of the species you lead right now.' : `They live beside you right now, ${place}.`), apart, h('p', { class: 'dim' }, since ?? `They parted from your line ${ago(t.since)}.`)],
-      left && !you ? h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: () => this.hooks.lead(id) }, 'Lead this species'), h('small', {}, 'Whoever you lead now stays in the tree, and you can come back to them.')) : null);
+          h('p', { class: 'dim' }, t.own ? [you ? say('This is what became of the line you led to the end.') : say('This is what your {name} is today.', { name }), ' ', since] : say('They were the {name} on your map. They went their own way {when}.', { name, when: ago(t.since) })),
+          body && !you ? h('p', { class: 'dim' }, say('As you left it: {what}', { what: body })) : null]
+          : t.till ? [h('h2', {}, name), h('p', {}, say('Extinct. The last ones lived {when}, {place}.', { when: ago(t.till), place })), apart, h('p', { class: 'dim' }, since ?? say('They had parted from your line {when}.', { when: ago(t.since) }))]
+            : [h('h2', {}, name), h('p', {}, t.own ? say('One of the species you lead right now.') : say('They live beside you right now, {place}.', { place })), apart, h('p', { class: 'dim' }, since ?? say('They parted from your line {when}.', { when: ago(t.since) }))],
+      left && !you ? h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: () => this.hooks.lead(id) }, say('Lead this species')), h('small', {}, say('Whoever you lead now stays in the tree, and you can come back to them.'))) : null);
   }
 
   // --- pictures ---------------------------------------------------------------------------------

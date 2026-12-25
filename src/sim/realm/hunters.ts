@@ -1,4 +1,5 @@
 /** Large hunters. They go where most animals are, take one after another, and move on. Enough of you together can bring one down. */
+import { told } from '../../lang';
 import { wrap } from '../layout';
 import type { StageId } from '../stages';
 import type { Realm, Unit } from './realm';
@@ -18,7 +19,7 @@ export interface HunterKind {
 }
 
 /** Who comes, the smaller ones first. */
-export const HUNTERS: Record<StageId, HunterKind[]> = {
+const ALL: Record<StageId, HunterKind[]> = {
   vent: [],
   mat: [],
   sand: [
@@ -39,6 +40,7 @@ export const HUNTERS: Record<StageId, HunterKind[]> = {
     { id: 'hyneria', name: 'a Hyneria', size: 16, speed: 12, health: 22, bite: 1.3, stay: 14 },
   ],
 };
+export const HUNTERS = Object.fromEntries(Object.entries(ALL).map(([id, list]) => [id, list.map((k) => told(k, 'name'))])) as Record<StageId, HunterKind[]>;
 
 export interface Hunter {
   id: number;

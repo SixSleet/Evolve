@@ -2,12 +2,14 @@
  * Splitting off: those who live in one place become a species of their own, set apart by one gene. Real species begin
  * the same way, with a few who are cut off from the rest and change in another direction.
  */
+import { say } from '../../lang';
 import { classOf, CLASSES } from '../classes';
 import { blockedBy, isClosed, pathTo } from '../genome';
 import { treeOf } from '../heritage';
 import type { Transition } from '../lineages';
 import { mutation, openRoads, type Run } from '../run';
 import { isLetter, joined, keyOf, route } from '../web/rules';
+import { named } from '../branches';
 import { bodyOf, type Clade } from './clade';
 import type { Realm } from './realm';
 import { fit } from './stats';
@@ -38,10 +40,10 @@ export function whose(r: Realm, place: number): Clade | null {
 /** Why nobody can split off there right now. Null: they can. */
 export function whyNot(r: Realm, place: number): string | null {
   const c = whose(r, place);
-  if (!c) return 'None of you live there.';
-  if (r.line.length >= SPECIES) return `You lead ${SPECIES} species already. That is as many as you can keep an eye on.`;
-  if (r.n[c.i]![place]! < SPLITTERS) return `It takes ${SPLITTERS} of you in one place to begin a new species.`;
-  if (!r.places.some((p) => p.i !== place && r.n[c.i]![p.i]! >= 4)) return 'Settle in a second place first. Otherwise nobody would be left of the old species.';
+  if (!c) return say('None of you live there.');
+  if (r.line.length >= SPECIES) return say('You lead {n} species already. That is as many as you can keep an eye on.', { n: SPECIES });
+  if (r.n[c.i]![place]! < SPLITTERS) return say('It takes {n} of you in one place to begin a new species.', { n: SPLITTERS });
+  if (!r.places.some((p) => p.i !== place && r.n[c.i]![p.i]! >= 4)) return say('Settle in a second place first. Otherwise nobody would be left of the old species.');
   return null;
 }
 
@@ -88,6 +90,6 @@ export function sprouts(r: Realm, place: number, most = 3): Sprout[] {
 }
 /** What a species is called on the map: by its class, or by the gene that set it apart. No two of yours share a name. */
 export function called(run: Pick<Run, 'lineage' | 'tree'>, id: string): string {
-  const k = CLASSES[run.lineage]!.find((c) => c.sign === id), name = `${k ? k.name : mutation(run.lineage, id).name} line`, n = run.tree.filter((t) => t.own && (t.name === name || t.name.startsWith(`${name} `))).length;
-  return n ? `${name} ${n + 1}` : name;
+  const key = `=${run.lineage}.${id}`, name = named(key), n = run.tree.filter((t) => t.own && named(t.name).replace(/ \d+$/, '') === name).length;
+  return n ? `${key} ${n + 1}` : key;
 }

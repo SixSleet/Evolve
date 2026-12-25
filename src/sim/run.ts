@@ -1,4 +1,5 @@
 /** A line of descent: what persists while bodies come and go. */
+import { later, say } from '../lang';
 import { readTree, root, sprout, twig, twigAt, type Twig } from './branches';
 import { isClosed, pathTo, reachable, type Mutation } from './genome';
 import { classOf } from './classes';
@@ -160,12 +161,12 @@ export function rewind(run: Run, chapter: number): void {
   const c = run.path[chapter];
   if (!c) throw new Error(`no chapter ${chapter}`);
   const since = startOf(run, chapter, c.lineage), trunk = twigAt(run.tree, run.twig, since);
-  if (trunk && twig(run.tree, run.twig)?.till != null) run.twig = sprout(run.tree, { from: trunk.id, own: true, name: 'Another try', at: chapter, lineage: c.lineage, gene: null, since }).id;
+  if (trunk && twig(run.tree, run.twig)?.till != null) run.twig = sprout(run.tree, { from: trunk.id, own: true, name: later('Another try'), at: chapter, lineage: c.lineage, gene: null, since }).id;
   run.path = run.path.slice(0, chapter);
   Object.assign(run, { lineage: c.lineage, deaths: 0, points: 0, ending: null });
   // What was found from here on is there to be found again.
-  const from = STAGES[LINEAGES[c.lineage].stage].index, later = STAGE_LIST.filter((s) => s.index >= from).flatMap((s) => PLACES[s.id].map((p) => p.id));
-  run.places = run.places.filter((id) => !later.includes(id));
+  const from = STAGES[LINEAGES[c.lineage].stage].index, ahead = STAGE_LIST.filter((s) => s.index >= from).flatMap((s) => PLACES[s.id].map((p) => p.id));
+  run.places = run.places.filter((id) => !ahead.includes(id));
   beBorn(run);
 }
 
@@ -206,7 +207,7 @@ export function stayedAs(lineage: LineageId, genome: readonly string[]): string 
     const m = mutation(lineage, id);
     if (m.becomes) return m.becomes;
   }
-  return STAYED[lineage];
+  return say(STAYED[lineage]);
 }
 
 const KEY = 'evolve.run.v1';

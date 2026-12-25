@@ -2,6 +2,7 @@
  * Landmarks: places worth a trip, all of them from real life. What stands there is part of the layout and is drawn
  * like everything else. Whoever settles there first gets something out of it.
  */
+import { told } from '../lang';
 import type { StageId } from './stages';
 import type { LineageId } from './trees';
 
@@ -194,5 +195,5 @@ export const PLACES: Record<StageId, Place[]> = {
 export const placeOf = (id: string): Place | undefined => Object.values(PLACES).flat().find((p) => p.id === id);
 /** Name and story of a place as this line finds it. */
 export function describe(p: Place, lineage: LineageId): { name: string; text: string } {
-  return p.instead?.lineage === lineage ? p.instead : p;
+  return told<{ name: string; text: string }>(p.instead?.lineage === lineage ? p.instead : p, 'name', 'text');
 }

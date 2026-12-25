@@ -1,4 +1,5 @@
 /** The whole DNA line on one page: from the first cell, through every stage, to something alive today. */
+import { list, say } from '../lang';
 import { classOf, classTo, type Class } from '../sim/classes';
 import { arrival, chapter, FAMILIES, FAMILY_IDS, familyOf, forecast, genesOf, inherited, outlook, past, plus, ripples, ROOTS, stageNo, strands, whole, within, type Family, type Line, type Strand } from '../sim/heritage';
 import type { Kin } from '../sim/kin';
@@ -147,7 +148,6 @@ export function paintLine(c: CanvasRenderingContext2D, q: Plan, list: readonly S
 // --- words ----------------------------------------------------------------------------------------
 
 const rootsOf = (l: LineageId, road: string): Family[] => ROOTS[l][road]!;
-export const list = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 export const chip = (f: Family) => h('i', { class: 'fam', style: { '--f': HUE[f] } }, strandGlyph(f));
 /** Which genes of a family a line owes something to: the oldest, by name. */
 export const oldest = (s: Strand) => list([...new Set(s.genes.map((g) => mutation(g.lineage, g.id).name))].slice(0, 3));
@@ -159,9 +159,9 @@ export function bequest(line: Line, over = false): HTMLElement | null {
   const good = o.favoured ? classTo(line.lineage, o.favoured) : null, gone = o.closed ? classTo(line.lineage, o.closed) : null;
   const strong = good ? list(rootsOf(line.lineage, good.road).map((f) => FAMILIES[f].name)) : '';
   return h('div', { class: 'bequest' },
-    o.born.map((b) => h('p', {}, chip(b.family), h('span', {}, h('b', {}, mutation(line.lineage, b.id).name), h('small', {}, `Born with it. It goes back to ${oldest(o.strands.find((s) => s.family === b.family)!)}.`)))),
-    good ? h('p', {}, h('i', { class: 'bead ok' }, glyph(line.lineage, good.sign)), h('span', {}, h('b', {}, `${good.name} ${over ? 'came' : 'comes'} easily`), h('small', {}, over ? `It grows out of ${strong}.` : `It grows out of ${strong}. Choose it, and its next step is free.`))) : null,
-    gone ? h('p', {}, h('i', { class: 'bead no' }, glyph(line.lineage, gone.sign)), h('span', {}, h('b', {}, `${gone.name} ${over ? 'was' : 'is'} out of reach`), h('small', {}, `It would have needed more ${weak(gone.road)}.`))) : null);
+    o.born.map((b) => h('p', {}, chip(b.family), h('span', {}, h('b', {}, mutation(line.lineage, b.id).name), h('small', {}, say('Born with it. It goes back to {what}.', { what: oldest(o.strands.find((s) => s.family === b.family)!) }))))),
+    good ? h('p', {}, h('i', { class: 'bead ok' }, glyph(line.lineage, good.sign)), h('span', {}, h('b', {}, say(over ? '{class} came easily' : '{class} comes easily', { class: good.name })), h('small', {}, say(over ? 'It grows out of {what}.' : 'It grows out of {what}. Choose it, and its next step is free.', { what: strong })))) : null,
+    gone ? h('p', {}, h('i', { class: 'bead no' }, glyph(line.lineage, gone.sign)), h('span', {}, h('b', {}, say(over ? '{class} was out of reach' : '{class} is out of reach', { class: gone.name })), h('small', {}, say('It would have needed more {what}.', { what: weak(gone.road) })))) : null);
 }
 
 /** What one more step changes later on, or several at once: at the very end, and body plan by body plan, those on the way there first. */
@@ -171,13 +171,13 @@ export function laterOn(line: Line, step: string | Line, most = 3): HTMLElement 
   if (!all.length && was === will) return null;
   const f = typeof step === 'string' ? WEB.spots.get(`${line.lineage}/${step}`)?.family ?? familyOf(line.lineage, step) : null, name = (l: LineageId, g: Gift[]) => list(g.map((x) => mutation(l, x.id).name));
   return h('div', { class: 'later' },
-    f ? h('p', {}, chip(f), h('b', {}, `Adds to ${FAMILIES[f].name}. Later on:`)) : h('p', {}, h('b', {}, 'What this changes later on:')),
-    will && was !== will ? h('p', { class: 'fate' }, 'At the end of your line: ', h('b', {}, will.name), was ? ` instead of ${was.name}.` : '.') : null,
+    f ? h('p', {}, chip(f), h('b', {}, say('Adds to {family}. Later on:', { family: FAMILIES[f].name }))) : h('p', {}, h('b', {}, say('What this changes later on:'))),
+    will && was !== will ? h('p', { class: 'fate' }, say('At the end of your line: '), h('b', {}, will.name), was ? ` ${say('instead of {name}.', { name: was.name })}` : '.') : null,
     h('ul', {}, all.slice(0, most).map((r) => h('li', {}, h('b', {}, LINEAGES[r.lineage].name), ' ', list([
-      r.gains.length ? `is born with ${name(r.lineage, r.gains)}${r.loses.length ? `, not ${name(r.lineage, r.loses)}` : ''}` : '',
-      r.closes ? `${r.closes.name} closes${r.opens ? `, ${r.opens.name} opens` : ''}` : '',
-      r.favours ? `${r.favours.name} comes easily` : '',
-    ].filter(Boolean)), '.')), all.length > most ? h('li', {}, `And ${all.length - most} more ${all.length - most === 1 ? 'body plan changes' : 'body plans change'}.`) : null));
+      r.gains.length ? say(r.loses.length ? 'is born with {genes}, not {others}' : 'is born with {genes}', { genes: name(r.lineage, r.gains), others: name(r.lineage, r.loses) }) : '',
+      r.closes ? say(r.opens ? '{class} closes, {other} opens' : '{class} closes', { class: r.closes.name, other: r.opens?.name ?? '' }) : '',
+      r.favours ? say('{class} comes easily', { class: r.favours.name }) : '',
+    ].filter(Boolean)), '.')), all.length > most ? h('li', {}, say(all.length - most === 1 ? 'And one more body plan changes.' : 'And {n} more body plans change.', { n: all.length - most })) : null));
 }
 
 // --- the thing itself -----------------------------------------------------------------------------
@@ -194,7 +194,7 @@ export interface LineState {
 const mark = (s: Stop) => (s.when === 'now' ? 'here' : s.when);
 
 export class DnaLine {
-  readonly el = h('section', { class: 'line', 'aria-label': 'Your DNA line, from the first cell until today' });
+  readonly el = h('section', { class: 'line', 'aria-label': say('Your DNA line, from the first cell until today') });
   private readonly canvas = h('canvas', { 'aria-hidden': 'true' });
   private q!: Plan;
   private stops: Stop[] = [];
@@ -206,7 +206,7 @@ export class DnaLine {
 
   draw(s: LineState): void {
     const { line, picked } = s, W = this.el.clientWidth, H = this.el.clientHeight, q = (this.q = plan(W, H));
-    const list = (this.stops = stops(line, picked)), then = picked ? plus(line, picked) : line;
+    const row = (this.stops = stops(line, picked)), then = picked ? plus(line, picked) : line;
     const f = forecast(then), was = picked ? forecast(line)?.kin : undefined, kin = s.end === undefined ? f?.kin : s.end;
     this.pulse = picked ? TINT[familyOf(line.lineage, picked)] : null;
     this.ends = kin ? f?.legs.at(-1)?.lineage ?? null : null;
@@ -218,18 +218,18 @@ export class DnaLine {
     const n = (x: Family) => genesOf(whole(line)).filter((g) => g.family === x).length;
     const strongest = strands(whole(then), stageNo(line.lineage) + 1).filter((x) => x.strength > 0).slice(0, 2).map((x) => x.family), add = picked ? familyOf(line.lineage, picked) : null;
     fill(this.el, this.canvas,
-      list.map((x) => {
-        const a = q.at[x.lineage], L = LINEAGES[x.lineage], lost = x.when === 'lost', sub = x.when === 'now' && s.end === undefined ? 'You are here' : x.cls?.name ?? '';
+      row.map((x) => {
+        const a = q.at[x.lineage], L = LINEAGES[x.lineage], lost = x.when === 'lost', sub = x.when === 'now' && s.end === undefined ? say('You are here') : x.cls?.name ?? '';
         const words = [h('b', {}, L.name), h('small', {}, sub)], at = { left: `${a.x0 - 6}px`, top: `${a.y - q.amp - 5}px`, width: `${a.x1 - a.x0 - 2}px`, height: `${q.pitch - 3}px`, 'padding-top': `${q.amp * 2 + 7}px` };
         const cls = `stop ${mark(x)} ${x.stirs ? 'stirs' : ''} ${s.view === x.lineage && this.open ? 'open' : ''}`;
         return lost || !this.open ? h('div', { class: cls, style: at }, words)
-          : h('button', { type: 'button', class: cls, 'data-stage': x.lineage, 'aria-pressed': String(s.view === x.lineage), 'aria-label': `${L.name}, ${ago(STAGES[L.stage].from)}${x.born.length ? `, born with ${x.born.map((b) => mutation(x.lineage, b.id).name).join(' and ')}` : ''}${sub ? `, ${sub}` : ''}`, title: `${ago(STAGES[L.stage].from)}. Click to see its genes.`, style: at, onclick: () => this.open!(x.lineage) }, words);
+          : h('button', { type: 'button', class: cls, 'data-stage': x.lineage, 'aria-pressed': String(s.view === x.lineage), 'aria-label': `${L.name}, ${ago(STAGES[L.stage].from)}${x.born.length ? `, ${say('born with {genes}', { genes: list(x.born.map((b) => mutation(x.lineage, b.id).name)) })}` : ''}${sub ? `, ${sub}` : ''}`, title: `${ago(STAGES[L.stage].from)}. ${say('Click to see its genes.')}`, style: at, onclick: () => this.open!(x.lineage) }, words);
       }),
-      list.flatMap((x) => x.born.map((b, i) => h('i', { class: `gift ${mark(x)} ${x.stirs ? 'stirs' : ''}`, title: `${mutation(x.lineage, b.id).name}, from ${FAMILIES[b.family].name}`, style: { left: `${q.at[x.lineage].x0 + 12 + i * 23}px`, top: `${q.at[x.lineage].y}px`, '--f': HUE[b.family] } }, glyph(x.lineage, b.id)))),
+      row.flatMap((x) => x.born.map((b, i) => h('i', { class: `gift ${mark(x)} ${x.stirs ? 'stirs' : ''}`, title: say('{gene}, from {family}', { gene: mutation(x.lineage, b.id).name, family: FAMILIES[b.family].name }), style: { left: `${q.at[x.lineage].x0 + 12 + i * 23}px`, top: `${q.at[x.lineage].y}px`, '--f': HUE[b.family] } }, glyph(x.lineage, b.id)))),
       h('ul', { class: 'families', style: { top: `${q.pitch * 2 + 5}px`, width: `${q.cell * 3.5}px` } }, FAMILY_IDS.map((x) => h('li', { class: `${strongest.includes(x) ? 'top' : ''} ${n(x) || add === x ? '' : 'none'}`, title: `${FAMILIES[x].name}: ${FAMILIES[x].what}` }, chip(x), h('span', {}, FAMILIES[x].name), h('b', {}, n(x)), add === x ? h('em', {}, '+1') : null))),
       h('div', { class: 'today', style: { left: `${q.cell * 3.12}px`, height: `${q.pitch - 8}px`, width: `${q.width - q.cell * 3.12}px` } },
-        kin ? [h('p', {}, h('b', {}, kin.name), ' ', h('i', {}, kin.latin), was && was !== kin ? [' ', h('s', {}, was.name)] : null), s.end ? null : h('small', {}, `Where your line ends up if it goes all the way. ${kin.text}`)]
-          : s.end === null ? null : [h('p', {}, h('b', {}, 'Everything is still open')), h('small', {}, 'Your very first mutation already changes what your line can become, billions of years from now.')]));
+        kin ? [h('p', {}, h('b', {}, kin.name), ' ', h('i', {}, kin.latin), was && was !== kin ? [' ', h('s', {}, was.name)] : null), s.end ? null : h('small', {}, `${say('Where your line ends up if it goes all the way.')} ${kin.text}`)]
+          : s.end === null ? null : [h('p', {}, h('b', {}, say('Everything is still open'))), h('small', {}, say('Your very first mutation already changes what your line can become, billions of years from now.'))]));
   }
 
   /** Draws itself for as long as it is on the page. */

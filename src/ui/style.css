@@ -76,6 +76,10 @@ button { cursor: pointer; border: 0; background: none; }
 .title h1 { font-size: clamp(3.6rem, 2rem + 8vw, 8.2rem); font-stretch: 125%; font-weight: 700; line-height: 0.86; margin-left: -0.05em; }
 .title .lead > p { font-size: 1.12rem; line-height: 1.5; }
 .title .dim { font-size: 0.95rem !important; margin-top: -8px; }
+.langs { position: absolute; top: clamp(16px, 3vw, 44px); right: clamp(16px, 5vw, 72px); display: flex; padding: 0 5px; background: rgb(9 26 30 / 0.55); border-radius: 3px; zoom: var(--ui); }
+.langs button { padding: 7px 10px 5px; font-weight: 600; color: var(--soft); border-bottom: 3px solid transparent; }
+.langs button:hover { color: var(--paper); }
+.langs button[aria-pressed='true'] { color: var(--paper); border-color: var(--era); }
 .choices { display: flex; flex-wrap: wrap; gap: 10px; }
 summary { cursor: pointer; width: fit-content; font-weight: 600; padding: 3px 0; }
 details[open] { padding-bottom: 6px; }
@@ -113,7 +117,7 @@ input { accent-color: var(--paper); }
 
 /* Who stays behind when your line moves on. */
 .fates { margin-top: 26px; display: grid; gap: 10px; font-size: 1rem; line-height: 1.25; }
-.fates > p { color: var(--soft); }
+.fates > p, .passage .fates small { color: var(--paper); }
 .fates ul { list-style: none; display: grid; gap: 7px; }
 .fates li { display: flex; align-items: center; gap: 12px; }
 .fates .glyph { width: 34px; height: 34px; padding: 6px; border-radius: 50%; background: var(--f); color: var(--deep); flex: none; }
@@ -229,14 +233,14 @@ input { accent-color: var(--paper); }
 .web .text { flex: 1 1 0; }
 .ways { display: grid; gap: 6px; }
 .ways h2 { margin: 4px 0 2px; }
-.wayon { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 11px; align-items: center; padding: 8px 10px 9px 8px; border-radius: 4px; text-align: left; line-height: 1.25; background: rgb(180 200 197 / 0.08); }
+.wayon { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 3px 11px; align-items: center; padding: 8px 10px 9px 8px; border-radius: 4px; text-align: left; line-height: 1.25; background: rgb(180 200 197 / 0.08); }
 .wayon:hover { background: rgb(180 200 197 / 0.17); }
 .wayon.on { box-shadow: inset 3px 0 0 var(--good); }
-.wayon .bead { --r: 19px; box-shadow: 0 0 0 1.5px var(--mute); }
+.wayon .bead { --r: 19px; box-shadow: 0 0 0 1.5px var(--mute); grid-row: span 2; }
 .wayon.on .bead { background: var(--good); color: var(--deep); box-shadow: none; }
 .wayon b, .wayon small { display: block; }
 .wayon small { font-size: 0.82rem; color: var(--soft); }
-.wayon em { font-style: normal; font-size: 0.84rem; font-weight: 640; white-space: nowrap; color: var(--good); }
+.wayon em { grid-column: 2; font-style: normal; font-size: 0.84rem; font-weight: 640; white-space: nowrap; color: var(--good); }
 .picks { list-style: none; display: flex; flex-wrap: wrap; gap: 5px; }
 
 /* The whole line: a strip across the top. */
@@ -245,6 +249,7 @@ input { accent-color: var(--paper); }
 .stop { position: absolute; padding: 0 0 0 6px; border-radius: 4px; text-align: left; line-height: 1.18; font-size: 0.8rem; color: var(--soft); overflow: hidden; }
 .stop b, .stop small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stop small { font-size: 0.72rem; color: var(--mute); }
+:lang(it) .stop { font-stretch: 80%; }
 button.stop:hover { background: rgb(180 200 197 / 0.1); }
 .stop.open { background: rgb(180 200 197 / 0.14); box-shadow: inset 0 -2px 0 var(--paper); }
 .stop.past, .stop.here { color: var(--paper); }

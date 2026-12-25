@@ -1,5 +1,6 @@
 /** The tree of life that grows while you play: your own line, the species that split off from it, and those who lived beside it. */
-import { classOf } from './classes';
+import { later, say } from '../lang';
+import { CLASSES, classOf } from './classes';
 import { outlook, rankKin, whole, type Line } from './heritage';
 import { ALL_KIN, KIN, type Kin } from './kin';
 import { LINEAGES, type EndingId } from './lineages';
@@ -20,7 +21,7 @@ export interface Twig {
   from: number;
   /** One of yours, or one of those who lived beside you. */
   own: boolean;
-  /** As it was called on the map. */
+  /** What it was called on the map: see `named`. */
   name: string;
   /** How many great steps lay behind it when it began. */
   at: number;
@@ -36,10 +37,20 @@ export interface Twig {
   left?: Left;
 }
 
-export const FIRST = 'First line';
+export const FIRST = later('First line');
 /** When the tree begins, million years ago: a little before the first habitat. */
 export const DAWN = 4280;
 export const root = (): Twig => ({ id: 0, from: -1, own: true, name: FIRST, at: 0, lineage: 'luca', gene: null, since: DAWN, till: null, kin: null });
+
+/**
+ * What a species is called: by its class, or by the gene that set it apart. The tree, and so the save, holds what stands
+ * for that ("=fish.toothRows 2"), so that it reads right in any language.
+ */
+export function named(key: string): string {
+  const m = /^=(\w+)\.(\w+)( \d+)?$/.exec(key), l = m?.[1] as LineageId | undefined;
+  const it = l && l in TREES ? (CLASSES[l]!.find((c) => c.sign === m![2]) ?? TREES[l].nodes.find((n) => n.id === m![2])) : null;
+  return it ? `${say('{name} line', { name: it.name })}${m![3] ?? ''}` : say(key);
+}
 
 /** A new twig on the tree. */
 export function sprout(tree: Twig[], t: Pick<Twig, 'from' | 'own' | 'name' | 'at' | 'lineage' | 'gene' | 'since'>): Twig {

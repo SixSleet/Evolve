@@ -2,8 +2,9 @@
  * A habitat seen from above. Species live in places, spread, fight over them, starve when they are too many, and
  * change. You guide one of them: whole groups at a time, never a single body. Real time, and it can be paused.
  */
+import { later } from '../../lang';
 import { Rng } from '../../core/rng';
-import { FIRST, sprout, twig } from '../branches';
+import { FIRST, named, sprout, twig } from '../branches';
 import { layoutOf, MAPS, wrap, type Layout } from '../layout';
 import { LINEAGES, type Transition } from '../lineages';
 import { FIND, SPOILS, startOf, yearOf, type Run } from '../run';
@@ -104,7 +105,7 @@ export const SIGHT = 58;
 export const GATE = { n: 16, secs: 30 };
 /** A rival that holds this share of the map for so many seconds does not stay one species. */
 export const SPLIT = { share: 0.6, secs: 28 };
-const NAMES = ['Red clan', 'Violet clan', 'Amber clan'];
+const NAMES = later(['Red clan', 'Violet clan', 'Amber clan']);
 /** Colours that species of yours can have. */
 const LOOKS = [0, 5, 6];
 
@@ -675,7 +676,7 @@ export class Realm {
     const rivals = this.clades.filter((c) => c.side === 'rival'), last = run.path[at - 1], from = Math.min(before, last ? yearOf({ path: run.path.slice(0, at - 1), ending: null, ...last }) : before);
     rivals.forEach((c, k) => {
       // They went their own way while millions of years went by, one after the other.
-      if (c.twig < 0) c.twig = sprout(run.tree, { from: run.twig, own: false, name: c.name, at, lineage: c.lineage, gene: null, since: begin + ((from - begin) * (rivals.length - k)) / (rivals.length + 1) }).id;
+      if (c.twig < 0) c.twig = sprout(run.tree, { from: run.twig, own: false, name: c.key, at, lineage: c.lineage, gene: null, since: begin + ((from - begin) * (rivals.length - k)) / (rivals.length + 1) }).id;
     });
   }
 
@@ -707,7 +708,7 @@ export class Realm {
       units: this.units.filter((u) => !u.dead).map((u) => [u.c, u.at, r1(u.x), r1(u.z), Math.round(u.hp * 100) / 100, Number(u.go), u.band, r1(u.tx), r1(u.tz)]),
       clades: this.clades.map((c) => ({
         genome: c.run.genome, letters: c.run.letters, points: c.run.points, due: c.due, turn: c.turn, gone: c.gone, births: c.births, fallen: c.fallen, felled: c.felled, twig: c.twig,
-        ...(c.side === 'you' && { own: { name: c.name, look: c.look, aim: c.run.aim } }),
+        ...(c.side === 'you' && { own: { name: c.key, look: c.look, aim: c.run.aim } }),
       })),
       lead: this.lead, gate: null, gates: [...this.gates].map(([c, g]) => ({ c, place: g.place, road: g.road.id, held: g.held })), turns: this.turns.freeze(),
     };
@@ -734,7 +735,7 @@ export class Realm {
       const c = this.clades[i]!;
       if (c.side === 'you') {
         c.run = line(k, i);
-        if (k.own) Object.assign(c, { name: k.own.name, look: k.own.look });
+        if (k.own) Object.assign(c, { name: named(k.own.name), key: k.own.name, look: k.own.look });
       }
       c.twig = c.side === 'you' ? c.run.twig : (k.twig ?? -1);
       if (c.side === 'rival') Object.assign(c.run, { genome: [...k.genome], letters: [...k.letters], points: k.points });
@@ -806,7 +807,7 @@ export class Realm {
     const leave = new Set(own.filter((p) => this.apart(p, b) < this.apart(p, a)).map((p) => p.i));
     Object.assign(into, { gone: false, due: 0, turn: c.turn, rush: 0, tight: 0, run: { ...c.run, seed: c.run.seed * 3 + into.i, genome: [...c.run.genome], letters: [...c.run.letters], points: c.run.points >> 1 } });
     into.ready.clear();
-    into.twig = c.twig < 0 ? -1 : sprout(c.run.tree, { from: c.twig, own: false, name: into.name, at: c.run.path.length, lineage: c.lineage, gene: null, since: this.year }).id;
+    into.twig = c.twig < 0 ? -1 : sprout(c.run.tree, { from: c.twig, own: false, name: into.key, at: c.run.path.length, lineage: c.lineage, gene: null, since: this.year }).id;
     for (const u of this.units) {
       if (u.c === c.i && leave.has(u.at)) [u.c, u.foe] = [into.i, null];
       else if (u.foe?.c === c.i) u.foe = null;

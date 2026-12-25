@@ -371,6 +371,19 @@ from the first cell to today, through all twelve body plans. Where roads part, t
 copied. Coloured base pairs are genes, beads are what a body plan inherits. `src/ui/line.ts` works it out and
 paints it, together with the sentences about what a mutation changes later on.
 
+## Languages
+
+English and Italian, and room for more. The English text in the code is the key, `src/lang/it.ts` is the table to Italian, and it is only
+loaded when it is needed. The game starts in the language of the browser. A choice on the title page or in the settings is kept, and
+starts the page over, after the life that is being lived has been saved.
+
+- **Sentences are translated whole**, with gaps for names and numbers. Italian melts prepositions and articles into one word, so places
+  carry their article in the table ("la|Fonte tiepida") and a sentence can ask for "{in:place}" to get "nella fonte tiepida".
+- **Species names are saved without a language**: `=fish.toothRows 2` is "Teeth without end line 2" in one and "Linea Denti senza fine 2" in the
+  other. In Italian every species name is feminine, so that all the sentences about them hold.
+- **Nothing is left out by accident.** A test reads every text that the code hands to the language module, in any file, and fails when one
+  has no translation or loses a gap. The browser test walks through all pages and habitats in Italian and looks for English words.
+
 ## Testing
 
 - Unit tests for the web of DNA, the lineages, heritage, saving, and every rule of the map: places, births, hunger, fights,
@@ -383,4 +396,5 @@ paints it, together with the sentences about what a mutation changes later on.
 - The heritage is measured on hundreds of random lines: none gets stuck, and early genes change
   what comes later in most of them.
 - A browser test plays the built game with a real mouse and keyboard: sending groups in every way there is, moving the map, genes from the
-  cards and in the web, goals, powers, events, saving, a great step, losing, an ending, every lineage in its habitat, and four sizes of window.
+  cards and in the web, goals, powers, events, saving, a great step, losing, an ending, every lineage in its habitat, all of it once
+  more in Italian, and four sizes of window in both languages.

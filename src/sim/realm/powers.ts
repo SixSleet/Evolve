@@ -1,4 +1,5 @@
 /** What a species can do at a moment of your choice. Every power comes from one gene and stands for something living relatives do. */
+import { say, told } from '../../lang';
 import type { LineageId } from '../trees';
 import type { Clade } from './clade';
 import type { Realm } from './realm';
@@ -48,7 +49,7 @@ const POWERS: Record<LineageId, Entry[]> = {
 /** What a gene lets its species do, if it does. */
 export function powerOf(lineage: LineageId, gene: string): Power | null {
   const e = POWERS[lineage].find(([id]) => id === gene);
-  return e ? { id: e[0], kind: e[1], icon: e[2], label: e[3], ...KIND[e[1]] } : null;
+  return e ? { id: e[0], kind: e[1], icon: e[2], label: say(e[3]), ...told(KIND[e[1]], 'text') } : null;
 }
 /** Everything a species can do, in the order in which its genes came. */
 export function powersOf(lineage: LineageId, genome: readonly string[]): Power[] {

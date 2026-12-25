@@ -3,6 +3,7 @@ import { Sound } from '../audio/sound';
 import { setHaste } from '../core/breath';
 import { globals } from '../gfx/globals';
 import { Pipeline, type FrameInput } from '../gfx/pipeline';
+import { many, say, small, speak, the } from '../lang';
 import { familyOf } from '../sim/heritage';
 import { found, remember } from '../sim/kin';
 import { prune } from '../sim/branches';
@@ -11,7 +12,6 @@ import { LINEAGES, type Transition } from '../sim/lineages';
 import { goalAhead, offers, type Offer } from '../sim/offers';
 import { bot, play, type Bot } from '../sim/realm/bot';
 import { bodyOf } from '../sim/realm/clade';
-import { inText } from '../sim/realm/places';
 import { part, settle, type Fate } from '../sim/realm/legacy';
 import { powerOf, type Power } from '../sim/realm/powers';
 import { Realm, type News } from '../sim/realm/realm';
@@ -28,7 +28,6 @@ import * as screens from '../ui/screens';
 import { TreePage } from '../ui/tree';
 import { builtIn, PRESETS, qualityOf, restore, settingsPage, type Settings } from '../ui/settings';
 import { WebScreen } from '../ui/web/screen';
-import { many } from '../ui/web/words';
 import { createRealmView } from '../view/realm';
 import { FAR, MapCamera } from '../view/realm/map-camera';
 import type { RealmScene } from '../view/realm/scene';
@@ -52,7 +51,7 @@ const GIFT = 3;
 const OPENING = 21, PLAYING = 98;
 const RATES = [1, 2, 4];
 /** Splitting off works like a power: it asks for one of your places. */
-const SPLIT: Power = { id: 'split', kind: 'sense', label: 'Split off', icon: 'sense', text: '', wait: 0, on: 'place' };
+const SPLIT: Power = { id: 'split', kind: 'sense', label: say('Split off'), icon: 'sense', text: '', wait: 0, on: 'place' };
 /** Storage can be missing or forbidden, for example inside a sandboxed frame. The game then runs without saving. */
 const store: Store = (() => {
   try {
@@ -223,7 +222,7 @@ export class Game implements Hands {
   /** What is being drawn right now, in words. */
   private drawing = (): string => {
     const { width: w, height: h, unaided } = this.pipeline, { rate } = this.meter;
-    return `Drawing ${w} × ${h} pixels${rate ? ` at ${Math.round(rate)} ${Math.round(rate) === 1 ? 'frame' : 'frames'} per second` : ''}.${unaided ? ' Your browser is not using your graphics card. Turn on hardware acceleration in the browser settings, then reload.' : ''}`;
+    return `${say(!rate ? 'Drawing {w} × {h} pixels.' : Math.round(rate) === 1 ? 'Drawing {w} × {h} pixels at one frame per second.' : 'Drawing {w} × {h} pixels at {rate} frames per second.', { w, h, rate: Math.round(rate) })}${unaided ? ` ${say('Your browser is not using your graphics card. Turn on hardware acceleration in the browser settings, then reload.')}` : ''}`;
   };
   private openSettings(back: () => void): void {
     store.removeItem(EASED);
@@ -232,7 +231,7 @@ export class Game implements Hands {
       back();
     };
     this.resume = done;
-    this.page = settingsPage({ settings: this.settings, changed: this.applySettings, drawing: this.drawing, back: done });
+    this.page = settingsPage({ settings: this.settings, changed: this.applySettings, drawing: this.drawing, back: done, speak: (l) => { this.keep(); speak(l); } });
     this.show(this.page, false);
   }
   private page: ReturnType<typeof settingsPage> | null = null;
@@ -260,7 +259,7 @@ export class Game implements Hands {
     this.page?.tick();
     if (this.meter.slow && !this.hinted && this.mode === 'play') {
       this.hinted = true;
-      this.hud.note('This runs slowly here. A lower resolution or simpler shadows help most.', 'var(--bad)', 14, { label: 'Settings', run: () => this.pause('settings') });
+      this.hud.note(say('This runs slowly here. A lower resolution or simpler shadows help most.'), 'var(--bad)', 14, { label: say('Settings'), run: () => this.pause('settings') });
     }
   }
   private hinted = false;
@@ -349,8 +348,8 @@ export class Game implements Hands {
   }
 
   private warning(): string | null {
-    if (this.pipeline.unaided) return 'Your browser draws this without your graphics card, so it will be slow. Turn on hardware acceleration in the browser settings, then reload.';
-    return store.getItem(EASED) ? 'The graphics card gave up at the last settings, so the picture is simpler now. You can change it in the settings.' : null;
+    if (this.pipeline.unaided) return say('Your browser draws this without your graphics card, so it will be slow. Turn on hardware acceleration in the browser settings, then reload.');
+    return store.getItem(EASED) ? say('The graphics card gave up at the last settings, so the picture is simpler now. You can change it in the settings.') : null;
   }
   private titlePage = (): void => {
     const saved = load(store);
@@ -443,7 +442,7 @@ export class Game implements Hands {
     const r = this.realm, { run } = r.you;
     if (run.points < o.steps) {
       this.sound.giveBack();
-      return this.hud.note(`${mutation(run.lineage, o.id).name} takes ${many(o.steps, 'mutation')}. You need ${o.steps - run.points} more.`, 'var(--dna)', 3.5);
+      return this.hud.note(say('{gene} takes {mutations}. You need {n} more.', { gene: mutation(run.lineage, o.id).name, mutations: many(o.steps, 'mutation'), n: o.steps - run.points }), 'var(--dna)', 3.5);
     }
     if (r.mutate(r.you, o.id)) this.deeds.cards++;
   }
@@ -506,7 +505,7 @@ export class Game implements Hands {
     if (orders.places.size === 1) return this.partAt([...orders.places][0]!);
     orders.aiming = orders.aiming === SPLIT ? null : SPLIT;
     this.sound.tick();
-    if (orders.aiming) this.hud.note(r.places.some((p) => !whyNot(r, p.i)) ? 'Click one of your places. Whoever lives there becomes a species of their own.' : whyNot(r, most(r))!, 'var(--dna)', 5);
+    if (orders.aiming) this.hud.note(r.places.some((p) => !whyNot(r, p.i)) ? say('Click one of your places. Whoever lives there becomes a species of their own.') : whyNot(r, most(r))!, 'var(--dna)', 5);
   }
   private partAt(place: number): void {
     const r = this.realm, no = whyNot(r, place);
@@ -525,10 +524,10 @@ export class Game implements Hands {
     if (this.mode !== 'play' || !c) return;
     if (short > 0) {
       this.sound.giveBack();
-      return this.hud.note(`${mutation(c.lineage, s.id).name} takes ${many(s.steps.length, 'mutation')}. You need ${short} more.`, 'var(--dna)', 3.5);
+      return this.hud.note(say('{gene} takes {mutations}. You need {n} more.', { gene: mutation(c.lineage, s.id).name, mutations: many(s.steps.length, 'mutation'), n: short }), 'var(--dna)', 3.5);
     }
     if (!r.branch(place, s)) {
-      this.hud.note(whyNot(r, place) ?? 'That is not possible right now.', 'var(--gold)', 5);
+      this.hud.note(whyNot(r, place) ?? say('That is not possible right now.'), 'var(--gold)', 5);
       return this.hud.stay();
     }
     this.deeds.parted++;
@@ -680,7 +679,7 @@ export class Game implements Hands {
   /** The tree of life, and back to where it was opened. */
   private showTree(run: Run, back: () => void): void {
     this.resume = back;
-    this.show(new TreePage(run, { back, back_: run.ending ? 'Back to the end of your line' : this.realm?.you.run === run ? 'Back to the map' : 'Back', lead: (id) => this.leadOn(run, id) }).el, false);
+    this.show(new TreePage(run, { back, back_: say(run.ending ? 'Back to the end of your line' : this.realm?.you.run === run ? 'Back to the map' : 'Back'), lead: (id) => this.leadOn(run, id) }).el, false);
   }
   /** Goes on with another species of yours, from where it was left. */
   private leadOn(run: Run, id: number): void {
@@ -719,7 +718,7 @@ export class Game implements Hands {
     save(run, store);
     const again = () => void this.begin(run);
     this.show(screens.lost({
-      run, gift: GIFT, times: run.deaths, by: top && r.held(top.i) ? `The ${top.name} lives in ${many(r.held(top.i), 'place')} now.` : 'None of you were left to multiply.', again,
+      run, gift: GIFT, times: run.deaths, by: top && r.held(top.i) ? say('The {name} lives in {places} now.', { name: top.name, places: many(r.held(top.i), 'place') }) : say('None of you were left to multiply.'), again,
       easier: run.deaths > 1 && this.settings.rivals !== 'calm' ? () => {
         this.settings.rivals = 'calm';
         this.applySettings();
@@ -891,14 +890,14 @@ export class Game implements Hands {
     const left = (r.you.ready.get(p.id) ?? 0) - r.time;
     if (left > 0) {
       this.sound.giveBack();
-      return this.hud.note(`${p.label}: ready again in ${Math.ceil(left)} seconds.`, 'var(--gold)', 2.5);
+      return this.hud.note(say('{power}: ready again in {n} seconds.', { power: p.label, n: Math.ceil(left) }), 'var(--gold)', 2.5);
     }
     if (p.on === 'all') return this.useOn(p.id, -1);
     // With one place picked there is nothing to ask.
     if (orders.places.size === 1) return this.useOn(p.id, [...orders.places][0]!);
     orders.aiming = orders.aiming?.id === p.id ? null : p;
     this.sound.tick();
-    if (orders.aiming) this.hud.note(`${p.label}: click one of your places.`, 'var(--gold)', 4);
+    if (orders.aiming) this.hud.note(say('{power}: click one of your places.', { power: p.label }), 'var(--gold)', 4);
   }
   private useOn(id: string, place: number): void {
     const r = this.realm, p = r.you.powers.find((q) => q.id === id);
@@ -906,14 +905,14 @@ export class Game implements Hands {
     if (r.use(r.you, id, place)) this.deeds.powers++;
     else {
       this.sound.giveBack();
-      this.hud.note({ rush: 'Nobody is on the way right now.', poison: 'It only works where some of you live next to enemies.', strike: 'It only works where some of you live next to enemies.', hold: 'None of you live there.', feed: 'None of you live there.', sense: '', shoal: '' }[p.kind], 'var(--gold)', 3.5);
+      this.hud.note(say({ rush: 'Nobody is on the way right now.', poison: 'It only works where some of you live next to enemies.', strike: 'It only works where some of you live next to enemies.', hold: 'None of you live there.', feed: 'None of you live there.', sense: '', shoal: '' }[p.kind]), 'var(--gold)', 3.5);
     }
   }
 
   // ── What happens ───────────────────────────────────────────────────────
 
   private on(n: News): void {
-    const r = this.realm, { hud, sound } = this, name = (c: number) => `the ${r.clades[c]!.name}`, near = (p: number) => ({ label: 'Show', run: () => this.cam.fly(r.places[p]!.x, r.places[p]!.z, Math.min(this.cam.dist, 46)) });
+    const r = this.realm, { hud, sound } = this, name = (c: number) => r.clades[c]!.name, near = (p: number) => ({ label: say('Show'), run: () => this.cam.fly(r.places[p]!.x, r.places[p]!.z, Math.min(this.cam.dist, 46)) });
     switch (n.t) {
       case 'born':
         if (r.mine(n.u.c) && this.time - this.lastBirth > 0.9 && this.near(n.u)) {
@@ -931,7 +930,7 @@ export class Game implements Hands {
         if (r.mine(n.by)) sound.claim(r.ours);
         else if (r.mine(n.from)) {
           sound.hurt(0.6);
-          hud.note(`${cap(name(n.by))} took ${inText(r.places[n.place]!.name)} from you.`, sideOf(r, n.by).css, 6, near(n.place));
+          hud.note(say('The {name} took {place} from you.', { name: name(n.by), place: the(r.places[n.place]!.name) }), sideOf(r, n.by).css, 6, near(n.place));
         }
         return;
       case 'found': return;
@@ -948,37 +947,37 @@ export class Game implements Hands {
         if (r.mine(n.c)) {
           sound.death();
           if (n.lead !== undefined) this.led();
-          return hud.celebrate({ sign: icon('bite'), name: `The ${r.clades[n.c]!.name} has died out`, text: n.lead !== undefined ? `You go on with the ${r.clades[n.lead]!.name}. That is what a second species is for.` : 'Its branch in your tree of life ends here.', ink: sideOf(r, n.c).css }, 7);
+          return hud.celebrate({ sign: icon('bite'), name: say('The {name} has died out', { name: name(n.c) }), text: n.lead !== undefined ? say('You go on with the {name}. That is what a second species is for.', { name: name(n.lead) }) : say('Its branch in your tree of life ends here.'), ink: sideOf(r, n.c).css }, 7);
         }
         sound.felled();
         const more = r.clades.some((c) => c.side === 'rival' && !c.gone);
-        return hud.celebrate({ sign: icon('bite'), name: `The ${r.clades[n.c]!.name} has died out`, text: `You take up the DNA they leave behind: 3 mutations.${more ? '' : ' Nobody is left to stop you.'}`, ink: sideOf(r, n.c).css }, 6);
+        return hud.celebrate({ sign: icon('bite'), name: say('The {name} has died out', { name: name(n.c) }), text: `${say('You take up the DNA they leave behind: 3 mutations.')}${more ? '' : ` ${say('Nobody is left to stop you.')}`}`, ink: sideOf(r, n.c).css }, 6);
       }
       case 'branched': {
         const c = r.clades[n.into]!, l = c.lineage;
         sound.discover();
         hud.deal();
         this.keep();
-        return hud.celebrate({ sign: glyph(l, n.gene), name: `A new species: the ${c.name}`, text: `${mutation(l, n.gene).name} sets it apart. You lead both: touch one of its places to see its genes.`, ink: sideOf(r, n.into).css }, 7);
+        return hud.celebrate({ sign: glyph(l, n.gene), name: say('A new species: the {name}', { name: c.name }), text: say('{gene} sets it apart. You lead both: touch one of its places to see its genes.', { gene: mutation(l, n.gene).name }), ink: sideOf(r, n.into).css }, 7);
       }
       case 'split':
         sound.news();
-        return hud.note(`${cap(name(n.c))} lives too far apart to stay one species: ${name(n.into)} goes its own way now.`, sideOf(r, n.into).css, 9);
+        return hud.note(say('The {name} lives too far apart to stay one species: the {other} goes its own way now.', { name: name(n.c), other: name(n.into) }), sideOf(r, n.into).css, 9);
       case 'gate': return this.lookAhead();
       case 'turn': return this.turned(n.turn, n.state);
       case 'hunter': {
         const { hunter: h } = n;
         if (n.what === 'comes') {
           sound.warn();
-          return hud.note(`${cap(h.kind.name)} is coming to ${inText(r.places[h.at]!.name)}.`, 'var(--bad)', 8, near(h.at));
+          return hud.note(say('{hunter} is coming to {place}.', { hunter: cap(h.kind.name), place: the(r.places[h.at]!.name) }), 'var(--bad)', 8, near(h.at));
         }
         sound.felled();
-        if (n.by !== undefined && r.mine(n.by)) hud.celebrate({ sign: icon('bite'), name: `You brought down ${h.kind.name}`, text: 'There is enough of it for everyone.', ink: 'var(--gold)' }, 4.5);
+        if (n.by !== undefined && r.mine(n.by)) hud.celebrate({ sign: icon('bite'), name: say('You brought down {hunter}', { hunter: h.kind.name }), text: say('There is enough of it for everyone.'), ink: 'var(--gold)' }, 4.5);
         return;
       }
       case 'power': {
         if (r.mine(n.c)) sound.use(({ rush: 'dash', poison: 'cloud', strike: 'stun', hold: 'pull', feed: 'reel', sense: 'reel', shoal: 'dash' } as const)[n.power.kind]);
-        else if (n.place >= 0 && r.our[n.place]) hud.note(`${cap(name(n.c))} used ${n.power.label.toLowerCase()} in ${inText(r.places[n.place]!.name)}.`, sideOf(r, n.c).css, 5, near(n.place));
+        else if (n.place >= 0 && r.our[n.place]) hud.note(say('The {name} used {power} in {place}.', { name: name(n.c), power: small(n.power.label), place: the(r.places[n.place]!.name) }), sideOf(r, n.c).css, 5, near(n.place));
         return;
       }
       case 'leap': return this.crossOver(n.road);
@@ -993,7 +992,7 @@ export class Game implements Hands {
   private rival(c: number, ids: readonly string[]): void {
     const r = this.realm, k = r.clades[c]!, p = ids.map((id) => powerOf(k.lineage, id)).find(Boolean);
     if (!p || !r.places.some((q) => r.seen[q.i] && r.n[c]![q.i])) return;
-    this.hud.note(`The ${k.name} has a new power: ${p.label.toLowerCase()} (${mutation(k.lineage, p.id).name.toLowerCase()}).`, sideOf(r, c).css, 5.5);
+    this.hud.note(say('The {name} has a new power: {power} ({gene}).', { name: k.name, power: small(p.label), gene: small(mutation(k.lineage, p.id).name) }), sideOf(r, c).css, 5.5);
   }
   private turned(t: Turn, state: Turn['state']): void {
     const r = this.realm, k = t.kind;
@@ -1002,7 +1001,7 @@ export class Game implements Hands {
       else this.sound.warn();
       this.hud.alarm(t);
     } else if (state === 'on' && k.id === 'eruption') this.sound.jet(true, Math.max(0, 1 - r.apart(t, { x: this.cam.at.x, z: this.cam.at.z }) / 90));
-    else if (state === 'over' && t.felt && k.omen === 'bad' && t.places.some((p) => r.our[p]! > 0)) this.hud.note(`You have come through: ${k.name.replace(/^./, (c) => c.toLowerCase())}.`, 'var(--good)', 4);
+    else if (state === 'over' && t.felt && k.omen === 'bad' && t.places.some((p) => r.our[p]! > 0)) this.hud.note(say('You have come through: {what}.', { what: small(k.name) }), 'var(--good)', 4);
   }
   /** Others on their way to one of your places. */
   private watch(): void {
@@ -1012,7 +1011,7 @@ export class Game implements Hands {
       this.warned.add(b.id);
       this.sound.warn();
       const p = r.places[b.to]!, n = r.our[b.to]!;
-      this.hud.note(`${b.n} of the ${r.clades[b.c]!.name} are heading for ${inText(p.name)}, where ${n > 1 ? `${n} of you live` : n ? 'one of you lives' : 'nobody of yours is left'}.`, sideOf(r, b.c).css, 7, { label: 'Show', run: () => this.cam.fly(p.x, p.z, Math.min(this.cam.dist, 52)) });
+      this.hud.note(say(n > 1 ? '{n} of the {name} are heading for {place}, where {own} of you live.' : n ? '{n} of the {name} are heading for {place}, where one of you lives.' : '{n} of the {name} are heading for {place}, where nobody of yours is left.', { n: b.n, name: r.clades[b.c]!.name, place: the(p.name), own: n }), sideOf(r, b.c).css, 7, { label: say('Show'), run: () => this.cam.fly(p.x, p.z, Math.min(this.cam.dist, 52)) });
     }
   }
 

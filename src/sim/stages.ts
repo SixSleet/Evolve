@@ -1,5 +1,6 @@
 import type { Ground } from '../core/heightfield';
 import * as fields from '../env/fields';
+import { told } from '../lang';
 
 export type StageId = 'vent' | 'mat' | 'sand' | 'seafloor' | 'cambrian' | 'reef' | 'delta';
 
@@ -20,7 +21,7 @@ export interface Stage {
   ground: () => Ground;
 }
 
-const list: Stage[] = [
+const list = ([
   {
     id: 'vent', index: 1, title: 'First cells', place: 'Alkaline hydrothermal vent, ocean floor', from: 4200, to: 3500, micro: true, ceiling: 78,
     crisis: 'Hydrogen from the vent is the only fuel there is. The plumes wander, the fluid scalds, and there are viruses.',
@@ -56,7 +57,7 @@ const list: Stage[] = [
     crisis: 'Warm shallow water runs out of oxygen. Above it is air with nobody in it.',
     ground: fields.deltaField,
   },
-];
+] satisfies Stage[]).map((s): Stage => told<Stage>(s, 'title', 'place', 'crisis'));
 
 export const STAGES = Object.fromEntries(list.map((s) => [s.id, s])) as Record<StageId, Stage>;
 export const STAGE_LIST: readonly Stage[] = list;

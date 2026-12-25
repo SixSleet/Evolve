@@ -6,6 +6,7 @@
  * Every body plan sits in a flower of rings. A ring is a circuit of six letters with genes around it. Between the
  * rings three arms lead away, one for each class: to the next body plan, or to something alive today.
  */
+import { say } from '../../lang';
 import { CLASSES, type Class } from '../classes';
 import { familyOf, ROOTS, type Family } from '../families';
 import { pathTo, type Mutation } from '../genome';
@@ -46,9 +47,9 @@ export interface Web {
 export const SIZE: Record<Tier, number> = { letter: 10, gene: 23, class: 34, form: 64, end: 42 };
 /** What rings are about. Around every body plan they lie in the same order. */
 export const THEMES: { name: string; families: [Family, Family, Family] }[] = [
-  { name: 'Senses, movement and weapons', families: ['sense', 'move', 'hunt'] },
-  { name: 'Energy, stores and growth', families: ['power', 'store', 'copy'] },
-  { name: 'Protection and togetherness', families: ['cover', 'guard', 'bond'] },
+  { name: say('Senses, movement and weapons'), families: ['sense', 'move', 'hunt'] },
+  { name: say('Energy, stores and growth'), families: ['power', 'store', 'copy'] },
+  { name: say('Protection and togetherness'), families: ['cover', 'guard', 'bond'] },
 ];
 
 /**

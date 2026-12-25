@@ -569,11 +569,87 @@ const JOBS = {
     await p.end();
   },
 
+  /** The same game in Italian: every page and every habitat, without a word of English on them. */
+  async italian() {
+    const p = await open('italian', { store: { 'evolve.lang.v1': 'it' } }), { page, get, until, press } = p;
+    const clean = async (where) => {
+      const left = await get(() => {
+        const root = document.getElementById('app').cloneNode(true);
+        root.querySelectorAll('.langs, option[lang]').forEach((e) => e.remove());
+        const texts = [...root.querySelectorAll('*')].flatMap((e) => [...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data), ...['title', 'aria-label', 'placeholder'].map((a) => e.getAttribute(a) ?? '')]);
+        return [...new Set([...texts.filter((t) => /\b(the|of|your?|and|with|are|is|they|this|from|here|has|have|to)\b/i.test(t) || /\{\w+\}|\b(undefined|NaN|null)\b/.test(t)), ...window.__missing])];
+      });
+      say(!left.length, `${where} is all Italian`, left.slice(0, 4).join(' | '));
+    };
+    const speaks = async (l, how) => {
+      await Promise.all([page.waitForEvent('load'), how()]);
+      await page.waitForFunction(() => window.__game?.view && window.__game.realm, null, { timeout: 90000 });
+      say(await get((l) => document.documentElement.lang === l, l), `the page is in ${l}`);
+    };
+    say(await get(() => document.documentElement.lang === 'it'), 'the chosen language is used');
+    await clean('the title');
+    await press('button', 'Comincia');
+    say(await until(() => window.__game.mode === 'play'), 'a new life begins');
+    await until(() => document.querySelector('.m-coachline').textContent.length > 10);
+    await clean('the first habitat');
+    await press('.m-gene.can');
+    await p.pass(3);
+    const genes = await get(() => window.__game.run.genome.join());
+    say(genes.length > 0, 'a gene is taken');
+    await page.keyboard.press('g');
+    say(await until(() => /Il tuo DNA/.test(document.querySelector('.overlay').textContent) && !!window.__game.box), 'the web opens');
+    await p.wait(500);
+    await clean('the web');
+    await press('.overlay button', 'Indietro');
+    await until(() => window.__game.mode === 'play');
+    await page.keyboard.press('Escape');
+    say(await until(() => /Riprendi/.test(document.querySelector('.overlay').textContent)), 'the menu opens');
+    await clean('the menu');
+    await press('.overlay button', 'Impostazioni');
+    await until(() => /Risoluzione/.test(document.querySelector('.overlay').textContent));
+    await p.wait(1200);
+    await clean('the settings page');
+    // Another language starts the page over. The life that is being lived goes on.
+    await speaks('en', () => page.selectOption('.choosing select:has(option[lang])', 'en'));
+    say(await get(() => /Continue as LUCA/.test(document.querySelector('.title').textContent)), 'English is back, and the life is still there');
+    await speaks('it', () => press('.langs button', 'Italiano'));
+    await press('button', 'Continua come LUCA');
+    say(await until((had) => window.__game.mode === 'play' && window.__game.run.genome.join() === had, genes), 'it goes on with the same genes');
+
+    for (const l of ['archaeon', 'cyano', 'protist', 'alga', 'animal', 'chordate', 'arthropod', 'fish', 'scorpion', 'tetrapod', 'arachnid']) {
+      await get((l) => window.__game.skipTo(l, []), l);
+      await until((l) => window.__game.mode === 'play' && window.__game.run.lineage === l, l, 90000);
+      await get(() => void (window.__game.auto = true));
+      for (let k = 0; k < 6; k++) {
+        await p.pass(9);
+        await get(() => { const g = window.__game, r = g.realm, at = r.n[0].findIndex(Boolean); g.orders.clear(); if (at >= 0) g.orders.places.add(at); });
+        await p.wait(250);
+      }
+      await clean(l);
+      await p.shot(l);
+      await get(() => void (window.__game.auto = false));
+    }
+    await get(() => {
+      const g = window.__game;
+      for (const u of g.realm.units) if (u.c === 0) u.dead = true;
+      for (let t = 0; t < 1 && g.mode === 'play'; t += 0.1) g.advance(0.1);
+    });
+    say(await until(() => /Prosegui con loro/.test(document.querySelector('.overlay').textContent)), 'the end of a species is told');
+    await clean('its page');
+    await press('.overlay button', 'Prosegui con loro');
+    await until(() => window.__game.mode === 'play');
+    await page.keyboard.press('t');
+    say(await until(() => /albero/i.test(document.querySelector('.overlay').textContent)), 'the tree of life opens');
+    await clean('the tree of life');
+    await p.shot('tree');
+    await p.end();
+  },
+
   /** Panels never lie on top of each other, whatever the window. */
   async sizes() {
-    for (const [w, h] of [[1100, 620], [1280, 720], [1920, 1080], [2560, 1080]]) {
-      const p = await open(`size${w}`, { w, h }), { get, until, press } = p;
-      await press('button', 'Begin');
+    for (const l of ['en', 'it']) for (const [w, h] of [[1100, 620], [1280, 720], [1920, 1080], [2560, 1080]]) {
+      const p = await open(`size${w}${l}`, { w, h, store: { 'evolve.lang.v1': l } }), { get, until, press } = p;
+      await press('.title .go');
       await until(() => window.__game.mode === 'play');
       await p.pass(4);
       await p.wait(700);
@@ -583,7 +659,7 @@ const JOBS = {
         all.forEach(([q, a], i) => all.slice(i + 1).forEach(([s, b]) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1 && bad.push(`${q} on ${s}`)));
         return bad;
       });
-      say(!hit.length, `${w} by ${h}: every panel has its own room`, hit.join(', '));
+      say(!hit.length, `${w} by ${h}, ${l}: every panel has its own room`, hit.join(', '));
       await p.shot('play');
       await p.end();
     }

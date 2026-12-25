@@ -1,4 +1,5 @@
 /** What the web says about its spots. */
+import { num, say } from '../../lang';
 import type { Mutation } from '../../sim/genome';
 import type { Lineage } from '../../sim/lineages';
 import { TRAIT_LABEL, type TraitKey, type Traits } from '../../sim/traits';
@@ -6,12 +7,10 @@ import type { Letter } from '../../sim/web/letters';
 import { h } from '../dom';
 
 export const KIND: Record<Mutation['kind'], string> = {
-  point: 'Point mutation', duplication: 'Gene duplication', regulatory: 'Change in a gene switch', loss: 'Gene loss', transfer: 'Gene picked up from a neighbour', symbiosis: 'Living partner taken in', genome: 'Whole genome copied',
+  point: say('Point mutation'), duplication: say('Gene duplication'), regulatory: say('Change in a gene switch'), loss: say('Gene loss'), transfer: say('Gene picked up from a neighbour'), symbiosis: say('Living partner taken in'), genome: say('Whole genome copied'),
 };
 const SHARE = new Set<TraitKey>(['armour', 'stealth', 'immunity', 'shade', 'support', 'skin', 'swim', 'oxygen']);
 export const upper = (s: string): string => s.replace(/^./, (c) => c.toUpperCase());
-/** "1 mutation", "4 mutations" */
-export const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
 
 /** Traits that change, in units that mean something, and whether that is good for you. */
 export function changes(before: Traits, after: Traits): { label: string; text: string; good: boolean }[] {
@@ -20,7 +19,7 @@ export function changes(before: Traits, after: Traits): { label: string; text: s
     const a = before[k], b = after[k];
     if (Math.abs(a - b) < 1e-6) continue;
     const pct = (v: number) => `${Math.round(v * 100)}%`;
-    const text = k === 'heat' ? `${Math.round(a)} to ${Math.round(b)} °C` : SHARE.has(k) ? `${pct(a)} to ${pct(b)}` : a < 0.02 ? 'new' : `${b > a ? '+' : '−'}${Math.max(1, Math.round(Math.abs(b / a - 1) * 100))}%`;
+    const text = k === 'heat' ? say('{a} to {b}', { a: Math.round(a), b: `${Math.round(b)} °C` }) : SHARE.has(k) ? say('{a} to {b}', { a: pct(a), b: pct(b) }) : a < 0.02 ? say('new') : `${b > a ? '+' : '−'}${Math.max(1, Math.round(Math.abs(b / a - 1) * 100))}%`;
     out.push({ label, text, good: (b > a) === (better === 'more') });
   }
   return out;
@@ -29,7 +28,7 @@ export function changes(before: Traits, after: Traits): { label: string; text: s
 export function effect(l: Letter, lineage: Lineage): string {
   const [key, by] = Object.entries(l.fx)[0] as [string, number], times = key.endsWith('*'), base = lineage.base[l.trait];
   const share = times ? by - 1 : SHARE.has(l.trait) || !base ? by : by / base, n = Math.round(Math.abs(share) * 1000) / 10;
-  return `${upper(TRAIT_LABEL[l.trait]![0])} ${l.trait === 'heat' && !times ? `+${by} °C` : `${share < 0 ? '−' : '+'}${n >= 4 ? Math.round(n) : n}%`}`;
+  return `${upper(TRAIT_LABEL[l.trait]![0])} ${l.trait === 'heat' && !times ? `+${by} °C` : `${share < 0 ? '−' : '+'}${num(n >= 4 ? Math.round(n) : n)}%`}`;
 }
 
 /** A stretch of the gene, letter by letter. Illustrative: the letters are not the real sequence. */
@@ -50,6 +49,3 @@ export function strand(m: Pick<Mutation, 'id' | 'gene' | 'kind'>, one?: Letter):
   }
   return h('div', { class: 'strand', 'aria-hidden': 'true' }, seq.map((q, i) => h('i', { class: `${q.b} ${q.c}`, style: { '--i': String(i) } }, q.b)));
 }
-
-/** What a road leads to, in the middle of a sentence. */
-export const inline = (becomes: string): string => (/^(Asgard|Paramecium|Volvox|Hibbertopterus)/.test(becomes) ? becomes : becomes.replace(/^./, (c) => c.toLowerCase()));

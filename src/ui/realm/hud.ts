@@ -1,4 +1,5 @@
 /** Everything around the map: genes to choose from, where the line is heading, what goes on, and the clock. */
+import { many, say, small, the } from '../../lang';
 import type { Orders, Share } from '../../game/orders';
 import { classOf, classTo } from '../../sim/classes';
 import { pathTo } from '../../sim/genome';
@@ -6,7 +7,7 @@ import { familyOf } from '../../sim/heritage';
 import type { Transition } from '../../sim/lineages';
 import { goalAhead, offers, type Offer } from '../../sim/offers';
 import { aimOf, mutation, openRoads, readyRoads, type Run } from '../../sim/run';
-import { inText, PERK } from '../../sim/realm/places';
+import { PERK } from '../../sim/realm/places';
 import { GATE, type Realm } from '../../sim/realm/realm';
 import { SPECIES, sprouts, whose, whyNot, type Sprout } from '../../sim/realm/split';
 import { has, NEED, type Need } from '../../sim/realm/stats';
@@ -20,7 +21,6 @@ import { icon, type Sign } from '../icons';
 import { HUE } from '../line';
 import { Column, eraAt, tintEra } from '../time';
 import { nameOf } from '../web/screen';
-import { many } from '../web/words';
 import { WEB } from '../../sim/web/rules';
 import { Chronicle } from './chronicle';
 import { MiniMap } from './minimap';
@@ -52,8 +52,8 @@ export interface HudHooks {
   tree(): void;
 }
 export const POWER_KEYS = ['Q', 'W', 'E', 'R'];
-const SHARES: [Share, string, string][] = [[0.25, '¼', 'Z'], [0.5, '½', 'X'], [1, 'All', 'C']];
-const RATES: [number, Sign, string][] = [[0, 'pause', 'Stop time'], [1, 'play', 'Normal speed'], [2, 'fast', 'Twice as fast'], [4, 'faster', 'Four times as fast']];
+const SHARES: [Share, string, string][] = [[0.25, '¼', 'Z'], [0.5, '½', 'X'], [1, say('All'), 'C']];
+const RATES: [number, Sign, string][] = [[0, 'pause', say('Stop time')], [1, 'play', say('Normal speed')], [2, 'fast', say('Twice as fast')], [4, 'faster', say('Four times as fast')]];
 const kbd = (k: string) => h('kbd', {}, k);
 
 export class RealmHud {
@@ -66,17 +66,17 @@ export class RealmHud {
   cards: { o: Offer; w: Worth }[] = [];
   /** Those who are about to go their own way, and what could set them apart. */
   parting: { place: number; list: { s: Sprout; w: Worth }[] } | null = null;
-  private readonly kinds = h('div', { class: 'm-kinds', role: 'group', 'aria-label': 'Your species' });
-  private readonly split = h('button', { type: 'button', class: 'm-split', title: 'Those who live in one place become a species of their own (S)' }, icon('fork'), h('span', {}, 'Split off'), kbd('S'));
+  private readonly kinds = h('div', { class: 'm-kinds', role: 'group', 'aria-label': say('Your species') });
+  private readonly split = h('button', { type: 'button', class: 'm-split', title: say('Those who live in one place become a species of their own (S)') }, icon('fork'), h('span', {}, say('Split off')), kbd('S'));
   private readonly purse = h('div', { class: 'm-purse' });
   private readonly ring = h('i', { class: 'm-ring' }, h('b'));
   private readonly purseText = h('span');
   private readonly deck = h('div', { class: 'm-cards' });
   private readonly quest = h('section', { class: 'm-quest' });
   private readonly spot = h('section', { class: 'm-spotcard' });
-  private readonly powers = h('div', { class: 'm-powers', role: 'toolbar', 'aria-label': 'Powers' });
-  private readonly shares = h('div', { class: 'm-shares', role: 'group', 'aria-label': 'How many go' });
-  private readonly clock = h('div', { class: 'm-clock', role: 'group', 'aria-label': 'Speed of time' });
+  private readonly powers = h('div', { class: 'm-powers', role: 'toolbar', 'aria-label': say('Powers') });
+  private readonly shares = h('div', { class: 'm-shares', role: 'group', 'aria-label': say('How many go') });
+  private readonly clock = h('div', { class: 'm-clock', role: 'group', 'aria-label': say('Speed of time') });
   private readonly alarms = h('div', { class: 'm-alarms' });
   private readonly wire = h('div', { class: 'm-wire', role: 'status' });
   private readonly cheer = h('div', { class: 'm-praise', role: 'status' });
@@ -92,14 +92,14 @@ export class RealmHud {
     this.mini = new MiniMap((x, z) => hooks.fly(x, z));
     this.purse.append(this.ring, this.purseText);
     this.split.addEventListener('click', () => hooks.part());
-    for (const [s, text, key] of SHARES) this.shares.append(h('button', { type: 'button', 'data-share': s, title: `${s === 1 ? 'Everybody goes' : `${s * 100}% go`} when you send them (${key})`, onclick: () => hooks.share(s) }, text));
-    for (const [n, sign, text] of RATES) this.clock.append(h('button', { type: 'button', 'data-rate': n, 'aria-label': text, title: n ? text : `${text} (Space). You can still give orders.`, onclick: () => hooks.rate(n) }, icon(sign)));
-    this.clock.append(h('button', { type: 'button', 'aria-label': 'Menu', title: 'Menu (Esc)', onclick: () => hooks.menu() }, icon('menu')));
+    for (const [s, text, key] of SHARES) this.shares.append(h('button', { type: 'button', 'data-share': s, title: s === 1 ? say('Everybody goes when you send them ({key})', { key }) : say('{n}% go when you send them ({key})', { n: s * 100, key }), onclick: () => hooks.share(s) }, text));
+    for (const [n, sign, text] of RATES) this.clock.append(h('button', { type: 'button', 'data-rate': n, 'aria-label': text, title: n ? text : say('{text} (Space). You can still give orders.', { text }), onclick: () => hooks.rate(n) }, icon(sign)));
+    this.clock.append(h('button', { type: 'button', 'aria-label': say('Menu'), title: say('Menu (Esc)'), onclick: () => hooks.menu() }, icon('menu')));
     this.el = h('div', { class: 'rh' },
       h('div', { class: 'm-left' }, this.quest),
       h('div', { class: 'm-mid' }, h('div', { class: 'm-top' }, this.chronicle.el, this.alarms, this.wire)),
       h('section', { class: 'm-deck' }, this.kinds, this.purse, this.deck,
-        h('div', { class: 'm-row m-more' }, h('button', { type: 'button', class: 'plainlink', onclick: () => this.others() }, 'Other genes'), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.web() }, 'Web', kbd('G')), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.tree() }, 'Tree', kbd('T')))),
+        h('div', { class: 'm-row m-more' }, h('button', { type: 'button', class: 'plainlink', onclick: () => this.others() }, say('Other genes')), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.web() }, say('Web'), kbd('G')), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.tree() }, say('Tree'), kbd('T')))),
       h('div', { class: 'm-low' }, this.mini.el, this.spot),
       h('div', { class: 'm-tools' }, this.cheer, this.coach, h('div', { class: 'm-row' }, this.split, this.powers, this.shares)),
       this.clock);
@@ -171,7 +171,7 @@ export class RealmHud {
   private drawParting(): void {
     const { r } = this, { place, list } = this.parting!, c = whose(r, place) ?? r.you, l = c.lineage, { points } = c.run;
     fill(this.deck,
-      h('div', { class: 'm-part' }, h('h2', {}, 'What sets them apart?'), h('p', {}, `The ${r.n[c.i]![place]} in ${inText(r.places[place]!.name)} become a species of their own, and you lead both.`)),
+      h('div', { class: 'm-part' }, h('h2', {}, say('What sets them apart?')), h('p', {}, say('The {n} in {place} become a species of their own, and you lead both.', { n: r.n[c.i]![place]!, place: the(r.places[place]!.name) }))),
       list.map(({ s, w }, i) => {
         const m = mutation(l, s.id), n = s.steps.length, can = points >= n, k = classOf(l, [s.id]);
         return h('button', {
@@ -181,13 +181,13 @@ export class RealmHud {
           h('i', { class: 'm-bead' }, glyph(l, s.id)),
           h('span', { class: 'm-what' },
             h('b', {}, m.name),
-            h('span', { class: 'm-fx' }, w.list.map((e) => h('em', { class: e.good ? 'good' : 'bad' }, e.text)), w.power ? h('em', { class: 'new' }, `Power: ${w.power.toLowerCase()}`) : null),
-            w.opens.length ? h('small', {}, `Opens ${many(w.opens.length, 'more place')}`) : null,
-            k ? h('small', {}, `Leads to: ${k.becomes.replace(/^The /, 'the ')}`) : null,
-            s.drops.length ? h('small', { class: 'cost' }, `They give up: ${s.drops.slice(0, 3).map((g) => mutation(l, g).name.toLowerCase()).join(', ')}${s.drops.length > 3 ? ` and ${s.drops.length - 3} more` : ''}`) : null),
+            h('span', { class: 'm-fx' }, w.list.map((e) => h('em', { class: e.good ? 'good' : 'bad' }, e.text)), w.power ? h('em', { class: 'new' }, say('Power: {name}', { name: small(w.power) })) : null),
+            w.opens.length ? h('small', {}, say('Opens {places}', { places: many(w.opens.length, 'more place') })) : null,
+            k ? h('small', {}, say('Leads to: {what}', { what: small(k.becomes) })) : null,
+            s.drops.length ? h('small', { class: 'cost' }, say(s.drops.length > 3 ? 'They give up: {genes} and {n} more' : 'They give up: {genes}', { genes: s.drops.slice(0, 3).map((g) => small(mutation(l, g).name)).join(', '), n: s.drops.length - 3 })) : null),
           price(n, points, can ? i + 1 : 0));
       }),
-      h('button', { type: 'button', class: 'plainlink m-stay', onclick: () => this.stay() }, 'Stay one species', kbd('Esc')));
+      h('button', { type: 'button', class: 'plainlink m-stay', onclick: () => this.stay() }, say('Stay one species'), kbd('Esc')));
   }
   private drawDeck(): void {
     this.deck.classList.toggle('m-parting', !!this.parting);
@@ -202,16 +202,16 @@ export class RealmHud {
         h('i', { class: 'm-bead' }, glyph(l, o.id)),
         h('span', { class: 'm-what' },
           h('b', {}, m.name),
-          h('span', { class: 'm-fx' }, w.list.map((e) => h('em', { class: e.good ? 'good' : 'bad' }, e.text)), w.power ? h('em', { class: 'new' }, `Power: ${w.power.toLowerCase()}`) : null),
-          w.opens.length ? h('small', {}, `Opens ${many(w.opens.length, 'more place')}`) : null,
-          w.later ? h('small', {}, `${w.later}: no use here yet`) : null,
-          o.goal ? h('small', { class: 'goal' }, o.key === run.aim ? 'Your goal' : `On the way to your goal: ${nameOf(goal!)}`) : null,
-          o.to ? h('small', {}, `Towards: ${o.to.name.toLowerCase()}`) : null,
-          ends ? h('small', { class: 'cost' }, 'Rules out your goal') : null,
-          o.closes.length ? h('small', { class: 'cost' }, `Rules out: ${o.closes.map((t) => t.name.toLowerCase()).join(', ')}`) : null),
+          h('span', { class: 'm-fx' }, w.list.map((e) => h('em', { class: e.good ? 'good' : 'bad' }, e.text)), w.power ? h('em', { class: 'new' }, say('Power: {name}', { name: small(w.power) })) : null),
+          w.opens.length ? h('small', {}, say('Opens {places}', { places: many(w.opens.length, 'more place') })) : null,
+          w.later ? h('small', {}, say('{what}: no use here yet', { what: w.later })) : null,
+          o.goal ? h('small', { class: 'goal' }, o.key === run.aim ? say('Your goal') : say('On the way to your goal: {goal}', { goal: nameOf(goal!) })) : null,
+          o.to ? h('small', {}, say('Towards: {step}', { step: small(o.to.name) })) : null,
+          ends ? h('small', { class: 'cost' }, say('Rules out your goal')) : null,
+          o.closes.length ? h('small', { class: 'cost' }, say('Rules out: {steps}', { steps: o.closes.map((t) => small(t.name)).join(', ') })) : null),
         price(o.steps, run.points, can ? i + 1 : 0));
     }));
-    if (!cards.length) fill(this.deck, h('p', { class: 'dim' }, 'Nothing left to take here. The next great step is what counts now.'));
+    if (!cards.length) fill(this.deck, h('p', { class: 'dim' }, say('Nothing left to take here. The next great step is what counts now.')));
   }
 
   // ── The way on ─────────────────────────────────────────────────────────
@@ -222,24 +222,24 @@ export class RealmHud {
     if (g) {
       const p = r.places[g.place]!;
       fill(this.quest, h('h2', {}, g.road.name),
-        h('p', {}, `Hold ${inText(p.name)} with ${GATE.n} of you, and nobody else there, for ${GATE.secs} seconds in all.`),
-        h('div', { class: 'm-hold' }, h('span', {}, h('b', { class: 'm-count' }), ` of ${GATE.n}`), h('div', { class: 'track' }, h('i')), h('b', { class: 'm-secs' })),
-        h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.fly(p.x, p.z, true) }, 'Show me'));
+        h('p', {}, say('Hold {place} with {n} of you, and nobody else there, for {secs} seconds in all.', { place: the(p.name), n: GATE.n, secs: GATE.secs })),
+        h('div', { class: 'm-hold' }, h('span', {}, h('b', { class: 'm-count' }), ' ', say('of {n}', { n: GATE.n })), h('div', { class: 'track' }, h('i')), h('b', { class: 'm-secs' })),
+        h('button', { type: 'button', class: 'quiet', onclick: () => this.hooks.fly(p.x, p.z, true) }, say('Show me')));
       return;
     }
     if (ready.length) {
-      fill(this.quest, h('h2', {}, ready.length > 1 ? 'You can take a great step' : ready[0]!.name),
-        h('p', {}, ready[0]!.how), ready.map((t) => h('button', { type: 'button', class: 'go', onclick: () => this.hooks.step(t) }, ready.length > 1 ? t.name : 'Begin')));
+      fill(this.quest, h('h2', {}, ready.length > 1 ? say('You can take a great step') : ready[0]!.name),
+        h('p', {}, ready[0]!.how), ready.map((t) => h('button', { type: 'button', class: 'go', onclick: () => this.hooks.step(t) }, ready.length > 1 ? t.name : say('Begin'))));
       return;
     }
     if (!openRoads(run).length) {
-      fill(this.quest, h('h2', {}, 'Your line stays what it is'), h('p', {}, 'Its genes have ruled out every great step. It can still live on for billions of years.'),
-        h('button', { type: 'button', class: 'go', onclick: () => this.hooks.end() }, 'See what became of it'));
+      fill(this.quest, h('h2', {}, say('Your line stays what it is')), h('p', {}, say('Its genes have ruled out every great step. It can still live on for billions of years.')),
+        h('button', { type: 'button', class: 'go', onclick: () => this.hooks.end() }, say('See what became of it')));
       return;
     }
     const roads = aim.road ? [aim.road] : [...openRoads(run)].sort((a, b) => Number(!!b.to) - Number(!!a.to)).slice(0, 3), cls = classOf(l, run.genome);
-    fill(this.quest, h('h2', {}, aim.road ? aim.road.name : 'Where will your line go?'),
-      h('p', {}, aim.road ? `${cls ? `${cls.name}: ${cls.text} ` : ''}Genes for the next great step:` : 'Your genes decide. Each road needs its own:'),
+    fill(this.quest, h('h2', {}, aim.road ? aim.road.name : say('Where will your line go?')),
+      h('p', {}, aim.road ? `${cls ? `${cls.name}: ${cls.text} ` : ''}${say('Genes for the next great step:')}` : say('Your genes decide. Each road needs its own:')),
       roads.map((t) => {
         const road = aimOf({ ...run }).road?.id === t.id ? aim.needs : needsOf(run, t);
         return h('div', { class: 'm-road' }, aim.road ? null : h('b', {}, classTo(l, t.id)?.name ?? t.name), h('span', { class: 'm-beads2' }, road.map((n) => bead(n.id, n.done))));
@@ -254,18 +254,18 @@ export class RealmHud {
     const me = whose(r, i) ?? r.you, n = r.clades.map((c) => r.n[c.i]![i]!), ours = r.our[i]!, load = Math.round(r.load(me.i, i)), room = Math.round(r.room[me.i]![i]!), several = r.line.length > 1, asks = Object.entries(r.asks(p)) as [Need, number][], turns = r.turns.list.filter((t) => t.places.includes(i) && t.state !== 'over');
     const key = [i, me.i, several, r.seen[i], r.told[i], ...n.map((k, c) => (r.seen[i] || r.mine(c) ? k : 0)), room, load, ...asks.map(([k, v]) => `${k}${v.toFixed(2)}${has(me.traits, k).toFixed(2)}`), ...turns.map((t) => t.id + t.state), r.you.run.places.length].join();
     this.once('spot', key, () => {
-      const who: Child[] = r.clades.filter((c) => n[c.i] && (r.seen[i] || c.side === 'you')).map((c) => h('b', { style: { color: sideOf(r, c.i).css } }, `${c.side === 'you' && !several ? 'You' : c.name} ${n[c.i]}`));
-      const full = room >= 1 ? `Feeds ${room} ${several ? `of the ${me.name}` : 'of you'}` : several ? `Would not feed the ${me.name}` : 'Would not feed you';
+      const who: Child[] = r.clades.filter((c) => n[c.i] && (r.seen[i] || c.side === 'you')).map((c) => h('b', { style: { color: sideOf(r, c.i).css } }, `${c.side === 'you' && !several ? say('You') : c.name} ${n[c.i]}`));
+      const full = say(room >= 1 ? (several ? 'Feeds {n} of the {name}' : 'Feeds {n} of you') : several ? 'Would not feed the {name}' : 'Would not feed you', { n: room, name: me.name });
       fill(this.spot,
         h('h2', {}, p.name),
-        h('p', { class: 'm-whos' }, who.length ? who : r.seen[i] ? 'Nobody lives here' : r.clades[r.told[i]!]?.side === 'rival' ? `${r.clades[r.told[i]!]!.name} lived here when you last looked` : 'You cannot see it from where you are'),
-        h('p', {}, ours && load > room + 1 ? h('span', { class: 'bad' }, `${full}: ${load - room} too many`) : full),
+        h('p', { class: 'm-whos' }, who.length ? who : r.seen[i] ? say('Nobody lives here') : r.clades[r.told[i]!]?.side === 'rival' ? say('{name} lived here when you last looked', { name: r.clades[r.told[i]!]!.name }) : say('You cannot see it from where you are')),
+        h('p', {}, ours && load > room + 1 ? h('span', { class: 'bad' }, say('{feeds}: {n} too many', { feeds: full, n: load - room })) : full),
         asks.filter(([k, v]) => v > 0.02 && (k !== 'heat' || v > 45)).map(([k, v]) => {
           const have = has(me.traits, k), ok = have >= v;
-          return h('p', { class: ok ? 'good' : 'bad' }, `${NEED[k].name}: needs ${NEED[k].show(v)}, ${several ? 'they' : 'you'} have ${NEED[k].show(have)}`);
+          return h('p', { class: ok ? 'good' : 'bad' }, say(several ? '{what}: needs {need}, they have {have}' : '{what}: needs {need}, you have {have}', { what: NEED[k].name, need: NEED[k].show(v), have: NEED[k].show(have) }));
         }),
         p.perk ? h('p', { class: 'm-perk' }, icon(PERK_SIGN[p.perk]), `${PERK[p.perk].name}. ${PERK[p.perk].text}`) : null,
-        p.site && !r.you.run.places.includes(p.id) ? h('p', { class: 'm-gift' }, 'A landmark: settle here for 2 mutations') : null,
+        p.site && !r.you.run.places.includes(p.id) ? h('p', { class: 'm-gift' }, say('A landmark: settle here for 2 mutations')) : null,
         turns.map((t) => h('p', { style: { color: omenInk(t) } }, t.kind.name)),
         p.site ? h('p', { class: 'm-lore' }, p.site) : null);
     });
@@ -326,7 +326,7 @@ export class RealmHud {
     this.mini.draw(r, cam, o, time);
     this.once('purse', String(c.run.points), () => {
       this.ring.querySelector('b')!.textContent = String(c.run.points);
-      fill(this.purseText, c.run.points === 1 ? 'mutation to use' : 'mutations to use');
+      fill(this.purseText, say(c.run.points === 1 ? 'mutation to use' : 'mutations to use'));
       this.purse.classList.toggle('some', c.run.points > 0);
       // A gene that has just come within reach lights up.
       this.keys.delete('deck');
@@ -366,7 +366,7 @@ export class RealmHud {
   private drawKinds(): void {
     const { r } = this, list = r.line, n = list.map((c) => r.total(c.i));
     this.once('kinds', list.length > 1 ? list.map((c, k) => `${c.i}${c.name}${n[k]}${c.run.points}`).join() + r.lead : '', () => fill(this.kinds, list.length < 2 ? null : list.map((c, k) =>
-      h('button', { type: 'button', 'data-kind': c.i, style: { '--f': sideOf(r, c.i).css }, 'aria-pressed': String(c.i === r.lead), title: `${c.name}: ${n[k]} of them, ${many(c.run.points, 'mutation')} to use`, onclick: () => this.hooks.follow(c.i) },
+      h('button', { type: 'button', 'data-kind': c.i, style: { '--f': sideOf(r, c.i).css }, 'aria-pressed': String(c.i === r.lead), title: say('{name}: {n} of them, {mutations} to use', { name: c.name, n: n[k]!, mutations: many(c.run.points, 'mutation') }), onclick: () => this.hooks.follow(c.i) },
         h('span', {}, c.name), h('b', {}, n[k]), c.run.points && c.i !== r.lead ? h('i', {}, c.run.points) : null))));
   }
   /** The genes have changed: the year moves on. */

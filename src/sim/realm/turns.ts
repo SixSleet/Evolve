@@ -2,6 +2,7 @@
  * What the Earth does while you are busy. Every turn is announced, so there is time to leave, to dig in or to be ready
  * for what comes afterwards. Which ones there are follows from the place and its time.
  */
+import { told } from '../../lang';
 import { wrap } from '../layout';
 import type { StageId } from '../stages';
 import type { Spot } from './places';
@@ -45,7 +46,7 @@ const plague: TurnKind = {
 const sickness = (note: string): TurnKind => ({ ...plague, name: 'A sickness is spreading', virus: 0.6, text: 'It strikes whoever is most common, where they live closest together. Spread out, or let the sick stay behind.', note });
 const bloom = (name: string, text: string, note: string): TurnKind => ({ id: 'bloom', name, text, note, where: 'near', omen: 'good', warn: 12, life: 34, food: 2.2, light: 1.6 });
 
-export const TURNS: Record<StageId, TurnKind[]> = {
+const ALL: Record<StageId, TurnKind[]> = {
   vent: [
     {
       id: 'eruption', name: 'A vent is about to erupt', where: 'vent', omen: 'bad', warn: 16, life: 4, harm: 0.75, against: 'heat', after: { food: 2.4, life: 32 },
@@ -158,6 +159,8 @@ export const TURNS: Record<StageId, TurnKind[]> = {
     sickness('Where rivers stop flowing today, fish crowd together in the last pools, and parasites pass from one to the next more easily.'),
   ],
 };
+
+export const TURNS = Object.fromEntries(Object.entries(ALL).map(([id, list]) => [id, list.map((t) => told(t, 'name', 'text', 'note'))])) as Record<StageId, TurnKind[]>;
 
 /** So many of any species are safe from a virus from birth. */
 const BORN_SAFE = 0.17;

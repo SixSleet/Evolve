@@ -1,4 +1,5 @@
 /** What genes mean for a whole species: a handful of numbers that decide how fast it spreads, how it fights and what it can bear. */
+import { allTold, say } from '../../lang';
 import { LINEAGES } from '../lineages';
 import type { TraitKey, Traits } from '../traits';
 import type { LineageId } from '../trees';
@@ -22,7 +23,7 @@ export interface Stats {
 export type StatKey = keyof Stats;
 
 export const STAT: Record<StatKey, string> = {
-  growth: 'Growth', room: 'Numbers', attack: 'Attack', defence: 'Defence', speed: 'Speed', sight: 'Sight', variety: 'Mutations', immunity: 'Virus defence',
+  growth: say('Growth'), room: say('Numbers'), attack: say('Attack'), defence: say('Defence'), speed: say('Speed'), sight: say('Sight'), variety: say('Mutations'), immunity: say('Virus defence'),
 };
 export const STAT_KEYS = Object.keys(STAT) as StatKey[];
 
@@ -30,7 +31,7 @@ export const STAT_KEYS = Object.keys(STAT) as StatKey[];
 export type Need = 'heat' | 'oxygen' | 'shade' | 'gills' | 'gape' | 'lungs' | 'support' | 'skin' | 'current' | 'grip' | 'armour';
 export type Asks = Partial<Record<Need, number>>;
 /** The trait that answers it, how it is called, the unit it is shown in, and by how much a body can fall short before it dies there. */
-export const NEED: Record<Need, { trait: TraitKey; name: string; lacks: string; show: (v: number) => string; slack: number }> = {
+export const NEED = allTold<Need, { trait: TraitKey; name: string; lacks: string; show: (v: number) => string; slack: number }>({
   heat: { trait: 'heat', name: 'Heat limit', lacks: 'Too hot', show: (v) => `${Math.round(v)} °C`, slack: 14 },
   oxygen: { trait: 'oxygen', name: 'Oxygen tolerance', lacks: 'Too much oxygen', show: pct, slack: 0.34 },
   shade: { trait: 'shade', name: 'Sunburn protection', lacks: 'Too much sun', show: pct, slack: 0.36 },
@@ -42,7 +43,7 @@ export const NEED: Record<Need, { trait: TraitKey; name: string; lacks: string; 
   current: { trait: 'swim', name: 'Swimming', lacks: 'Current too strong', show: pct, slack: 0.55 },
   grip: { trait: 'support', name: 'Foothold', lacks: 'Too steep without legs', show: pct, slack: 0.12 },
   armour: { trait: 'armour', name: 'Protection', lacks: 'Too many hunters', show: pct, slack: 0.24 },
-};
+}, 'name', 'lacks');
 /** What a body has to answer a need with. */
 export const has = (t: Traits, need: Need): number => t[NEED[need].trait];
 function pct(v: number): string {

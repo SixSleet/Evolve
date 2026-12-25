@@ -1,4 +1,5 @@
 /** What the map says about genes and places. */
+import { say } from '../../lang';
 import { changes, compare, type Clade } from '../../sim/realm/clade';
 import type { Run } from '../../sim/run';
 import { powerOf, powersOf } from '../../sim/realm/powers';
@@ -34,7 +35,7 @@ export function worthOf(r: Realm, c: Clade, id: string, as?: Run): Worth {
       if (by > 0) later ??= NEED[k].name;
       continue;
     }
-    list.push({ text: `${k === 'heat' ? 'Lives in up to' : NEED[k].name} ${NEED[k].show(has(traits, k))}`, good: by > 0, w: 0.4 + Math.abs(by) / NEED[k].slack });
+    list.push({ text: k === 'heat' ? say('Lives in up to {heat}', { heat: NEED[k].show(has(traits, k)) }) : `${NEED[k].name} ${NEED[k].show(has(traits, k))}`, good: by > 0, w: 0.4 + Math.abs(by) / NEED[k].slack });
   }
   const had = powersOf(c.lineage, c.run.genome), gives = powerOf(c.lineage, id), power = gives && !had.some((q) => q.kind === gives.kind) ? gives.label : null;
   const opens = r.places.filter((p) => r.known[p.i] && fit(r.asks(p), traits) >= Math.max(0.4, 2 * Math.max(0, r.fits[c.i]![p.i]!))).map((p) => p.i);

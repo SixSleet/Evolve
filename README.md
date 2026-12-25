@@ -1,12 +1,14 @@
 # Evolve
 
-**Play it in your browser: https://sixsleet.github.io/Evolve/**
+**Play it in your browser: https://sixsleet.github.io/Evolve/** ([Italiano](README.it.md))
 
 A strategy game about the evolution of life, in your browser. You begin with a handful of cells at a hydrothermal vent, 4.2 billion years ago, and lead them from above: send groups to new places, choose which mutations spread, and outlive the other species that want the same food. A few minutes and some hundred million years later you are something else, and the world around you has changed with you.
 
 You never steer a single body. Individuals do not evolve, species do, so the species is what you play. Every mutation lies in one web of DNA, from the first cell to birds, trees and spiders. Most are small. A few decide what you become, and close other ways for good. Every one of them, from the very first, changes what your line can turn into billions of years later.
 
 Runs entirely in the browser with WebGL 2. No server, no account, no tracking. Progress is saved on your own machine.
+
+The game speaks English and Italian. It starts in the language of your browser, and you can change it on the title page or in the settings, even in the middle of a life.
 
 ## How you play
 
@@ -147,7 +149,7 @@ Nothing is guessed for you. The game starts at high, with every pixel your scree
 
 - Low, medium, high or ultra, or each thing on its own: resolution (50 to 150%), smooth edges, shadows, rays of light, detail of cells, frame rate limit, lens blur, sharpness, film grain, brightness
 - How the other species play: calm, normal or hard
-- Size of text and buttons, sound, how fast the map moves
+- Language, size of text and buttons, sound, how fast the map moves
 
 If it runs slowly, lower the resolution first, then the shadows. If the title page says that your browser is not using your graphics card, turn on hardware acceleration in the browser settings.
 
@@ -163,6 +165,10 @@ npm run pages    # rebuilds the version the link above serves
 npm test         # tests of the simulation and the web of DNA
 npm run test:e2e # plays the built game with a real mouse (needs Playwright)
 ```
+
+### Another language
+
+All text is written in English in the code. `src/lang/it.ts` maps every English text to its Italian one, and `src/lang/index.ts` explains how gaps, place names and species names work. `npm test` fails when a text has no translation. A further language is one more table like that.
 
 ## Hosting
 

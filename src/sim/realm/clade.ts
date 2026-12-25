@@ -1,5 +1,7 @@
 /** A species on the map: yours, a rival, or those who live here anyway. Everyone of a species shares its genes. */
+import { later } from '../../lang';
 import type { Rng } from '../../core/rng';
+import { named } from '../branches';
 import { classOf } from '../classes';
 import { LINEAGES } from '../lineages';
 import { offers, type Offer } from '../offers';
@@ -18,7 +20,9 @@ export interface Clade {
   i: number;
   /** Several species can be yours. */
   side: Side;
+  /** What it is called, and what stands for that in the save, whatever language is spoken. */
   name: string;
+  key: string;
   /** Which colour it has on the map. */
   look: number;
   /** Which twig of the tree of life it is. -1: none yet. */
@@ -53,15 +57,15 @@ export function bodyOf(run: Run, genome: readonly string[] = run.genome, small: 
   const nodes = nodesOf(run.lineage);
   return applyFx(LINEAGES[run.lineage].base, [...legacyOf(run), ...small, ...genome.map((g) => nodes.find((n) => n.id === g)?.fx)]);
 }
-export function clade(i: number, side: Side, name: string, run: Run, temper: Temper = 'spreader'): Clade {
-  const c: Clade = { i, side, name, look: i, twig: side === 'you' ? run.twig : -1, lineage: run.lineage, run, traits: bodyOf(run), stats: { ...PLAIN }, green: LINEAGES[run.lineage].base.light > 0, temper, due: 0, turn: 0, gone: false, births: 0, fallen: 0, felled: 0, rush: 0, tight: 0, powers: [], ready: new Map() };
+export function clade(i: number, side: Side, key: string, run: Run, temper: Temper = 'spreader'): Clade {
+  const c: Clade = { i, side, name: named(key), key, look: i, twig: side === 'you' ? run.twig : -1, lineage: run.lineage, run, traits: bodyOf(run), stats: { ...PLAIN }, green: LINEAGES[run.lineage].base.light > 0, temper, due: 0, turn: 0, gone: false, births: 0, fallen: 0, felled: 0, rush: 0, tight: 0, powers: [], ready: new Map() };
   express(c);
   return c;
 }
 const PLAIN: Stats = { growth: 1, room: 1, attack: 1, defence: 1, speed: 1, sight: 1, variety: 1, immunity: 0.1 };
 /** Those who were here before: many, but nobody leads them. */
 export const wild = (i: number, lineage: LineageId): Clade => {
-  const c = clade(i, 'wild', 'Others', { ...newRun(1), lineage });
+  const c = clade(i, 'wild', later('Others'), { ...newRun(1), lineage });
   Object.assign(c.stats, { attack: 0.62, defence: 0.78, immunity: 0.6 });
   return c;
 };

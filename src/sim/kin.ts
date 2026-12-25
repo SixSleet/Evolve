@@ -1,3 +1,4 @@
+import { say } from '../lang';
 import type { Family } from './heritage';
 import type { EndingId } from './lineages';
 
@@ -9,7 +10,7 @@ export interface Kin {
   by: [Family, Family];
   text: string;
 }
-const k = (name: string, latin: string, a: Family, b: Family, text: string): Kin => ({ id: latin.toLowerCase().replace(/[^a-z]+/g, '-'), name, latin, by: [a, b], text });
+const k = (name: string, latin: string, a: Family, b: Family, text: string): Kin => ({ id: latin.toLowerCase().replace(/[^a-z]+/g, '-'), name: say(name), latin, by: [a, b], text: say(text) });
 
 export const KIN: Record<EndingId, Kin[]> = {
   tetrapods: [

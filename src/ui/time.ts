@@ -1,9 +1,10 @@
 /** The stratigraphic column, in the colours geologists use (International Chronostratigraphic Chart). */
+import { num, say, told } from '../lang';
 import { h } from './dom';
 
 export interface Era { name: string; from: number; to: number; color: string }
 
-export const ERAS: readonly Era[] = [
+export const ERAS: readonly Era[] = ([
   { name: 'Hadean', from: 4400, to: 4031, color: '#ae027e' },
   { name: 'Archean', from: 4031, to: 2500, color: '#f0047f' },
   { name: 'Paleoproterozoic', from: 2500, to: 1600, color: '#f74370' },
@@ -23,11 +24,11 @@ export const ERAS: readonly Era[] = [
   { name: 'Paleogene', from: 66, to: 23, color: '#fd9a52' },
   { name: 'Neogene', from: 23, to: 2.6, color: '#ffe619' },
   { name: 'Quaternary', from: 2.6, to: 0, color: '#f9f97f' },
-];
+] satisfies Era[]).map((e) => told(e, 'name'));
 
 export const eraAt = (ma: number): Era => ERAS.find((e) => ma <= e.from && ma >= e.to) ?? ERAS[0]!;
 const TOTAL = ERAS[0]!.from;
-export const ago = (ma: number): string => `${Math.round(ma >= 1000 ? Math.round(ma / 10) * 10 : ma).toLocaleString('en-US')} million years ago`;
+export const ago = (ma: number): string => say('{n} million years ago', { n: num(Math.round(ma >= 1000 ? Math.round(ma / 10) * 10 : ma)) });
 
 /** Where a year is in the column, percent from the bottom. */
 export const heightOf = (ma: number): number => (1 - ma / TOTAL) * 100;

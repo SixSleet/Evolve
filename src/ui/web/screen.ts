@@ -2,6 +2,7 @@
  * The web of DNA on the whole screen: to look around, to use the mutations that are waiting, and to set a goal,
  * which then stays on the first card beside the map.
  */
+import { LANG, list, many, say, small } from '../../lang';
 import { CLASSES, classOf, classTo } from '../../sim/classes';
 import { blockedBy, isClosed } from '../../sim/genome';
 import { FAMILIES, FAMILY_IDS, familyOf, forecast, included, ROOTS, stageNo, treeOf, whole, type Family, type Line } from '../../sim/heritage';
@@ -17,10 +18,10 @@ import { Is, standing, wayOf, type Standing } from '../../sim/web/standing';
 import { fill, h, uiScale, type Child } from '../dom';
 import { endGlyph, glyph } from '../glyphs';
 import { icon } from '../icons';
-import { bequest, chip, HUE, laterOn, lineAt, list } from '../line';
+import { bequest, chip, HUE, laterOn, lineAt } from '../line';
 import { ago } from '../time';
 import { LEAST, Mark, Painter, type Lens } from './painter';
-import { changes, effect, inline, KIND, many, strand } from './words';
+import { changes, effect, KIND, strand } from './words';
 
 export interface WebHooks {
   /** Show this body in the window of the panel. */
@@ -91,9 +92,9 @@ export class WebScreen {
   private readonly names = h('div', { class: 'names' });
   private readonly hits = h('div', { class: 'hits' });
   private readonly tip = h('div', { class: 'spottip', hidden: true });
-  private readonly sky = h('div', { class: 'sky', tabindex: '-1', role: 'group', 'aria-label': 'The web of DNA. Arrow keys go from spot to spot, Enter takes one, Backspace gives the last one back.' }, this.names, this.hits);
+  private readonly sky = h('div', { class: 'sky', tabindex: '-1', role: 'group', 'aria-label': say('The web of DNA. Arrow keys go from spot to spot, Enter takes one, Backspace gives the last one back.') }, this.names, this.hits);
   private readonly stock = h('div', { class: 'stock', 'aria-live': 'polite' });
-  private readonly query = h('input', { type: 'search', placeholder: 'Search the web', 'aria-label': 'Search the web', spellcheck: 'false' });
+  private readonly query = h('input', { type: 'search', placeholder: say('Search the web'), 'aria-label': say('Search the web'), spellcheck: 'false' });
   private readonly count = h('span', { class: 'hitcount' });
   private readonly kin = h('ul', { class: 'kin' });
   private readonly body = h('div', { class: 'body' });
@@ -126,10 +127,10 @@ export class WebScreen {
 
   constructor(private readonly hooks: WebHooks) {
     const tool = (label: string, text: string, run: () => void, key = '') => h('button', { type: 'button', 'aria-label': label, title: `${label}${key ? ` (${key})` : ''}`, onclick: run }, text);
-    this.el = h('div', { class: 'web', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Your DNA' }, this.sky, this.stock,
+    this.el = h('div', { class: 'web', role: 'dialog', 'aria-modal': 'true', 'aria-label': say('Your DNA') }, this.sky, this.stock,
       h('div', { class: 'tools' }, this.kin, h('div', { class: 'row' },
-        tool('Closer', '+', () => this.zoom(1.5), '+'), tool('Further away', '−', () => this.zoom(1 / 1.5), '−'),
-        tool('Go to where you are', 'You', () => this.home(), 'Home'), tool('See the whole web', 'Everything', () => this.whole(), 'End'), this.query, this.count)), this.tip, this.side);
+        tool(say('Closer'), '+', () => this.zoom(1.5), '+'), tool(say('Further away'), '−', () => this.zoom(1 / 1.5), '−'),
+        tool(say('Go to where you are'), say('You'), () => this.home(), say('Home')), tool(say('See the whole web'), say('Everything'), () => this.whole(), say('End')), this.query, this.count)), this.tip, this.side);
     makeRoom();
     for (const s of NAMED) {
       const c = s.tier === 'class' ? CLASSES[s.lineage]!.find((k) => k.sign === s.id)! : null;
@@ -325,11 +326,11 @@ export class WebScreen {
   private drawStock(): void {
     const n = this.draft.points, aim = this.run.aim ? WEB.spots.get(this.run.aim) : null, way = aim ? this.wayTo(aim.key) : null, got = !!aim && this.inPlay(aim) && holds(this.draft, aim.id);
     fill(this.stock,
-      h('p', { class: `purse ${n ? '' : 'empty'}` }, h('b', {}, n), h('span', {}, `${n === 1 ? 'mutation' : 'mutations'} to use`)),
-      aim ? h('p', { class: 'goal' }, h('button', { type: 'button', class: 'link', title: 'Go there', onclick: () => this.flyTo(aim) }, `Your goal: ${this.lower(nameOf(aim), aim)}`),
-        h('span', {}, got ? 'You have it.' : way ? `${many(lengthOf(way.laps), 'mutation')} away${way.laps.length > 1 ? `, ${many(way.laps.length - 1, 'body plan')} from here` : ''}.` : 'Out of reach by now.'),
-        h('button', { type: 'button', class: 'link', onclick: () => this.setGoal(null) }, 'Forget it')) : null,
-      !this.hintGone && !this.run.genome.length && !this.run.letters.length && !this.run.path.length ? h('p', { class: 'hint' }, 'Drag to look around, scroll to come closer. Click a glowing spot to take it.') : null);
+      h('p', { class: `purse ${n ? '' : 'empty'}` }, h('b', {}, n), h('span', {}, say(n === 1 ? 'mutation to use' : 'mutations to use'))),
+      aim ? h('p', { class: 'goal' }, h('button', { type: 'button', class: 'link', title: say('Go there'), onclick: () => this.flyTo(aim) }, say('Your goal: {goal}', { goal: this.lower(nameOf(aim), aim) })),
+        h('span', {}, got ? say('You have it.') : way ? say(way.laps.length > 1 ? '{mutations} away, {plans} from here.' : '{mutations} away.', { mutations: many(lengthOf(way.laps), 'mutation'), plans: many(way.laps.length - 1, 'body plan') }) : say('Out of reach by now.')),
+        h('button', { type: 'button', class: 'link', onclick: () => this.setGoal(null) }, say('Forget it'))) : null,
+      !this.hintGone && !this.run.genome.length && !this.run.letters.length && !this.run.path.length ? h('p', { class: 'hint' }, say('Drag to look around, scroll to come closer. Click a glowing spot to take it.')) : null);
   }
   private lower(name: string, s: Spot): string {
     return s.tier === 'form' || s.tier === 'end' || /^[A-Z]{2}|^DNA/.test(name) ? name : name.replace(/^./, (c) => c.toLowerCase());
@@ -339,7 +340,7 @@ export class WebScreen {
   private drawFamilies(): void {
     const all = whole(this.draft), n = (f: Family) => all.reduce((sum, p) => sum + p.genome.slice(p.born ?? 0).filter((id) => familyOf(p.lineage, id) === f).length + (p.letters ?? []).filter((id) => WEB.spots.get(keyOf(p.lineage, id))?.family === f).length, 0);
     fill(this.kin, FAMILY_IDS.map((f) => h('li', {}, h('button', {
-      type: 'button', 'aria-pressed': String(this.family === f), title: `${FAMILIES[f].name}: ${FAMILIES[f].what} Click to see where they are.`, 'aria-label': `${FAMILIES[f].name}, ${n(f)}`, style: { '--f': HUE[f] },
+      type: 'button', 'aria-pressed': String(this.family === f), title: `${FAMILIES[f].name}: ${FAMILIES[f].what}. ${say('Click to see where they are.')}`, 'aria-label': `${FAMILIES[f].name}, ${n(f)}`, style: { '--f': HUE[f] },
       onclick: () => {
         this.family = this.family === f ? null : f;
         this.query.value = '';
@@ -355,7 +356,7 @@ export class WebScreen {
     const was = (document.activeElement as HTMLElement | null)?.dataset?.key, list = [...nextSteps(this.draft), ...this.steps];
     fill(this.hits, list.map((id) => {
       const s = WEB.spots.get(keyOf(this.here, id))!, mine = this.steps.includes(id);
-      return h('button', { type: 'button', 'data-key': s.key, 'data-id': id, class: mine ? 'mine' : '', 'aria-pressed': String(mine), 'aria-label': `${nameOf(s)}${s.family ? `, ${FAMILIES[s.family].name}` : ''}${mine ? ', taken' : ''}` });
+      return h('button', { type: 'button', 'data-key': s.key, 'data-id': id, class: mine ? 'mine' : '', 'aria-pressed': String(mine), 'aria-label': `${nameOf(s)}${s.family ? `, ${FAMILIES[s.family].name}` : ''}${mine ? `, ${say('taken')}` : ''}` });
     }));
     if (was) (this.hits.querySelector<HTMLElement>(`[data-key="${CSS.escape(was)}"]`) ?? this.sky).focus({ preventScroll: true });
     this.stale = true;
@@ -586,32 +587,32 @@ export class WebScreen {
   /** Where a spot stands, in one sentence. */
   private stand(s: Spot): { text: string; cls: string } {
     const st = this.at.spots.get(s.key)!, now = this.inPlay(s);
-    if (s.key === formOf(this.here)) return { text: 'You are here.', cls: 'good' };
-    if (st === Is.fresh) return { text: this.free.has(s.id) ? 'Comes with your class, because it runs in your family.' : 'Taken. Click again to give it back.', cls: 'good' };
-    if (st === Is.born) return { text: 'Your line was born with it.', cls: 'good' };
-    if (st === Is.own) return { text: s.tier === 'form' ? 'Your line has been here.' : 'Part of your DNA.', cls: 'good' };
-    if (st === Is.gift) return { text: 'Your line will be born with it, if it comes this far as it is now.', cls: 'good' };
-    if (stageNo(s.lineage) < stageNo(this.here) && !now) return { text: 'Behind you. That time is over.', cls: 'dim' };
+    if (s.key === formOf(this.here)) return { text: say('You are here.'), cls: 'good' };
+    if (st === Is.fresh) return { text: say(this.free.has(s.id) ? 'Comes with your class, because it runs in your family.' : 'Taken. Click again to give it back.'), cls: 'good' };
+    if (st === Is.born) return { text: say('Your line was born with it.'), cls: 'good' };
+    if (st === Is.own) return { text: say(s.tier === 'form' ? 'Your line has been here.' : 'Part of your DNA.'), cls: 'good' };
+    if (st === Is.gift) return { text: say('Your line will be born with it, if it comes this far as it is now.'), cls: 'good' };
+    if (stageNo(s.lineage) < stageNo(this.here) && !now) return { text: say('Behind you. That time is over.'), cls: 'dim' };
     const way = this.wayTo(s.key), n = way ? lengthOf(way.laps) : 0;
-    if (!way) return { text: now ? this.shut(s) : 'Closed: your line has taken another road.', cls: 'bad' };
-    if (way.shut) return { text: `About ${many(n, 'mutation')} away. As your line is now, it could not become ${this.anOr(classTo(way.shut.lineage, way.shut.road)!.name)}: too little ${this.roots(way.shut.lineage, way.shut.road)}.`, cls: 'bad' };
-    if (!now) return { text: n ? `${way.laps.length > 1 ? 'About ' : ''}${many(n, 'mutation')} away.` : 'The way is open.', cls: '' };
+    if (!way) return { text: now ? this.shut(s) : say('Closed: your line has taken another road.'), cls: 'bad' };
+    if (way.shut) return { text: say('About {mutations} away. As your line is now, it could not become {class}: too little {roots}.', { mutations: many(n, 'mutation'), class: this.anOr(classTo(way.shut.lineage, way.shut.road)!.name), roots: this.roots(way.shut.lineage, way.shut.road) }), cls: 'bad' };
+    if (!now) return { text: n ? say(way.laps.length > 1 ? 'About {mutations} away.' : '{mutations} away.', { mutations: many(n, 'mutation') }) : say('The way is open.'), cls: '' };
     const have = this.draft.points;
-    return n <= have ? { text: n === 1 ? 'Click to take it.' : `Click to take the whole way: ${many(n, 'mutation')}.`, cls: 'can' } : { text: `${many(n, 'mutation')} away. You have ${have}.`, cls: '' };
+    return n <= have ? { text: n === 1 ? say('Click to take it.') : say('Click to take the whole way: {mutations}.', { mutations: many(n, 'mutation') }), cls: 'can' } : { text: say('{mutations} away. You have {n}.', { mutations: many(n, 'mutation'), n: have }), cls: '' };
   }
   private anOr(name: string): string {
-    return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name.toLowerCase()}`;
+    return LANG === 'en' ? `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name.toLowerCase()}` : small(name);
   }
   private roots(l: LineageId, road: string): string {
     return list(ROOTS[l][road]!.map((f) => FAMILIES[f].name));
   }
   /** Why something in the present body plan can no longer be had. */
   private shut(s: Spot): string {
-    if (isLetter(s.id)) return 'Closed: it lies on a road your line has not taken.';
+    if (isLetter(s.id)) return say('Closed: it lies on a road your line has not taken.');
     const tree = treeOf(this.draft), m = tree.nodes.find((n) => n.id === s.id)!, by = blockedBy(tree, this.draft.genome, m) ?? isClosed(tree, this.draft.genome, m);
     const c = by?.barred ? CLASSES[s.lineage]!.find((k) => k.sign === by.id) : null;
-    if (c) return `Closed by your past: your line has too little ${this.roots(s.lineage, c.road)} for it.`;
-    return `Closed: your line has ${by ? this.lower(by.name, s) : 'taken another road'}.`;
+    if (c) return say('Closed by your past: your line has too little {roots} for it.', { roots: this.roots(s.lineage, c.road) });
+    return by ? say('Closed: your line has {gene}.', { gene: this.lower(by.name, s) }) : say('Closed: your line has taken another road.');
   }
 
   private drawTip(): void {
@@ -619,12 +620,12 @@ export class WebScreen {
     this.tip.hidden = !s && !r;
     if (r) {
       const p = whole(this.draft).find((q) => q.lineage === r.lineage), n = r.letters.filter((id) => p?.letters?.includes(id)).length;
-      fill(this.tip, h('b', {}, `Ring of six: ${THEMES[r.theme]!.name.toLowerCase()}`), h('p', {}, n === 6 ? 'Complete. Its letters switch each other on, and count twice.' : `You have ${n} of its six letters. Once it is complete they switch each other on, and count twice.`));
+      fill(this.tip, h('b', {}, say('Ring of six: {theme}', { theme: THEMES[r.theme]!.name.toLowerCase() })), h('p', {}, say(n === 6 ? 'Complete. Its letters switch each other on, and count twice.' : 'You have {n} of its six letters. Once it is complete they switch each other on, and count twice.', { n })));
     } else if (s) {
       const m = s.tier === 'gene' || s.tier === 'class' ? mutation(s.lineage, s.id) : null, c = s.tier === 'class' ? CLASSES[s.lineage]!.find((k) => k.sign === s.id)! : null, st = this.stand(s);
       fill(this.tip, h('b', {}, nameOf(s)),
-        s.tier === 'letter' ? h('p', { class: 'kind' }, chip(s.family!), `One letter in a gene for ${FAMILIES[s.family!].name}`) : null,
-        c ? h('p', { class: 'major' }, `Decides what you become: ${this.anOr(c.name)}. Leads to ${inline(c.becomes)}.`) : null,
+        s.tier === 'letter' ? h('p', { class: 'kind' }, chip(s.family!), say('One letter in a gene for {family}', { family: FAMILIES[s.family!].name })) : null,
+        c ? h('p', { class: 'major' }, say('Decides what you become: {class}. Leads to {what}.', { class: this.anOr(c.name), what: small(c.becomes) })) : null,
         m ? [h('p', {}, m.gain), h('p', { class: 'cost' }, m.cost)] : null,
         s.tier === 'form' ? h('p', {}, LINEAGES[s.lineage].what) : null, s.tier === 'end' ? h('p', {}, endOf(s).living) : null,
         h('p', { class: `stand ${st.cls}` }, st.text));
@@ -641,11 +642,11 @@ export class WebScreen {
     return h('button', { type: 'button', class: cls, onclick: run }, text);
   }
   private drawSide(): void {
-    const s = this.picked ? WEB.spots.get(this.picked)! : null, run = this.run, on = this.button('go live', this.steps.length ? 'Pass them on' : 'Back', () => this.done());
+    const s = this.picked ? WEB.spots.get(this.picked)! : null, run = this.run, on = this.button('go live', say(this.steps.length ? 'Pass them on' : 'Back'), () => this.done());
     if (!s || s.key === formOf(this.here)) {
       const { road, ready } = aimOf(run);
-      return this.tell(this.now(), [ready && road && !this.steps.length ? this.button('quiet leave', `${road.name} now`, () => this.hooks.leave()) : null,
-        this.steps.length > 1 ? this.button('quiet', 'Give all back', () => {
+      return this.tell(this.now(), [ready && road && !this.steps.length ? this.button('quiet leave', say('{step} now', { step: road.name }), () => this.hooks.leave()) : null,
+        this.steps.length > 1 ? this.button('quiet', say('Give all back'), () => {
           this.steps = [];
           this.replay();
           this.hooks.sound('back');
@@ -656,9 +657,9 @@ export class WebScreen {
     const first = way && n > have && have > 0 && way.laps[0]?.lineage === this.here && steps.length ? Math.min(have, steps.length) : 0;
     const [title, ...rest] = this.about(s);
     this.tell([title, h('p', { class: `stand ${st.cls}` }, st.text), rest], [
-      this.steps.includes(s.id) && this.inPlay(s) ? this.button('quiet back', 'Give it back', () => this.giveBack(s.id)) : null,
-      first ? this.button('quiet some', first === 1 ? 'Take the first step' : `Take the first ${first} steps`, () => this.takeAll(steps.slice(0, first))) : null,
-      way && n > have && s.tier !== 'letter' ? (run.aim === s.key ? this.button('quiet goal', 'Forget this goal', () => this.setGoal(null)) : this.button('quiet goal', 'Make it my goal', () => this.setGoal(s.key))) : null, on]);
+      this.steps.includes(s.id) && this.inPlay(s) ? this.button('quiet back', say('Give it back'), () => this.giveBack(s.id)) : null,
+      first ? this.button('quiet some', say(first === 1 ? 'Take the first step' : 'Take the first {n} steps', { n: first }), () => this.takeAll(steps.slice(0, first))) : null,
+      way && n > have && s.tier !== 'letter' ? (run.aim === s.key ? this.button('quiet goal', say('Forget this goal'), () => this.setGoal(null)) : this.button('quiet goal', say('Make it my goal'), () => this.setGoal(s.key))) : null, on]);
   }
 
   private traits(before: Traits, after: Traits): HTMLElement | null {
@@ -674,19 +675,19 @@ export class WebScreen {
     });
     const later = n ? laterOn(run, d) : null, fate = forecast(d)?.kin;
     return [
-      h('h1', {}, n ? 'Your next generation' : 'Your DNA'),
-      n ? null : h('p', {}, run.points ? `You have ${many(run.points, 'mutation')} to use. Click a glowing spot to take it. Or choose a goal further away: the next gene on the way there is then always on your first card.` : 'Every birth brings the next mutation closer. Choose a goal, and the next gene on the way there is always on your first card.'),
-      n ? [h('ul', { class: 'picks', 'aria-label': 'Taken. Click one to give it back.' }, picks), this.traits(this.pheno(run.genome, lettersOf(run)), this.pheno(d.genome, lettersOf(d))), later] : null,
-      ready && road ? h('div', { class: 'decides' }, h('b', {}, `The way on is open: ${road.name.toLowerCase()}`), h('p', {}, road.how)) : null,
+      h('h1', {}, say(n ? 'Your next generation' : 'Your DNA')),
+      n ? null : h('p', {}, run.points ? say('You have {mutations} to use. Click a glowing spot to take it. Or choose a goal further away: the next gene on the way there is then always on your first card.', { mutations: many(run.points, 'mutation') }) : say('Every birth brings the next mutation closer. Choose a goal, and the next gene on the way there is always on your first card.')),
+      n ? [h('ul', { class: 'picks', 'aria-label': say('Taken. Click one to give it back.') }, picks), this.traits(this.pheno(run.genome, lettersOf(run)), this.pheno(d.genome, lettersOf(d))), later] : null,
+      ready && road ? h('div', { class: 'decides' }, h('b', {}, say('The way on is open: {step}', { step: small(road.name) })), h('p', {}, road.how)) : null,
       n ? null : this.ways(),
       fresh && !n ? bequest(run) : null,
-      fate && !n ? h('p', { class: 'fate' }, 'If your line follows its strengths to the end, it becomes ', h('b', {}, fate.name), `. ${fate.text}`) : null,
+      fate && !n ? h('p', { class: 'fate' }, say('If your line follows its strengths to the end, it becomes '), h('b', {}, fate.name), `. ${fate.text}`) : null,
     ];
   }
   /** The roads out of this body plan that are still open. */
   private ways(): HTMLElement {
     const roads = openRoads(this.draft), mine = classOf(this.here, this.draft.genome), shown = mine ? roads.filter((t) => t.id === mine.road) : roads;
-    return h('div', { class: 'ways' }, h('h2', {}, mine ? 'Where your class leads' : shown.length > 1 ? `${['', 'One', 'Two', 'Three'][shown.length]} ways lead on from here` : 'One way leads on from here'),
+    return h('div', { class: 'ways' }, h('h2', {}, say(mine ? 'Where your class leads' : shown.length > 2 ? 'Three ways lead on from here' : shown.length > 1 ? 'Two ways lead on from here' : 'One way leads on from here')),
       shown.map((t) => {
         const c = classTo(this.here, t.id)!, key = t.to ? formOf(t.to) : keyOf(this.here, `=${t.id}`), n = route(this.draft, t.needs)?.length ?? 0;
         return h('button', { type: 'button', class: `wayon ${this.run.aim === key ? 'on' : ''}`, 'data-road': t.id, onclick: () => {
@@ -694,7 +695,7 @@ export class WebScreen {
           this.picked = null;
           const s = WEB.spots.get(keyOf(this.here, c.sign))!, o = WEB.spots.get(formOf(this.here))!;
           this.look((s.x + o.x) / 2, (s.y + o.y) / 2, Math.min(1.1, this.goal.zoom));
-        } }, h('i', { class: 'bead' }, t.to ? glyph(this.here, c.sign) : endGlyph(t.ending!)), h('span', {}, h('b', {}, c.becomes), h('small', {}, c.text)), h('em', {}, n ? many(n, 'mutation') : 'open'));
+        } }, h('i', { class: 'bead' }, t.to ? glyph(this.here, c.sign) : endGlyph(t.ending!)), h('span', {}, h('b', {}, c.becomes), h('small', {}, c.text)), h('em', {}, n ? many(n, 'mutation') : say('open')));
       }));
   }
 
@@ -702,42 +703,42 @@ export class WebScreen {
   private about(s: Spot): Child[] {
     const L = LINEAGES[s.lineage], line = lineAt(this.draft, s.lineage), was = stageNo(s.lineage) < stageNo(this.here);
     if (s.tier === 'letter') return this.aboutLetter(s);
-    if (s.tier === 'form') return [h('h1', {}, L.name), h('p', { class: 'gene' }, `${STAGES[L.stage].title}, ${ago(STAGES[L.stage].from)}`), h('p', {}, L.what), was || !this.at.reach.has(s.lineage) ? null : [bequest(line), h('p', { class: 'dim' }, 'This is how it would begin with the genes you have now. Every mutation you still take can change it.')]];
+    if (s.tier === 'form') return [h('h1', {}, L.name), h('p', { class: 'gene' }, `${STAGES[L.stage].title}, ${ago(STAGES[L.stage].from)}`), h('p', {}, L.what), was || !this.at.reach.has(s.lineage) ? null : [bequest(line), h('p', { class: 'dim' }, say('This is how it would begin with the genes you have now. Every mutation you still take can change it.'))]];
     if (s.tier === 'end') {
       const e = endOf(s), c = classTo(s.lineage, s.id)!;
-      return [h('div', { class: 'mutant' }, h('i', { class: 'bead' }, endGlyph(e.id)), h('h1', {}, c.becomes)), h('p', {}, e.living), h('p', { class: 'dim' }, e.text), h('p', {}, `Out of ${L.name.toLowerCase() === 'luca' ? 'LUCA' : L.name.toLowerCase()}, as ${this.anOr(c.name)}. This is where a line can end: something that is alive today, or was for a long time.`)];
+      return [h('div', { class: 'mutant' }, h('i', { class: 'bead' }, endGlyph(e.id)), h('h1', {}, c.becomes)), h('p', {}, e.living), h('p', { class: 'dim' }, e.text), h('p', {}, say('Out of {line}, as {class}. This is where a line can end: something that is alive today, or was for a long time.', { line: small(L.name), class: this.anOr(c.name) }))];
     }
     return this.aboutGene(s, line);
   }
   private aboutLetter(s: Spot): Child[] {
     const l = s.letter!, ring = s.ring, p = whole(this.draft).find((q) => q.lineage === s.lineage), n = ring ? ring.letters.filter((id) => p?.letters?.includes(id)).length : 0, now = this.inPlay(s) && !holds(this.draft, s.id);
-    return [h('h1', {}, nameOf(s)), h('p', { class: 'gene' }, chip(s.family!), h('span', {}, `Point mutation: one ${l.was} became ${/[AT]/.test(l.is) ? 'an' : 'a'} ${l.is}. Family: ${FAMILIES[s.family!].name}.`.replace('an T', 'a T'))),
+    return [h('h1', {}, nameOf(s)), h('p', { class: 'gene' }, chip(s.family!), h('span', {}, say(LANG === 'en' && l.is === 'A' ? 'Point mutation: one {was} became an {is}. Family: {family}.' : 'Point mutation: one {was} became a {is}. Family: {family}.', { was: l.was, is: l.is, family: FAMILIES[s.family!].name }))),
       strand({ id: s.id + s.lineage, gene: s.family!, kind: 'point' }, l),
-      h('p', {}, 'A single letter. By itself it does little, but most of evolution is made of these, and larger changes lie behind them.'),
-      ring ? h('p', { class: 'dim' }, n === 6 ? 'It is part of a complete ring, and counts twice.' : `It is part of a ring of six. You have ${n}. All six together count twice.`) : null,
+      h('p', {}, say('A single letter. By itself it does little, but most of evolution is made of these, and larger changes lie behind them.')),
+      ring ? h('p', { class: 'dim' }, say(n === 6 ? 'It is part of a complete ring, and counts twice.' : 'It is part of a ring of six. You have {n}. All six together count twice.', { n })) : null,
       now ? laterOn(this.draft, s.id) : null];
   }
   private aboutGene(s: Spot, line: Line): Child[] {
     const m = mutation(s.lineage, s.id), f = s.family!, here = this.inPlay(s), d = this.draft, tree = here ? treeOf(d) : TREES[s.lineage], own = holds(line, s.id), fresh = here && this.at.spots.get(s.key) === Is.fresh, gone = this.at.spots.get(s.key) === Is.closed;
     const decides = CLASSES[s.lineage]!.find((c) => c.sign === m.id), signs = CLASSES[s.lineage]!.map((c) => c.sign), able = powerOf(s.lineage, m.id);
     // What it changes, against the same body without it. On the way there, other things change as well.
-    const steps = here && !own ? (route(d, m.id) ?? [m.id]).filter((id) => !isLetter(id)) : [], small = lettersOf(d);
-    const before = !here ? null : own ? this.pheno(d.genome.filter((g) => g !== m.id), small) : this.pheno([...d.genome, ...steps.filter((id) => id !== m.id)], small), after = !here ? null : own ? this.pheno(d.genome, small) : this.pheno([...d.genome, ...(steps.length ? steps : [m.id])], small);
+    const steps = here && !own ? (route(d, m.id) ?? [m.id]).filter((id) => !isLetter(id)) : [], tiny = lettersOf(d);
+    const before = !here ? null : own ? this.pheno(d.genome.filter((g) => g !== m.id), tiny) : this.pheno([...d.genome, ...steps.filter((id) => id !== m.id)], tiny), after = !here ? null : own ? this.pheno(d.genome, tiny) : this.pheno([...d.genome, ...(steps.length ? steps : [m.id])], tiny);
     const from: Line = fresh ? this.run : d, matters = here && (fresh || (!own && !gone)), closes = matters ? roadsClosedBy(from, m.id) : [];
     const rivals = matters ? tree.nodes.filter((x) => (m.excludes?.includes(x.id) || x.excludes?.includes(m.id)) && !isClosed(treeOf(from), from.genome, x) && !(decides && signs.includes(x.id))) : [];
     const more = here && !own && !gone ? included(d, m.id) : null, road = s.road && !decides ? classTo(s.lineage, s.road) : null;
     return [
       h('div', { class: `mutant ${own ? 'have' : ''}` }, h('i', { class: 'bead', style: { '--f': HUE[f] } }, glyph(s.lineage, m.id)), h('h1', {}, m.name)),
-      h('p', { class: 'gene' }, chip(f), h('span', {}, `${KIND[m.kind]} in ${m.gene}. Family: ${FAMILIES[f].name}.${here ? '' : ` ${LINEAGES[s.lineage].name}, ${ago(STAGES[LINEAGES[s.lineage].stage].from)}.`}`)), strand(m),
-      decides ? h('div', { class: 'decides' }, h('b', {}, `${own ? 'Your class' : 'Decides your class'}: ${decides.name}`), h('p', {}, decides.text), h('p', {}, `You evolve into: ${decides.becomes}.`), more ? h('p', { class: 'gain' }, `It runs in your family: ${mutation(s.lineage, more).name} comes with it.`) : null) : null,
+      h('p', { class: 'gene' }, chip(f), h('span', {}, `${say('{kind} in {gene}. Family: {family}.', { kind: KIND[m.kind], gene: m.gene, family: FAMILIES[f].name })}${here ? '' : ` ${LINEAGES[s.lineage].name}, ${ago(STAGES[LINEAGES[s.lineage].stage].from)}.`}`)), strand(m),
+      decides ? h('div', { class: 'decides' }, h('b', {}, `${say(own ? 'Your class' : 'Decides your class')}: ${decides.name}`), h('p', {}, decides.text), h('p', {}, say('You evolve into: {what}.', { what: small(decides.becomes) })), more ? h('p', { class: 'gain' }, say('It runs in your family: {gene} comes with it.', { gene: mutation(s.lineage, more).name })) : null) : null,
       h('p', { class: 'gain' }, m.gain), h('p', { class: 'cost' }, m.cost),
-      able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${own ? 'Power' : 'New power'}: ${able.label}`), able.text, ' ', h('span', {}, `Ready again after ${able.wait} seconds.`))) : null,
+      able ? h('p', { class: 'able' }, icon(able.icon), h('span', {}, h('b', {}, `${say(own ? 'Power' : 'New power')}: ${able.label}`), able.text, ' ', h('span', {}, say('Ready again after {n} seconds.', { n: able.wait })))) : null,
       before && after ? this.traits(before, after) : null,
-      road ? h('p', { class: 'dim' }, `Lies on the road of the ${road.name.toLowerCase()}, which leads to ${inline(road.becomes)}.`) : null,
+      road ? h('p', { class: 'dim' }, say('Lies on the road of the {class}, which leads to {what}.', { class: small(road.name), what: small(road.becomes) })) : null,
       closes.length || rivals.length || (matters && m.closes) ? h('div', { class: 'closing' }, m.closes ? h('p', {}, m.closes) : null,
-        rivals.length ? h('p', {}, `You can never take: ${rivals.map((x) => x.name).join(', ')}.`) : null,
-        closes.length ? h('p', { class: 'shutting' }, `Closes for good: ${closes.map((t) => classTo(s.lineage, t.id)!.name).join(' and ')}.`) : null,
-        m.becomes && !openRoads({ ...from, genome: [...from.genome, m.id] }).length ? h('p', {}, `If you stop here, your descendants are ${m.becomes}.`) : null) : null,
+        rivals.length ? h('p', {}, say('You can never take: {genes}.', { genes: rivals.map((x) => x.name).join(', ') })) : null,
+        closes.length ? h('p', { class: 'shutting' }, say('Closes for good: {classes}.', { classes: list(closes.map((t) => classTo(s.lineage, t.id)!.name)) })) : null,
+        m.becomes && !openRoads({ ...from, genome: [...from.genome, m.id] }).length ? h('p', {}, say('If you stop here, your descendants are {what}.', { what: m.becomes })) : null) : null,
       matters ? laterOn(from, m.id) : null, h('p', { class: 'evidence' }, m.evidence)];
   }
 }

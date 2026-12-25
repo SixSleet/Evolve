@@ -1,3 +1,5 @@
+import { say } from '../lang';
+
 /** The phenotype: every number the simulation needs to know about the player's body. */
 export interface Traits {
   /** World units: cell radius in the microscopic stages, body length later. */
@@ -103,7 +105,7 @@ export const BASE: Traits = {
 };
 
 /** Plain-language names for the evolution screen. */
-export const TRAIT_LABEL: Partial<Record<TraitKey, [string, 'more' | 'less']>> = {
+const LABELS: Partial<Record<TraitKey, [string, 'more' | 'less']>> = {
   size: ['body size', 'more'], speed: ['speed', 'more'], burst: ['sprint', 'more'], turn: ['agility', 'more'], swim: ['swimming', 'more'],
   yield: ['energy per meal', 'more'], uptake: ['fuel uptake', 'more'], affinity: ['uptake when fuel is scarce', 'more'], upkeep: ['upkeep', 'less'], storage: ['energy reserve', 'more'],
   light: ['energy from light', 'more'], growth: ['growth', 'more'], sense: ['smell and touch range', 'more'], vision: ['sight', 'more'], gape: ['largest prey', 'more'], bite: ['bite', 'more'],
@@ -111,3 +113,4 @@ export const TRAIT_LABEL: Partial<Record<TraitKey, [string, 'more' | 'less']>> =
   repair: ['healing', 'more'], heat: ['heat limit', 'more'], oxygen: ['oxygen tolerance', 'more'], gills: ['oxygen from water', 'more'], lungs: ['oxygen from air', 'more'],
   shade: ['sunburn protection', 'more'], support: ['weight support', 'more'], skin: ['drying resistance', 'more'], mutation: ['mutation rate', 'more'],
 };
+export const TRAIT_LABEL = Object.fromEntries(Object.entries(LABELS).map(([k, [name, better]]) => [k, [say(name), better]])) as typeof LABELS;

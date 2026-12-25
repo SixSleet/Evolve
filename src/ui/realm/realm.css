@@ -38,10 +38,12 @@
 .m-quest h2 { font-size: 1.12rem; }
 .m-quest p { color: var(--soft); }
 .m-quest .go, .m-quest .quiet { padding: 0.4em 0.9em; margin-top: 2px; }
-.m-road { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 31px; }
+/* A long name and many beads take two lines, each of them whole. */
+.m-road { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; width: 100%; min-height: 31px; }
 .m-road b { font-weight: 600; }
 .m-road:only-of-type { justify-content: start; }
-.m-beads2 { display: flex; flex-wrap: wrap; gap: 6px 11px; padding: 2px; }
+.m-beads2 { display: flex; gap: 6px 11px; padding: 2px; margin-left: auto; }
+.m-road:only-of-type .m-beads2 { margin-left: 0; flex-wrap: wrap; }
 .m-beads2 .m-bead { position: relative; }
 .m-beads2 .m-bead + .m-bead::before { content: ''; position: absolute; right: 100%; top: 50%; width: 11px; height: 2px; margin-top: -1px; background: rgb(180 200 197 / 0.4); }
 .m-bead { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: var(--deep); color: var(--f); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--f) 55%, transparent); }

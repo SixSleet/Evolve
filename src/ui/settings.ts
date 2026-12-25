@@ -1,3 +1,4 @@
+import { LANG, LANGS, later, say, type Lang } from '../lang';
 import type { Quality } from '../gfx/pipeline';
 import { LEVELS as MODES, type Mode } from '../sim/realm/realm';
 import { h } from './dom';
@@ -64,17 +65,17 @@ export const qualityOf = (s: Settings): Quality => ({ scale: 1, msaa: s.smoothin
 /** Settings that are built into the scenery, so changing them means building it anew. */
 export const builtIn = (s: Settings): string => [s.shadows, s.rays, s.detail].join();
 
-const STEPS = ['Low', 'Medium', 'High', 'Ultra'];
-const RIVALS: [Mode, string][] = [['calm', 'Calm: they leave you time'], ['normal', 'Normal'], ['hard', 'Hard: as fast as you']];
+const STEPS = later(['Low', 'Medium', 'High', 'Ultra']);
+const RIVALS: [Mode, string][] = [['calm', later('Calm: they leave you time')], ['normal', later('Normal')], ['hard', later('Hard: as fast as you')]];
 const LEVELS: { key: 'smoothing' | 'shadows' | 'rays' | 'detail'; name: string; of: [number, string][] }[] = [
-  { key: 'smoothing', name: 'Smooth edges', of: [[0, 'Off'], [2, '2 samples'], [4, '4 samples']] },
-  { key: 'shadows', name: 'Shadows', of: [1024, 1536, 2048, 4096].map((v, i) => [v, STEPS[i]!]) },
-  { key: 'rays', name: 'Rays of light', of: [[0, 'Off'], ...[8, 14, 20, 28].map((v, i): [number, string] => [v, STEPS[i]!])] },
-  { key: 'detail', name: 'Detail of cells', of: [12, 18, 26, 34].map((v, i) => [v, STEPS[i]!]) },
+  { key: 'smoothing', name: later('Smooth edges'), of: [[0, later('Off')], [2, later('2 samples')], [4, later('4 samples')]] },
+  { key: 'shadows', name: later('Shadows'), of: [1024, 1536, 2048, 4096].map((v, i) => [v, STEPS[i]!]) },
+  { key: 'rays', name: later('Rays of light'), of: [[0, later('Off')], ...[8, 14, 20, 28].map((v, i): [number, string] => [v, STEPS[i]!])] },
+  { key: 'detail', name: later('Detail of cells'), of: [12, 18, 26, 34].map((v, i) => [v, STEPS[i]!]) },
 ];
 
 /** `drawing` says what is on screen right now. It is asked again whenever something changes, and once a second. */
-export function settingsPage(o: { settings: Settings; changed: () => void; drawing: () => string; back: () => void }): HTMLElement & { tick: () => void } {
+export function settingsPage(o: { settings: Settings; changed: () => void; drawing: () => string; speak: (l: Lang) => void; back: () => void }): HTMLElement & { tick: () => void } {
   const s = o.settings, page = h('div', { class: 'sheetpage' }), now = h('p', { class: 'dim' });
   const tick = () => void (now.textContent = o.drawing());
   const changed = (redraw = false) => {
@@ -82,35 +83,37 @@ export function settingsPage(o: { settings: Settings; changed: () => void; drawi
     if (redraw) draw();
     tick();
   };
-  const row = (name: string, ...control: Parameters<typeof h>[2][]) => h('label', {}, h('span', {}, name), ...control);
+  const row = (name: string, ...control: Parameters<typeof h>[2][]) => h('label', {}, h('span', {}, say(name)), ...control);
   const pick = (name: string, value: number, of: [number, string][], set: (v: number) => void) => {
-    const el = h('select', { onchange: () => { set(Number(el.value)); changed(true); } }, of.map(([v, t]) => h('option', { value: v, selected: Math.abs(v - value) < 1e-6 }, t)));
+    const el = h('select', { onchange: () => { set(Number(el.value)); changed(true); } }, of.map(([v, t]) => h('option', { value: v, selected: Math.abs(v - value) < 1e-6 }, /^\d/.test(t) && !t.includes('samples') ? t : say(t))));
     return row(name, el);
   };
   const slide = (name: string, key: 'blur' | 'sharp' | 'grain' | 'bright' | 'size' | 'volume' | 'sensitivity', min: number, max: number) =>
     row(name, h('input', { type: 'range', min, max, step: 0.05, value: s[key], oninput: (e: Event) => { s[key] = Number((e.target as HTMLInputElement).value); changed(); } }));
   const tick_ = (name: string, key: 'showRate' | 'middle') =>
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s[key], onchange: (e: Event) => { s[key] = (e.target as HTMLInputElement).checked; changed(); } }), h('span', {}, name));
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s[key], onchange: (e: Event) => { s[key] = (e.target as HTMLInputElement).checked; changed(); } }), h('span', {}, say(name)));
   const same = (p: Picture) => (Object.keys(p) as (keyof Picture)[]).every((k) => s[k] === p[k]);
 
   function draw(): void {
     const top = page.scrollTop, W = innerWidth * (devicePixelRatio || 1), H = innerHeight * (devicePixelRatio || 1);
     const sizes = [...new Set([0.5, 0.6, 0.67, 0.75, 0.85, 1, 1.25, 1.5, s.resolution])].sort((a, b) => a - b).map((k): [number, string] => [k, `${Math.round(k * 100)}%, ${Math.round(W * k)} × ${Math.round(H * k)}`]);
     page.replaceChildren(h('div', { class: 'card choosing' },
-      h('h1', {}, 'Settings'), now,
-      h('section', {}, h('h2', {}, 'Picture'),
-        h('div', { class: 'seg', role: 'group', 'aria-label': 'Presets' }, (Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map((k, i) =>
-          h('button', { type: 'button', 'aria-pressed': String(same(PRESETS[k])), onclick: () => { Object.assign(s, PRESETS[k]); changed(true); } }, STEPS[i]!))),
+      h('h1', {}, say('Settings')), now,
+      h('section', {}, h('h2', {}, say('Picture')),
+        h('div', { class: 'seg', role: 'group', 'aria-label': say('Presets') }, (Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map((k, i) =>
+          h('button', { type: 'button', 'aria-pressed': String(same(PRESETS[k])), onclick: () => { Object.assign(s, PRESETS[k]); changed(true); } }, say(STEPS[i]!)))),
         pick('Resolution', s.resolution, sizes, (v) => (s.resolution = v)),
         LEVELS.map((l) => pick(l.name, s[l.key], l.of, (v) => (s[l.key] = v))),
         pick('Frame rate', s.limit, [[0, 'As fast as the screen'], [144, 'Up to 144'], [120, 'Up to 120'], [60, 'Up to 60'], [30, 'Up to 30']], (v) => (s.limit = v)),
         slide('Lens blur', 'blur', 0, 1), slide('Sharpness', 'sharp', 0, 1), slide('Film grain', 'grain', 0, 1), slide('Brightness', 'bright', 0.6, 1.6),
         tick_('Show the frame rate while playing', 'showRate')),
-      h('section', {}, h('h2', {}, 'Text and buttons'), slide('Size', 'size', 0.8, 1.6), tick_('Keep them in the middle of an ultrawide screen', 'middle')),
-      h('section', {}, h('h2', {}, 'Sound and game'), slide('Volume', 'volume', 0, 1), slide('Speed of the map', 'sensitivity', 0.2, 2.5),
+      h('section', {}, h('h2', {}, say('Text and buttons')),
+        row('Language', h('select', { onchange: (e: Event) => o.speak((e.target as HTMLSelectElement).value as Lang) }, (Object.keys(LANGS) as Lang[]).map((l) => h('option', { value: l, lang: l, selected: l === LANG }, LANGS[l])))),
+        slide('Size', 'size', 0.8, 1.6), tick_('Keep them in the middle of an ultrawide screen', 'middle')),
+      h('section', {}, h('h2', {}, say('Sound and game')), slide('Volume', 'volume', 0, 1), slide('Speed of the map', 'sensitivity', 0.2, 2.5),
         pick('Other species', RIVALS.findIndex(([m]) => m === s.rivals), RIVALS.map(([, name], i) => [i, name]), (v) => (s.rivals = RIVALS[v]![0]))),
-      h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: o.back }, 'Done'),
-        h('button', { type: 'button', class: 'quiet', onclick: () => { Object.assign(s, DEFAULTS); changed(true); } }, 'Back to the defaults'))));
+      h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: o.back }, say('Done')),
+        h('button', { type: 'button', class: 'quiet', onclick: () => { Object.assign(s, DEFAULTS); changed(true); } }, say('Back to the defaults')))));
     page.scrollTop = top;
   }
   draw();

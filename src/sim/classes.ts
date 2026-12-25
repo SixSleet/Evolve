@@ -1,3 +1,5 @@
+import { told } from '../lang';
+
 /**
  * Every line can become one of three things. Each class is a way through the web of DNA with one mutation that
  * decides it (`sign`): taking it closes the other two. The path ends in a transition of the same id as `road`.
@@ -13,7 +15,7 @@ export interface Class {
   steps: string[];
 }
 
-const c = (road: string, name: string, becomes: string, sign: string, steps: string, text: string): Class => ({ road, name, becomes, sign, steps: steps.split(' '), text });
+const c = (road: string, name: string, becomes: string, sign: string, steps: string, text: string): Class => told({ road, name, becomes, sign, steps: steps.split(' '), text }, 'name', 'becomes', 'text');
 
 export const CLASSES: Record<string, Class[]> = {
   luca: [

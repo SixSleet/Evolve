@@ -3,6 +3,7 @@
  * something to whoever holds them. Where they lie follows from the ground: deep hollows have little oxygen,
  * high ground has sun, vents are hot.
  */
+import { allTold, say } from '../../lang';
 import { Rng } from '../../core/rng';
 import { onClear, wrap, type Layout, type Plume } from '../layout';
 import { describe } from '../sites';
@@ -13,13 +14,13 @@ import { fit, type Asks } from './stats';
 
 /** What a place gives to whoever holds it. */
 export type Perk = 'cover' | 'food' | 'dna' | 'nursery' | 'lookout';
-export const PERK: Record<Perk, { name: string; text: string }> = {
+export const PERK = allTold<Perk, { name: string; text: string }>({
   cover: { name: 'Good cover', text: 'Whoever lives here takes a third less harm.' },
   food: { name: 'Food in plenty', text: 'Feeds far more than other places.' },
   dna: { name: 'Loose DNA', text: 'Gives you a mutation every 25 seconds.' },
   nursery: { name: 'Nursery', text: 'Young are born twice as fast here.' },
   lookout: { name: 'Lookout', text: 'You see far more of the map from here.' },
-};
+}, 'name', 'text');
 
 export interface Spot {
   i: number;
@@ -56,7 +57,7 @@ interface Type {
 const t = (names: string, at: number, food: number, light: number, asks: Asks = {}, floor?: [number, number]): Type => ({ names: names.split('; '), at, food, light, asks, ...(floor && { floor }) });
 
 /** What there is besides landmarks and vents. The first is where a species feels at home. */
-const TYPES: Record<StageId, Type[]> = {
+export const TYPES: Record<StageId, Type[]> = {
   vent: [
     t('Mineral ledge; Quiet crust; Pale terrace', 0.45, 15, 15),
     t('Cool hollow; Silent hollow', 0.15, 13, 13),
@@ -111,7 +112,7 @@ const TYPES: Record<StageId, Type[]> = {
   ],
 };
 /** Names for vents, from the mildest to the hottest, and how hot they are. */
-const VENTS: [name: string, heat: number, food: number][] = [
+export const VENTS: [name: string, heat: number, food: number][] = [
   ['Warm seep', 66, 24], ['Mild vent', 72, 26], ['Hot vent', 80, 32], ['Scalding vent', 90, 38], ['Boiling vent', 101, 46], ['White furnace', 112, 56],
 ];
 /** What each landmark is good for. */
@@ -130,9 +131,6 @@ export const STEP_AT: Partial<Record<string, readonly string[]>> = {
   toTetrapod: ['wreck'], toSweepers: ['wreck'], toLand: ['grove', 'spring'], toAmphibians: ['pool', 'spring'], toRivers: ['pool', 'bar', 'jam'],
   toLandArthropods: ['grove', 'spring'], toScorpions: ['grove', 'spring'], toHarvestmen: ['grove', 'spring'],
 };
-/** The name of a place as it stands inside a sentence. */
-export const inText = (name: string): string => `the ${name.replace(/^The /, '').replace(/^(?!Prototaxites)./, (c) => c.toLowerCase())}`;
-
 /** So many places in a habitat. */
 export const SPOTS = 17;
 /** Room between two of them, and how far the next one usually is: a short way, so that both are in the picture. */
@@ -165,7 +163,7 @@ export function placesOf(id: StageId, layout: Layout, seed: number, lineage: Lin
   const vents = layout.plumes.map((p) => ({ p, d: home ? Math.hypot(wrap(p.x - home.x, field.size), wrap(p.z - home.z, field.size)) : 0 })).sort((a, b) => a.d - b.d);
   vents.forEach(({ p }, k) => {
     const [name, heat, food] = VENTS[k]!;
-    put({ id: `vent${k}`, name, x: p.x, z: p.z, r: 9 + k * 0.4, food, light: food, asks: { heat }, perk: null, site: null, plume: p });
+    put({ id: `vent${k}`, name: say(name), x: p.x, z: p.z, r: 9 + k * 0.4, food, light: food, asks: { heat }, perk: null, site: null, plume: p });
   });
   // Landmarks. On the delta what they ask depends on how far from the water they are.
   for (const s of layout.sites) {
@@ -193,7 +191,7 @@ export function placesOf(id: StageId, layout: Layout, seed: number, lineage: Lin
       for (const r of layout.rocks) if (r.r > 3 && Math.hypot(wrap(r.x - x, field.size), wrap(r.z - z, field.size)) < r.r + 5) s -= 5;
       if (s > score) [score, best] = [s, { x, z }];
     }
-    put({ id: name.toLowerCase().replace(/[^a-z]+/g, '-'), name, ...best, r: 9.5, food: q.food, light: q.light, asks: q.asks, perk: null, site: null, plume: null });
+    put({ id: name.toLowerCase().replace(/[^a-z]+/g, '-'), name: say(name), ...best, r: 9.5, food: q.food, light: q.light, asks: q.asks, perk: null, site: null, plume: null });
   }
   return out;
 }

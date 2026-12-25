@@ -2,6 +2,7 @@
  * What has been and what is coming, on one line. On the left, how large each species was next to the others: a Muller
  * plot, the way biologists draw evolution in a flask. On the right, what the Earth is about to do.
  */
+import { say } from '../../lang';
 import type { Realm } from '../../sim/realm/realm';
 import type { Turn } from '../../sim/realm/turns';
 import { sideOf } from '../../view/realm/sides';
@@ -154,6 +155,6 @@ export class Chronicle {
     if (key === this.said) return;
     this.said = key;
     if (!t) return fill(this.soon);
-    fill(this.soon, h('button', { type: 'button', style: { '--f': omenInk(t) }, title: t.kind.note, onclick: () => this.go(t) }, icon(TURN_SIGN[t.kind.id] ?? 'about'), t.kind.name, h('b', {}, t.state === 'warn' ? `${left} s` : `${left} s left`)));
+    fill(this.soon, h('button', { type: 'button', style: { '--f': omenInk(t) }, title: t.kind.note, onclick: () => this.go(t) }, icon(TURN_SIGN[t.kind.id] ?? 'about'), t.kind.name, h('b', {}, say(t.state === 'warn' ? '{n} s' : '{n} s left', { n: left }))));
   }
 }

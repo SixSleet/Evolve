@@ -1,10 +1,11 @@
 /** Nine families of genes. Every mutation belongs to one of them, from the first cell to the last. */
+import { allTold } from '../lang';
 import type { LineageId } from './trees';
 
 export const FAMILY_IDS = ['sense', 'move', 'cover', 'power', 'guard', 'bond', 'hunt', 'store', 'copy'] as const;
 export type Family = (typeof FAMILY_IDS)[number];
 
-export const FAMILIES: Record<Family, { name: string; what: string }> = {
+export const FAMILIES = allTold<Family, { name: string; what: string }>({
   sense: { name: 'Senses', what: 'taste, touch, sight and nerves' },
   move: { name: 'Movement', what: 'whips, muscles, fins and legs' },
   cover: { name: 'Cover', what: 'membranes, walls, shells and skin' },
@@ -14,7 +15,7 @@ export const FAMILIES: Record<Family, { name: string; what: string }> = {
   hunt: { name: 'Weapons', what: 'gripping, biting and poisoning' },
   store: { name: 'Thrift', what: 'stores, and a life on little' },
   copy: { name: 'Genome', what: 'copying, shuffling and switching genes' },
-};
+}, 'name', 'what');
 
 /** Which family each mutation belongs to. */
 const TAGS: Record<LineageId, Partial<Record<Family, string>>> = {

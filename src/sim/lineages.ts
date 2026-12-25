@@ -1,3 +1,4 @@
+import { allTold, told } from '../lang';
 import { CLASSES } from './classes';
 import type { StageId } from './stages';
 import { BASE, type Traits } from './traits';
@@ -255,10 +256,10 @@ const ROADS: Record<LineageId, Transition[]> = {
 
 /** Three classes for each line. A road is open only to the class it belongs to. */
 export const LINEAGES = Object.fromEntries(list.map((l) => [l.id, {
-  ...l,
+  ...told(l, 'name', 'what'),
   transitions: CLASSES[l.id]!.map((c) => {
     const t = [...l.transitions, ...ROADS[l.id]].find((q) => q.id === c.road)!;
-    return { ...t, needs: [...new Set([c.sign, ...t.needs])] };
+    return { ...told(t, 'name', 'how', 'story'), needs: [...new Set([c.sign, ...t.needs])] };
   }),
 }])) as Record<LineageId, Lineage>;
 export const LINEAGE_LIST: readonly Lineage[] = list;
@@ -270,7 +271,7 @@ export interface Ending {
   living: string;
 }
 
-export const ENDINGS: Record<EndingId, Ending> = {
+const ENDS: Record<EndingId, Ending> = {
   plants: {
     id: 'plants', title: 'You became every green thing',
     text: 'About 470 million years ago your descendants cover wet rock at the edge of the water. Then come stems, roots, wood, seeds, flowers. They pull so much carbon out of the air that the planet cools, and they build the soil that everything else will walk on.',
@@ -397,3 +398,4 @@ export const ENDINGS: Record<EndingId, Ending> = {
     living: 'More than 6,500 species, in almost every garden and forest. Many people know them as daddy longlegs.',
   },
 };
+export const ENDINGS = allTold(ENDS, 'title', 'text', 'living');

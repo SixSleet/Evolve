@@ -1,4 +1,5 @@
 /** The whole habitat on a small map, painted like a geologist's: ground in the colour of its age, with contour lines. */
+import { say } from '../../lang';
 import * as THREE from 'three';
 import type { Orders } from '../../game/orders';
 import type { Realm } from '../../sim/realm/realm';
@@ -40,7 +41,7 @@ export function relief(r: Realm, era: string): HTMLCanvasElement {
 
 export class MiniMap {
   readonly el: HTMLElement;
-  private readonly canvas = h('canvas', { 'aria-label': 'Map. Click to go there.' });
+  private readonly canvas = h('canvas', { 'aria-label': say('Map. Click to go there.') });
   private readonly c = this.canvas.getContext('2d')!;
   private ground: HTMLCanvasElement | null = null;
   private side = 0;

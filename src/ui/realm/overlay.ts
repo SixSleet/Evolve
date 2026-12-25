@@ -1,4 +1,5 @@
 /** Everything that is written over the map: how many live where, who is on the way, what would happen there. Always as sharp as the screen. */
+import { many, say } from '../../lang';
 import * as THREE from 'three';
 import { bandsOf, odds, type Band, type Orders } from '../../game/orders';
 import type { News, Realm } from '../../sim/realm/realm';
@@ -66,10 +67,10 @@ export class Overlay {
   tell(n: News, r: Realm, ground: Ground): void {
     if (n.t === 'took' && (r.mine(n.by) || r.mine(n.from))) {
       const p = r.places[n.place]!;
-      this.rise(p, ground.top(p.x, p.z) + 3, r.mine(n.by) ? 'Yours' : 'Lost', r.mine(n.by) ? sideOf(r, n.by).css : BAD, true);
+      this.rise(p, ground.top(p.x, p.z) + 3, r.mine(n.by) ? say('Yours') : say('Lost'), r.mine(n.by) ? sideOf(r, n.by).css : BAD, true);
     } else if (n.t === 'point' && n.place !== undefined) {
       const p = r.places[n.place]!;
-      this.rise(p, ground.top(p.x, p.z) + 6, `+${n.n} ${n.n === 1 ? 'mutation' : 'mutations'}`, '#9cc8ff', true);
+      this.rise(p, ground.top(p.x, p.z) + 6, `+${many(n.n, 'mutation')}`, '#9cc8ff', true);
     } else if (n.t === 'mutated' && r.clades[n.c]!.side === 'rival') {
       // Others evolve as well, where you can see them.
       const p = r.places.filter((q) => r.seen[q.i] && r.n[n.c]![q.i]).sort((a, b) => r.n[n.c]![b.i]! - r.n[n.c]![a.i]!)[0], id = [...n.ids].reverse().find((g) => !g.includes('.'));
@@ -322,9 +323,9 @@ export class Overlay {
     if (!tip) return;
     // One line that says how it would end.
     const no = to ? lacks(r.asks(to), who.traits) : null, room = to ? Math.round(r.room[who.i]![to.i]! - r.load(who.i, to.i)) : 0;
-    const say = !to ? 'Camp in the open' : no && fit < 0 ? `${NEED[no.need].lacks}: they would die there` : foes ? (q < 0.75 ? 'They are stronger' : q < 1.35 ? 'It could go either way' : 'You are stronger') : no ? `${NEED[no.need].lacks}: feeds only a few` : r.mine(r.owner[to.i]!) ? (n > room ? `Room for ${Math.max(0, room)} more` : 'Join them') : r.seen[to.i] ? 'Settle there' : 'Nobody knows who is there';
+    const word = !to ? say('Camp in the open') : no && fit < 0 ? say('{lacks}: they would die there', { lacks: NEED[no.need].lacks }) : foes ? say(q < 0.75 ? 'They are stronger' : q < 1.35 ? 'It could go either way' : 'You are stronger') : no ? say('{lacks}: feeds only a few', { lacks: NEED[no.need].lacks }) : r.mine(r.owner[to.i]!) ? (n > room ? say('Room for {n} more', { n: Math.max(0, room) }) : say('Join them')) : say(r.seen[to.i] ? 'Settle there' : 'Nobody knows who is there');
     this.words(String(n), tip.x, tip.y - 40 * k, 26, PAPER, 'center', 1, 720);
-    this.words(say, tip.x, tip.y - 18 * k, 14, ink === plain ? PAPER : ink, 'center', 1, 640);
+    this.words(word, tip.x, tip.y - 18 * k, 14, ink === plain ? PAPER : ink, 'center', 1, 640);
   }
   /** Share that goes with the keys that are held right now. */
   shared = 0.5;
