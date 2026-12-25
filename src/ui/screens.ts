@@ -59,7 +59,7 @@ export function paused(o: { run: Run; settings: () => void; resume: () => void; 
       controlList(),
       h('details', {}, h('summary', {}, 'Begin this habitat again'), h('p', {}, 'Your genes stay as they are. The map and the other species start over.'), button('Begin it again', o.again, 'quiet')),
       h('details', {}, h('summary', {}, 'Stop evolving here'), h('p', {}, 'Your line stays as it is, for good, and you see what became of it.'), button('Stay as you are', o.stay, 'quiet')),
-      button('Save and go to the title', o.quit, 'quiet')));
+      h('div', { class: 'choices' }, button('Save and go to the title', o.quit, 'quiet'))));
 }
 
 /** Nobody of yours is left on the map. */

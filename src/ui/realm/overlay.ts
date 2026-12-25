@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { bandsOf, odds, type Band, type Orders } from '../../game/orders';
 import type { News, Realm } from '../../sim/realm/realm';
+import { mutation } from '../../sim/run';
 import type { Perk, Spot } from '../../sim/realm/places';
 import { lacks, NEED } from '../../sim/realm/stats';
 import type { Turn } from '../../sim/realm/turns';
@@ -68,6 +69,10 @@ export class Overlay {
     } else if (n.t === 'point' && n.place !== undefined) {
       const p = r.places[n.place]!;
       this.rise(p, ground.top(p.x, p.z) + 6, `+${n.n} ${n.n === 1 ? 'mutation' : 'mutations'}`, '#9cc8ff', true);
+    } else if (n.t === 'mutated' && n.c > 1) {
+      // Others evolve as well, where you can see them.
+      const p = r.places.filter((q) => r.seen[q.i] && r.n[n.c]![q.i]).sort((a, b) => r.n[n.c]![b.i]! - r.n[n.c]![a.i]!)[0], id = [...n.ids].reverse().find((g) => !g.includes('.'));
+      if (p && id) this.rise(p, ground.top(p.x, p.z) + 4, mutation(r.clades[n.c]!.lineage, id).name, SIDES[n.c]!.css);
     }
   }
 

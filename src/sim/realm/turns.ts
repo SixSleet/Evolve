@@ -39,7 +39,7 @@ export interface TurnKind {
 const plague: TurnKind = {
   id: 'plague', name: 'A virus is spreading', where: 'crowd', omen: 'bad', warn: 14, life: 26, virus: 1,
   text: 'It strikes whoever is most common, where they live closest together. Spread out, or let the sick stay behind.',
-  note: 'In the sea of today viruses kill about a fifth of all microbes every day. They hit whoever is most common the hardest, which is why no single kind takes over. A few are always born safe from it, and it is their young who fill the gaps.',
+  note: 'In the sea of today viruses kill about a fifth of all microbes every day. Whoever is most common most likely suffers most, which would keep any one kind from taking over. A few are always born safe from it, and it is their young who fill the gaps.',
 };
 /** The same thing for animals. */
 const sickness = (note: string): TurnKind => ({ ...plague, name: 'A sickness is spreading', virus: 0.6, text: 'It strikes whoever is most common, where they live closest together. Spread out, or let the sick stay behind.', note });

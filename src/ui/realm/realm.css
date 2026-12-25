@@ -1,16 +1,17 @@
 /* The interface around the map. Every class starts with m-, so that nothing here meets the rest of the pages. */
 .m-marks { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.35s; }
-.rh { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 0.35s; --ink: rgb(9 26 30 / 0.74); --in: calc(var(--side) / var(--ui)); }
+.rh { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 0.35s; --ink: rgb(9 26 30 / 0.74); --in: calc(var(--side) / var(--ui)); --left: min(19rem, 25vw / var(--ui)); --deck: min(20rem, 26vw / var(--ui)); }
 [data-mode='play'] .rh, [data-mode='play'] .m-marks { opacity: 1; }
 [data-mode='play'] .rh { visibility: visible; }
 .rh button { pointer-events: auto; }
 .rh kbd { display: inline-grid; place-items: center; min-width: 1.45em; height: 1.45em; padding: 0 0.3em; border-radius: 3px; background: rgb(180 200 197 / 0.2); font: inherit; font-size: 0.8rem; font-weight: 640; line-height: 1; }
 .rh .good { color: var(--good); }
 .rh .bad { color: var(--bad); }
-.m-left, .m-mid, .m-deck, .m-low, .m-tools, .m-clock, .m-praise { position: absolute; zoom: var(--ui); }
+.m-left, .m-mid, .m-deck, .m-low, .m-tools, .m-clock { position: absolute; zoom: var(--ui); }
 
 /* --- the chronicle: what was and what is coming ------------------------------------- */
-.m-mid { left: 50%; top: calc(var(--pad) * 0.6); width: min(46vw / var(--ui), 900px); transform: translateX(-50%); display: grid; gap: 7px; justify-items: center; }
+.m-mid { left: calc(var(--in) + var(--col) + var(--pad) * 0.7 + var(--left) + 8px); right: calc(var(--in) + var(--pad) * 0.7 + var(--deck) + 8px); top: calc(var(--pad) * 0.6); max-width: 900px; margin: 0 auto; display: grid; justify-items: center; }
+.m-top { width: 100%; min-height: calc(26vh / var(--ui)); display: grid; gap: 7px; justify-items: center; align-content: start; }
 .m-chron { width: 100%; }
 .m-chron canvas { display: block; width: 100%; border-radius: 3px 3px 0 0; }
 .m-foot { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 28px; padding: 0 10px; background: rgb(9 26 30 / 0.82); border-top: 3px solid var(--era); border-radius: 0 0 3px 3px; font-size: 0.88rem; line-height: 1.25; white-space: nowrap; }
@@ -32,7 +33,7 @@
 @keyframes m-drop { from { transform: translateY(-9px); opacity: 0; } }
 
 /* --- the way on -------------------------------------------------------------------- */
-.m-left { left: calc(var(--in) + var(--col) + var(--pad) * 0.7); top: calc(var(--pad) * 0.6); width: min(19rem, 25vw / var(--ui)); }
+.m-left { left: calc(var(--in) + var(--col) + var(--pad) * 0.7); top: calc(var(--pad) * 0.6); width: var(--left); }
 .m-quest { display: grid; gap: 7px; justify-items: start; padding: 11px 14px 13px; background: var(--ink); border-radius: 3px; font-size: 0.9rem; line-height: 1.36; }
 .m-quest h2 { font-size: 1.12rem; }
 .m-quest p { color: var(--soft); }
@@ -53,7 +54,7 @@
 .m-hold .track i { background: var(--gold); }
 
 /* --- genes to choose from ------------------------------------------------------------ */
-.m-deck { right: calc(var(--in) + var(--pad) * 0.7); top: calc(var(--pad) * 0.6); width: min(20rem, 26vw / var(--ui)); display: grid; gap: 4px; }
+.m-deck { right: calc(var(--in) + var(--pad) * 0.7); top: calc(var(--pad) * 0.6); width: var(--deck); display: grid; gap: 4px; }
 .m-purse { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--ink); border-radius: 3px; font-weight: 600; font-size: 0.98rem; line-height: 1.2; }
 .m-ring { position: relative; flex: none; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: conic-gradient(var(--dna) calc(var(--k, 0) * 360deg), rgb(180 200 197 / 0.2) 0); }
 .m-ring::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--deep); }
@@ -79,8 +80,9 @@
 .m-fx .new { color: var(--gold); }
 .m-what small { font-size: 0.82rem; line-height: 1.3; color: var(--soft); }
 .m-what .cost { color: var(--bad); }
+.m-what .goal { color: var(--dna); font-weight: 600; }
 .m-price { display: grid; justify-items: end; align-content: space-between; gap: 9px; height: 100%; }
-.m-pips { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; max-width: 42px; margin-top: 2px; }
+.m-pips { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; max-width: calc(var(--row) * 11px - 2px); margin-top: 2px; }
 .m-pips i { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--mute); }
 .m-pips i.on { background: var(--dna); box-shadow: none; }
 .m-cards > p { padding: 10px 12px; background: var(--ink); font-size: 0.9rem; }
@@ -135,9 +137,9 @@
 .m-clock [data-rate='0'][aria-pressed='true'] { background: var(--gold); }
 .m-clock button:last-child { margin-left: 6px; background: rgb(180 200 197 / 0.1); }
 
-/* --- a moment worth remembering -------------------------------------------------------------- */
-.m-praise { left: 50%; top: 27vh; transform: translate(-50%, 8px); display: grid; justify-items: center; gap: 5px; width: min(38rem, 60vw); text-align: center; opacity: 0; transition: opacity 0.5s, transform 0.5s; text-shadow: 0 2px 14px rgb(5 16 19 / 0.9), 0 0 3px rgb(5 16 19 / 0.7); }
-.m-praise.on { opacity: 1; transform: translate(-50%, 0); transition-duration: 0.18s; }
+/* --- a moment worth remembering: below the news, never on top of it ---------------------------- */
+.m-praise { transform: translateY(8px); display: grid; justify-items: center; gap: 5px; max-width: 38rem; margin-top: 12px; text-align: center; opacity: 0; transition: opacity 0.5s, transform 0.5s; text-shadow: 0 2px 14px rgb(5 16 19 / 0.9), 0 0 3px rgb(5 16 19 / 0.7); }
+.m-praise.on { opacity: 1; transform: none; transition-duration: 0.18s; }
 .m-praise i { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 50%; background: var(--f); color: var(--deep); }
 .m-praise i svg { width: 66%; height: 66%; }
 .m-praise.on i { animation: m-pop 0.6s cubic-bezier(0.2, 1.5, 0.4, 1); }
@@ -146,16 +148,13 @@
 .m-praise p { font-size: 1.05rem; text-wrap: balance; }
 
 /* --- smaller windows on a PC -------------------------------------------------------------------- */
-.compact .m-mid { width: min(44vw / var(--ui), 620px); }
-.compact .m-left { width: min(17rem, 25vw / var(--ui)); }
-.compact .m-deck { width: min(18.5rem, 27vw / var(--ui)); }
+.compact .rh { --left: min(17rem, 25vw / var(--ui)); --deck: min(18.5rem, 27vw / var(--ui)); }
 .compact .m-mini { width: 164px; }
 .tiny .m-gene { grid-template-columns: 1fr auto; }
 .tiny .m-gene > .m-bead { display: none; }
 .tiny .m-powers button { width: 66px; height: 60px; font-size: 0.72rem; }
 .tiny .m-year { display: none; }
-.tiny .m-praise { width: 42vw; }
-.short .m-what small:not(.cost) { display: none; }
+.short .m-what small:not(.cost, .goal) { display: none; }
 .short .m-mini { width: 144px; }
 .short .m-powers button { height: 60px; }
 .short .m-gene { padding-block: 6px 7px; }

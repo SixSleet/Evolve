@@ -1,6 +1,6 @@
 /**
- * The web of DNA on the whole screen: to look around, to set a goal that new mutations go to by themselves,
- * and to put those that are waiting to use by hand.
+ * The web of DNA on the whole screen: to look around, to use the mutations that are waiting, and to set a goal,
+ * which then stays on the first card beside the map.
  */
 import { CLASSES, classOf, classTo } from '../../sim/classes';
 import { blockedBy, isClosed } from '../../sim/genome';
@@ -658,7 +658,7 @@ export class WebScreen {
     this.tell([title, h('p', { class: `stand ${st.cls}` }, st.text), rest], [
       this.steps.includes(s.id) && this.inPlay(s) ? this.button('quiet back', 'Give it back', () => this.giveBack(s.id)) : null,
       first ? this.button('quiet some', first === 1 ? 'Take the first step' : `Take the first ${first} steps`, () => this.takeAll(steps.slice(0, first))) : null,
-      way && n > have ? (run.aim === s.key ? this.button('quiet goal', 'Forget this goal', () => this.setGoal(null)) : this.button('quiet goal', 'Make it my goal', () => this.setGoal(s.key))) : null, on]);
+      way && n > have && s.tier !== 'letter' ? (run.aim === s.key ? this.button('quiet goal', 'Forget this goal', () => this.setGoal(null)) : this.button('quiet goal', 'Make it my goal', () => this.setGoal(s.key))) : null, on]);
   }
 
   private traits(before: Traits, after: Traits): HTMLElement | null {
@@ -675,7 +675,7 @@ export class WebScreen {
     const later = n ? laterOn(run, d) : null, fate = forecast(d)?.kin;
     return [
       h('h1', {}, n ? 'Your next generation' : 'Your DNA'),
-      n ? null : h('p', {}, run.points ? `You have ${many(run.points, 'mutation')} to use. Click a glowing spot to take it. Or choose a goal further away, and every new one goes there by itself.` : 'Every birth brings the next mutation closer. Choose a goal, and each new one goes there by itself.'),
+      n ? null : h('p', {}, run.points ? `You have ${many(run.points, 'mutation')} to use. Click a glowing spot to take it. Or choose a goal further away: the next gene on the way there is then always on your first card.` : 'Every birth brings the next mutation closer. Choose a goal, and the next gene on the way there is always on your first card.'),
       n ? [h('ul', { class: 'picks', 'aria-label': 'Taken. Click one to give it back.' }, picks), this.traits(this.pheno(run.genome, lettersOf(run)), this.pheno(d.genome, lettersOf(d))), later] : null,
       ready && road ? h('div', { class: 'decides' }, h('b', {}, `The way on is open: ${road.name.toLowerCase()}`), h('p', {}, road.how)) : null,
       n ? null : this.ways(),

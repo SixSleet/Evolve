@@ -4,7 +4,7 @@ import { classOf, classTo } from '../../sim/classes';
 import { pathTo } from '../../sim/genome';
 import { familyOf } from '../../sim/heritage';
 import type { Transition } from '../../sim/lineages';
-import { offers, type Offer } from '../../sim/offers';
+import { goalAhead, offers, type Offer } from '../../sim/offers';
 import { aimOf, mutation, openRoads, readyRoads, yearOf, type Run } from '../../sim/run';
 import { inText, PERK } from '../../sim/realm/places';
 import { GATE, type Realm } from '../../sim/realm/realm';
@@ -18,7 +18,9 @@ import { glyph } from '../glyphs';
 import { icon, type Sign } from '../icons';
 import { HUE } from '../line';
 import { Column, eraAt, tintEra } from '../time';
+import { nameOf } from '../web/screen';
 import { many } from '../web/words';
+import { WEB } from '../../sim/web/rules';
 import { Chronicle } from './chronicle';
 import { MiniMap } from './minimap';
 import { omenInk, PERK_SIGN, TURN_SIGN } from './overlay';
@@ -70,7 +72,7 @@ export class RealmHud {
   private readonly keys = new Map<string, string>();
   private wait = 0;
   private cheerLeft = 0;
-  private lines: { el: HTMLElement; left: number }[] = [];
+  private lines: { el: HTMLElement; left: number; alarm?: true }[] = [];
   private r!: Realm;
 
   constructor(private readonly hooks: HudHooks) {
@@ -82,12 +84,12 @@ export class RealmHud {
     this.clock.append(h('button', { type: 'button', 'aria-label': 'Menu', title: 'Menu (Esc)', onclick: () => hooks.menu() }, icon('menu')));
     this.el = h('div', { class: 'rh' },
       h('div', { class: 'm-left' }, this.quest),
-      h('div', { class: 'm-mid' }, this.chronicle.el, this.alarms, this.wire),
+      h('div', { class: 'm-mid' }, h('div', { class: 'm-top' }, this.chronicle.el, this.alarms, this.wire), this.cheer),
       h('section', { class: 'm-deck' }, this.purse, this.deck,
         h('div', { class: 'm-row' }, h('button', { type: 'button', class: 'plainlink', onclick: () => this.others() }, 'Other genes'), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.web() }, 'Whole web', kbd('G')))),
       h('div', { class: 'm-low' }, this.mini.el, this.spot),
       h('div', { class: 'm-tools' }, this.coach, h('div', { class: 'm-row' }, this.powers, this.shares)),
-      this.clock, this.cheer);
+      this.clock);
   }
 
   begin(r: Realm): void {
@@ -137,9 +139,9 @@ export class RealmHud {
     this.hooks.light([]);
   }
   private drawDeck(): void {
-    const { r, cards } = this, { run } = r.you, l = run.lineage;
+    const { r, cards } = this, { run } = r.you, l = run.lineage, goal = goalAhead(run) ? WEB.spots.get(run.aim!)! : null;
     fill(this.deck, cards.map(({ o, w }, i) => {
-      const m = mutation(l, o.id), can = run.points >= o.steps;
+      const m = mutation(l, o.id), can = run.points >= o.steps, ends = goal && !o.goal && !goalAhead({ ...run, genome: [...run.genome, o.id] });
       return h('button', {
         type: 'button', class: can ? 'm-gene can' : 'm-gene', style: { '--f': HUE[familyOf(l, o.id)] }, 'data-gene': o.id, title: m.gain,
         onclick: () => this.hooks.card(o), onpointerenter: () => this.hooks.light(w.opens), onpointerleave: () => this.hooks.light([]),
@@ -150,9 +152,11 @@ export class RealmHud {
           h('span', { class: 'm-fx' }, w.list.map((e) => h('em', { class: e.good ? 'good' : 'bad' }, e.text)), w.power ? h('em', { class: 'new' }, `Power: ${w.power.toLowerCase()}`) : null),
           w.opens.length ? h('small', {}, `Opens ${many(w.opens.length, 'more place')}`) : null,
           w.later ? h('small', {}, `${w.later}: no use here yet`) : null,
+          o.goal ? h('small', { class: 'goal' }, o.key === run.aim ? 'Your goal' : `On the way to your goal: ${nameOf(goal!)}`) : null,
           o.to ? h('small', {}, `Towards: ${o.to.name.toLowerCase()}`) : null,
+          ends ? h('small', { class: 'cost' }, 'Rules out your goal') : null,
           o.closes.length ? h('small', { class: 'cost' }, `Rules out: ${o.closes.map((t) => t.name.toLowerCase()).join(', ')}`) : null),
-        h('span', { class: 'm-price', 'aria-label': many(o.steps, 'mutation') }, can ? kbd(String(i + 1)) : null, h('span', { class: 'm-pips' }, Array.from({ length: Math.min(8, o.steps) }, (_, k) => h('i', { class: k < run.points ? 'on' : '' })))));
+        h('span', { class: 'm-price', 'aria-label': many(o.steps, 'mutation') }, can ? kbd(String(i + 1)) : null, h('span', { class: 'm-pips', style: { '--row': String(o.steps > 4 ? Math.ceil(Math.min(8, o.steps) / 2) : 4) } }, Array.from({ length: Math.min(8, o.steps) }, (_, k) => h('i', { class: k < run.points ? 'on' : '' })))));
     }));
     if (!cards.length) fill(this.deck, h('p', { class: 'dim' }, 'Nothing left to take here. The next great step is what counts now.'));
   }
@@ -221,7 +225,11 @@ export class RealmHud {
     const el = h('div', { class: 'm-line', style: { '--f': ink } }, h('span', {}, text), act ? h('button', { type: 'button', onclick: act.run }, act.label) : null);
     this.wire.prepend(el);
     this.lines.unshift({ el, left: secs });
-    for (const l of this.lines.splice(3)) l.el.remove();
+    // Never at the cost of a warning.
+    for (const l of this.lines.filter((l) => !l.alarm).slice(3)) {
+      l.el.remove();
+      this.lines.splice(this.lines.indexOf(l), 1);
+    }
   }
   /** Something the Earth is about to do. */
   alarm(t: Turn): void {
@@ -229,7 +237,7 @@ export class RealmHud {
       h('i', {}, icon(TURN_SIGN[t.kind.id] ?? 'about')), h('span', {}, h('b', {}, t.kind.name), h('small', {}, t.kind.text)));
     this.alarms.prepend(el);
     [...this.alarms.children].slice(2).forEach((e) => e.remove());
-    this.lines.push({ el, left: 9 });
+    this.lines.push({ el, left: 9, alarm: true });
   }
   /** A moment worth remembering. */
   celebrate(o: { sign: Node; name: string; text: string; ink: string }, secs = 4): void {

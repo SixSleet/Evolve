@@ -2,99 +2,79 @@
 
 **Play it in your browser: https://sixsleet.github.io/Evolve/**
 
-A browser game about the evolution of life. You start as a single cell at a hydrothermal vent, 4.2 billion years ago. After a few seconds it divides, and from then on you are both of them: a swarm that feeds, fights and flees as one. Later that swarm grows together into the first body, and as a fish you lead a shoal.
+A strategy game about the evolution of life, in your browser. You begin with a handful of cells at a hydrothermal vent, 4.2 billion years ago, and lead them from above: send groups to new places, choose which mutations spread, and outlive the other species that want the same food. A few minutes and some hundred million years later you are something else, and the world around you has changed with you.
 
-Every birth copies your DNA with a few mistakes, and you choose where they lead. They all lie in one web of DNA, from the first cell to birds, trees and spiders. Most are small. A few decide what you become, and close other ways for good. Every one of them, from the very first, changes what your line can turn into billions of years later.
+You never steer a single body. Individuals do not evolve, species do, so the species is what you play. Every mutation lies in one web of DNA, from the first cell to birds, trees and spiders. Most are small. A few decide what you become, and close other ways for good. Every one of them, from the very first, changes what your line can turn into billions of years later.
 
 Runs entirely in the browser with WebGL 2. No server, no account, no tracking. Progress is saved on your own machine.
 
-## Play it locally
+## How you play
 
-```sh
-npm install
-npm run dev      # opens a development server
-npm run build    # writes the finished site to dist/
-npm run pages    # rebuilds the version the link above serves
-npm test         # tests of the simulation, the behaviour and the web of DNA
-npm run test:e2e # plays the built game with a real mouse (needs Playwright)
-```
+- **Send them.** Hold the left button on your people, drag to another place and let go. Half of them go, or a quarter, or all. You can stop time and give orders at leisure
+- **Places feed only so many.** Where you are too many they starve, where there is room they multiply. Every place asks something of a body: it is too hot, too bright, too deep, too dry. A mutation can open it up
+- **Mutations keep coming**, the more of you there are the sooner. Three cards show what they could become: what gets better, what gets worse, which places open up, and which ways close. Take one and all of you change
+- **Two or three other species** live there too, and evolve as you do. They spread, take places from you, and can be driven out. Whoever has more in a fight usually wins, and twice as many count four times as much
+- **Large hunters** follow the crowds. Leave until they have moved on, or bring seven or more: together you can kill what is far larger than any of you
+- **The Earth does not wait.** Vents erupt, ice comes, dead water rises. A line at the top shows what is coming and when, so you can leave, or be the first one back
+- **Powers.** 43 of the genes let you do something at a moment of your choice: fire harpoons, roll up, release poison, dash, see the whole map
+- **The great step.** With the right genes, hold one place with 16 of you for 30 seconds in all. Then millions of years pass, and you go on as something new
 
-## You play the whole family
-
-- **Births never stop the game.** Every daughter stays with you: up to 32 cells, 24 early chordates, 20 fish, 8 of the first four-legged animals. You lead them with the mouse, and everything they do, they do together
-- **You go on for as long as one of you is left.** When the one you lead is eaten, you are its sister. Only when all of you are gone do relatives elsewhere take over
-- **Together you bring down what is far larger than any of you**, the hunters that used to eat you included. Click one, and everyone bites. Its menu says first how many bites that takes
-- **A hunter shows where it is going to strike**: a red lane that fills up. Swim out of it, or hold Space so that all of you draw close and let go: you burst apart, and it bites into nothing
-- **Other families of cells** live there too. Cells that touch poison each other, and usually the side with more of them wins. The losers leave food, two mutations and sometimes a gene. Attack when you are more, stay close or lead everyone away when you are fewer
-- **Births bring the mutations.** The first birth brings the first one, later ones take more. Pick one of three goals in the corner, or any spot in the web, and every new mutation goes there by itself
-
-Real families of cells do all of this. Algae that a flagellate feeds on turn into [colonies of eight within a hundred generations](https://bvbvf1.bib-bvb.de/vufind/PrimoRecord/cdi_proquest_miscellaneous_16518616), and cholera bacteria [stab their neighbours and take up the DNA that spills out](https://infoscience.epfl.ch/items/f2423201-c065-4620-a9a8-4681e8b9eca3).
+If your species dies out, a few that had drifted off in time carry on with all of its genes and three mutations on top.
 
 ## Where and when
 
-There are no levels. When your line has what it takes and you have done what the step asks for, the water around you changes, millions of years pass, and all of you go on in the next body.
+There is no menu of levels. When your line has what it takes, the years run, and you go on in the next body somewhere else.
 
 | Place | Time | You can be |
 | --- | --- | --- |
-| Hydrothermal vent | 4,200 million years ago | LUCA |
-| Microbial mat | 2,450 million years ago | Asgard archaeon, cyanobacterium |
-| Between sand grains | 1,260 million years ago | Hunting protist, green alga |
-| Ediacaran sea floor | 560 million years ago | First animal: worm, polyp, jellyfish, lobopod |
-| Cambrian shelf | 515 million years ago | Early chordate, early arthropod |
-| Devonian reef | 380 million years ago | Jawed fish, sea scorpion |
-| River delta | 410 to 365 million years ago | The first four-legged animal, the first land arthropod |
+| Hydrothermal vent | 4,200 to 3,500 million years ago | LUCA |
+| Microbial mat | 2,450 to 1,900 million years ago | Asgard archaeon, cyanobacterium |
+| Between sand grains | 1,600 to 750 million years ago | Hunting protist, green alga |
+| Ediacaran sea floor | 635 to 550 million years ago | First animal |
+| Cambrian shelf | 530 to 500 million years ago | Early chordate, early arthropod |
+| Devonian reef | 425 to 385 million years ago | Jawed fish, sea scorpion |
+| River delta | 410 to 365 million years ago | Lobe-finned fish, shore arachnid |
+
+The map of each place is different for every new line. Five of its 17 places are landmarks that exist or are known from fossils, 35 in all: a forest of aragonite needles at the vent, a reef of cup sponges, a sunken trunk hung with sea lilies, a grove of eight-metre fungi. Each has its story, something that makes it worth holding, and two mutations for you the first time you settle there.
 
 ## Controls
 
-Made for a PC with a mouse. You point at things and choose what to do; your body does the rest.
+Made for a PC with a mouse.
 
 | | |
 | --- | --- |
-| Hold the left button | It swims after the pointer: up on the screen is up in the water. Press twice and hold, or add Shift, to hurry |
-| Click in the water or on the ground | Go there and stay there. Double-click to hurry |
-| Click on food, prey or weaker rivals | All of you go for it |
-| Click on something else | A menu opens around it: attack it, follow it, keep away from it, hide behind it, ask what it is |
-| Right-click | The menu for anything: a place, food, one of your sisters |
-| Hold Space, or the first button | All of you draw close. Let go, and you burst apart |
-| Tab, or a capsule at the bottom left | Go on as another one of you |
-| Shift and click | Do it after everything else |
-| Strip on the right edge | Rise or dive |
-| Hold the right button and move | Turn the camera |
+| Hold the left button on your people, drag, let go | Send some of them there: to another place, or to any spot on the map |
+| Shift or Ctrl while you drag | Everybody goes, or a quarter |
+| Click | Pick a place or a group. With Shift, one more |
+| Drag on empty ground | Pick everything inside the frame |
+| Right click | Send whoever is picked there |
+| Hold the right button and move, or arrow keys | Move the map |
 | Wheel | Closer or further away |
-| Follow, Behind, Free (bottom right) | The camera stays on your body, stays on it and turns with it, or goes where you put it |
-| V | Switches between a camera on your body and a free one |
-| Arrow keys or middle button | Move a free camera |
-| P, 1, 2, 3 | Stop time, or let it run faster. You can give orders while time stands still |
-| N | Explore: go to the nearest place or gene you have not found yet |
-| Round map (bottom right) | Click it to go there. It turns with the camera |
-| C | Do something about what is going on: go there, hide, swim up |
-| M | The whole map, and the stories of the places you have found |
-| ? and DNA signs at the edge | Click one to go to what it stands for |
-| F, H, R, X, B | Feed, hide, rest, get away, get air |
-| Q, W, T, A, S, D | What your mutations let you do: fire poison darts, roll up, sting, dig in, light up a scent trail. The buttons appear once you carry the gene |
-| G or E | Open the web of DNA: take what births have brought, look around, and set yourself a goal |
-| I | Instinct on or off. With instinct on, it runs from hunters, leaves harmful water and eats what comes close, without being told |
-| O | Settings |
-| Esc | Menu |
+| Hold the middle button and move | Turn the map |
+| 1, 2, 3 | Take the gene on that card |
+| Q, W, E, R | Use a power |
+| Z, X, C | Send a quarter, half or all of them |
+| A | Pick everybody |
+| Tab, H | The next of your places, back to the largest one |
+| Space, + and − | Stop time, faster, slower. You can give orders while time stands still |
+| G | The web of DNA |
+| O, Esc | Settings, menu |
 
-## Places to find
+The map only moves when you move it. A click on the small map, on a warning or on "Show" takes you there.
 
-Every place on the way has five landmarks that really exist or are known from fossils, 35 in all: a forest of aragonite needles at the vent, garnets in the sand, a reef of cup sponges, a sunken trunk hung with sea lilies, a hot spring that turns plants into stone. They lie somewhere else for every new line, and the map stays blank until you have been there.
+## What happens while you play
 
-- **Places**: the first of your line to reach one finds room for more of its kind. More offspring means more mutations: two of them at once
-- **Loose DNA** (as a cell): the chromosome of a burst neighbour. Stay with it and all of you take up a gene, as bacteria do
-- **Strangers of your kind** (as an animal): mate with one, and your young get a gene your own line never had
+There are 29 kinds of events, each with a warning, a place and a real cause. Some of them:
 
-## Things that happen
+- **A vent is about to erupt.** Whoever is still there gets boiled. Afterwards it is the richest place around
+- **Oxygen is rising** over the microbial mat, and poisons whoever cannot stand it. The dark hollows stay safe
+- **A virus is spreading.** It strikes whoever is most common, where they live closest together. Today viruses kill [about a fifth of all microbes in the sea every day](https://www.doi.org/10.1038/NRMICRO1750). In the game about one in six is born safe: [resistance is there before the virus comes](https://pmc.ncbi.nlm.nih.gov/articles/PMC1209226), it is not caused by it
+- **Parasites**, once there are animals: known from [lampshells of the Cambrian](https://pmc.ncbi.nlm.nih.gov/articles/PMC7266813) and [armoured fish of the Devonian](https://fr.copernicus.org/articles/4/101/2001/)
+- **Ash is falling** on the first animals, as it did at Mistaken Point in Newfoundland. The mat grows back thicker
+- **Dead water is rising** over the reef. Go to high ground, or breathe air
+- **Drought, flood and rain** in the delta: pools shrink, and gills are no use in them
 
-Every minute or two something happens nearby. A card at the top says what it is and how much time is left, a sign shows where, and C (or the button on the card) does something about it.
-
-- **A place with plenty to eat**, for about a minute: a vent surges with the tide, a dying cell draws bacteria, trilobites moult together and are soft enough to bite, a carcass sinks to the bottom, fish are trapped as the river falls. You grow up to twice as fast there
-- **A hunter** picks up your trail. Hidden behind a rock, or in water too shallow for it, you often go unnoticed
-- **A stranger** passes through with a gene your line never had, and does not stay
-- **The place itself changes**: dead water rises over the reef and only the top layer can be breathed, mud slides over the mat and shuts out oxygen, rain keeps your skin wet on land
-
-Nothing is made for it: what gathers there lived out of sight before, and goes its own way again afterwards.
+Nine hunters come by on top of that, from a ciliate to Anomalocaris, Dunkleosteus and the giant fish Hyneria.
 
 ## The web of DNA
 
@@ -108,7 +88,7 @@ All of evolution lies in one web: 1,024 spots, held together by strands of DNA. 
 | **Body plans** | 12 | What you can be, from the first cell to the first four-legged animal |
 | **Living groups** | 25 | Where a line can end, from hot spring microbes to reptiles, birds and mammals |
 
-Each mutation takes you to one spot next to those you have. With a goal set, new ones go there by themselves while you play. Without one they are kept until you open the web. There you can try things out and give them back: your body in the corner shows at once what you would look like, and "Pass them on" makes it real for all of you.
+Each mutation takes you to one spot next to those you have. The three cards beside the map are a short cut into it, and G opens the whole of it. There you can try things out and give them back: your body in the corner shows at once what you would look like, and "Pass them on" makes it real for all of you.
 
 | | |
 | --- | --- |
@@ -116,7 +96,7 @@ Each mutation takes you to one spot next to those you have. With a goal set, new
 | Point at a spot | What it does, what it costs, how far away it is, and the way there |
 | Click a glowing spot | Take it. Click it again to give it back |
 | Click a spot further away | Take the whole way to it, if you have enough mutations |
-| Make it my goal | Any spot, however far away. The way there stays lit, and the number of mutations to go stays on screen while you play |
+| Make it my goal | Any gene, body plan or living group, however far away. The way there stays lit, and the next gene on it is always on your first card |
 | Search, or a family in the list | Shows where to find something |
 | Arrow keys, Enter, Backspace | Go from spot to spot, take one, give the last one back |
 | Home, End, + and − | Where you are, the whole web, closer and further away |
@@ -158,11 +138,23 @@ A class without "goes on as" ends your story with what became of that line. From
 Nothing is guessed for you. The game starts at high, with every pixel your screen has, and changes nothing by itself. Open Settings on the title page, in the menu, or with O:
 
 - Low, medium, high or ultra, or each thing on its own: resolution (50 to 150%), smooth edges, shadows, rays of light, detail of cells, frame rate limit, lens blur, sharpness, film grain, brightness
-- Size of text and buttons, sound, camera speed, a gentler world
+- How the other species play: calm, normal or hard
+- Size of text and buttons, sound, how fast the map moves
 
 If it runs slowly, lower the resolution first, then the shadows. If the title page says that your browser is not using your graphics card, turn on hardware acceleration in the browser settings.
 
 Ultrawide screens (21:9 and 32:9) show more of the world at the sides. Text and buttons stay in the middle, or go to the edges if you prefer.
+
+## Play it locally
+
+```sh
+npm install
+npm run dev      # opens a development server
+npm run build    # writes the finished site to dist/
+npm run pages    # rebuilds the version the link above serves
+npm test         # tests of the simulation and the web of DNA
+npm run test:e2e # plays the built game with a real mouse (needs Playwright)
+```
 
 ## Hosting
 

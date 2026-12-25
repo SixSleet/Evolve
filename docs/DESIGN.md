@@ -1,9 +1,10 @@
 # Evolve: design
 
-You start as a single cell at a hydrothermal vent four billion years ago. It divides, and you go
-on as both: you are the family, not one body. Its births bring mutations, and you choose where
-they lead. Those choices have costs, close some doors for good, and decide what you become: the
-first animal to walk on land, a sea scorpion, a shark, a jellyfish, or the ancestor of every plant.
+You start with a handful of cells at a hydrothermal vent four billion years ago, and lead them from above: where
+they go, what they become, whom they fight, when they get out of the way. You are the species, not one of its
+bodies. Mutations turn up all the time, and you choose which of them spread. Those choices have costs, close some
+doors for good, and decide what you become: the first animal to walk on land, a sea scorpion, a shark, a
+jellyfish, or the ancestor of every plant.
 
 ## Intent
 
@@ -15,8 +16,8 @@ What that means here:
 1. **You choose how the DNA changes, from the very first cell.** Mutations form a tree with
    branches, prerequisites, and either/or forks. Every mutation has consequences: a cost
    you feel straight away, and paths it closes later.
-2. **Individuals never evolve; lineages do.** Nothing you do changes a gene. Births do, and what
-   is worth keeping spreads. The one thing shortened is time: a new mutation is in all of you at once.
+2. **Individuals never evolve; species do.** So the species is what you play. Nothing anyone does changes a gene:
+   births do, and what is worth keeping spreads. The one thing shortened is time.
 3. **The branches are the real tree of life.** The big forks are the ones that actually
    happened. What you did not become is named (sharks, corals, plants, insects...).
 4. **The rules come from biology and physics**, not from game convention (see "Simulation").
@@ -31,8 +32,10 @@ What that means here:
 
 ### Failure modes to avoid
 
-- A tech demo with no game in it. Or one where you feed, wait, and choose from a list: that is what the first
-  versions were, and it was dull.
+- **A game that plays itself.** The first two versions put you in one body, then in a small family. You fed, waited, and
+  chose from a list, and moving felt indirect. That core was thrown away. Now everything that matters is an order you
+  give, and something needs deciding every few seconds.
+- Winning and losing that feel like nothing. Every place taken, gene spread and rival outlived shows at once.
 - Anachronisms (diatoms in the Proterozoic, birdsong in the Devonian).
 - A beautiful page that runs at 10 fps.
 
@@ -40,6 +43,7 @@ What that means here:
 
 | Question | Choice | Why, and what was rejected |
 | --- | --- | --- |
+| Core | Real-time strategy on a map of places, with pause | One body to steer made evolution a side show: what evolves is a species. Turns would have made the crowds stand still |
 | Rendering | Three.js on WebGL2 with a custom HDR pipeline | WebGPU is not everywhere yet; a full engine export (Unity/Godot WASM) costs 20-40 MB and looks generic |
 | Language / build | TypeScript, Vite | Static output, relative paths, works from any folder |
 | Hosting | GitHub Pages, straight from the branch | Free for public repos. `npm run pages` commits the built game next to its source, so no workflow has to run; `dist/` also works on any static host |
@@ -47,19 +51,18 @@ What that means here:
 | Backend | None | Saves live in `localStorage`; nothing to maintain or pay for |
 | Environment assets | CC0 scans from Poly Haven, self-hosted | Real photogrammetry is the cheapest route to real-looking rock, mud and sky |
 | Organisms | Procedural, generated from the genome | No scans exist of extinct animals, and bodies must morph with every mutation |
-| Game space | Real 3D, third-person | A 2D petri dish is easier but cannot carry what comes later |
+| Game space | Real 3D, seen from above, from the whole map down to one eye | A flat board would be easier and would show nothing of what evolved |
 | Simulation | Pure TypeScript, no rendering imports | Lets a headless bot play every body plan in tests |
 
 ## Places and times
 
-There are seven of them. The code calls them stages; the player never meets that word, or a screen
-between two of them. One world unit is a different real length in each, so the same camera and physics
-code runs from a micrometre to a metre. The surroundings are shared; the body, diet and part of the web
-of DNA depend on the lineage that arrives there.
+There are seven of them. The code calls them stages; the player never meets that word. One world unit is a different real
+length in each, so the same camera and movement code runs from a micrometre to a metre. The surroundings are shared; the
+body, the diet and part of the web of DNA depend on the lineage that arrives there.
 
 | # | Chapter | Time | Place | The crisis that drives selection |
 | --- | --- | --- | --- | --- |
-| 1 | First cells | 4.2-3.5 Ga | Alkaline hydrothermal vent | Wandering hydrogen plumes, scalding fluid, viruses |
+| 1 | First cells | 4.2-3.5 Ga | Alkaline hydrothermal vent | Scalding fluid, vents that erupt and die, viruses |
 | 2 | The great poisoning | 2.45-1.9 Ga | Sunlit microbial mat | Oxygen, a new and lethal gas, rises every day |
 | 3 | Hunters | 1.6-0.75 Ga | Between sand grains on a shallow seabed | Being eaten; the arms race for size |
 | 4 | First animals | 635-550 Ma | Ediacaran seafloor, Nilpena | Oxygen cannot diffuse into a thick body |
@@ -90,62 +93,92 @@ Names in capitals are endings. Each one closes with what that line became.
 
 ### From one body to the next
 
-A great step does not stop the game (`src/game/leap.ts`, `src/view/ahead.ts`). As soon as a line has the genes
-for one, the next place is built in idle moments. When the step is done, haze closes around the family, the
-years run on the column of time, the body changes into the next one, and the haze lifts somewhere else: 6.3 seconds
-if all is ready. All of the brood that comes along is there when it lifts. Years also pass between births, so the
-date under the name moves all the time.
+A great step does not lead through a menu (`src/game/leap.ts`, `src/game/next.ts`). As soon as its place is known, the
+habitat after it is built in idle moments. When the step is done, the view rises, haze closes in, the years run on the
+column of time, and the haze lifts somewhere else, over the same species in its next body.
 
 ## The loop
 
-You play a family from the first division to the last shoal: one, many, one body, many again.
+A habitat takes two to five minutes, and there are up to eight on the way from the first cell to land.
 
-1. **Live.** Lead all of you to energy and building blocks, and away from what kills.
-2. **Multiply.** Every birth adds one to the family. Nothing stops for it.
-3. **Mutate.** Births bring mutations. The first birth brings one; after `n` steps in a body plan the next one takes
-   `1 + (brood - 1) n / 10` births, at most 1.6 `brood`, because the better a body fits, the rarer a change that helps
-   (`births` in `src/sim/run.ts`). Where few are born, few are needed: `brood` is 12 for the first cell, 2 for a fish.
-4. **Aim.** Three goals to choose from are always in the corner (`src/sim/offers.ts`), any spot in the web can be one, and
-   each new mutation takes the next step there by itself. The web can be opened at any time.
-5. **Take the great step.** Once the genes are there, the fork ahead opens. Each is something the family does in the world:
-   swallow a bacterium without digesting it, stay together until sixteen cells no longer let go, bring down the hunter
-   that used to eat you, gulp air. A button does it for those who would rather watch.
+1. **Spread.** Send groups to places that would feed them. Where there is room, they multiply.
+2. **Mutate.** The more of you there are, the more often a mutation worth keeping turns up. Three cards show what could
+   become of it (`src/sim/offers.ts`): better, worse, which places it opens, which roads it closes.
+3. **Hold on.** Others want the same food, hunters follow the crowds, and the Earth does what it does.
+4. **Take the great step.** With the genes for it, one landmark becomes the way on. Hold it with 16, and with nobody else
+   there, for 30 seconds in all. What is reached is not lost when you are driven out.
 
 A body plan's part of the web holds far more than one line can take, so two runs differ.
 
-Death is not game over. While one of the family lives, you are that one. When all are gone, another part of the
-population carries on, but the population shrinks, and at zero the line is extinct: a cousin that split off earlier
-takes over, without some of the genes.
+**Losing.** When none of you are left, a few that had drifted off carry on in a fresh copy of the habitat, with all genes
+and three mutations on top. The same goes for a hopeless position: a rival holds two thirds of the map while
+you are down to one place, or to a handful, for 20 seconds. From the second time on calmer species are offered.
 
-## The family
+## Species on a map
 
-`World.family` holds all of you, `World.you` is the one you lead (`src/sim/flock.ts`). At most 32 cells, 28 larger
-cells, 24 early chordates, 20 fish, 8 to 12 of the others: as many as can be told apart on a screen, and fewer
-where bodies are large.
+`src/sim/realm/` is the whole game without a picture. A habitat (`realm.ts`) is 17 places on a map without edges, and up to
+620 individuals of up to five species.
 
-- **They keep together by themselves**, each by what is near it: space to its neighbours, the way of the one you
-  lead, food within reach. An order is an order to all.
-- **Draw close, scatter.** Space held draws them into a ball, let go it bursts, and takes 3.2 seconds until it can again.
-  Close together they shelter each other and stand their ground against rivals. A strike into a bursting ball
-  mostly misses. Fish do this when a shoal is large enough and under attack.
-- **Strikes can be seen coming.** A hunter stands still for 0.85 seconds and aims before it shoots forward. Where it will
-  go lies there as a red lane that fills up, an arrow points to it from out of the picture, and time slows down for it.
-- **What is too large to swallow is bitten.** All of you go for the same thing at once, and share it. Five are enough for
-  animals about twice their size that hunt them, one alone is not. The great steps to jaws, claws and sharks are such hunts.
-- **Hunger thins a family out instead of ending it.** Low reserves lower the upkeep, as in starving cells. When there are
-  more mouths than food, the hungriest leave and live on elsewhere. Bodies follow faint traces of food up to 75 units.
-- **Rivals** (`src/sim/rivals.ts`): in the first three places other families of cells graze, multiply and raid. What
-  touches is hurt on both sides, and usually the side with more of them on the spot wins, by weight in numbers and
-  by how closely it stands. The first family has about half your number, later ones up to one and a half times. A raid ends
-  after 24 seconds or when it has cost you two fifths, and leaves you alone for a while. Beaten, they leave food, two mutations,
-  and sometimes a gene: bacteria kill neighbours on contact and take up the DNA that spills out.
+- **Places** (`places.ts`). Each feeds so many, less so if it does not suit the body, and asks for something: heat, oxygen,
+  shade, gills, lungs, support, skin, a foothold, protection. Where they lie follows from the ground: hollows hold
+  little oxygen, high ground has sun, and every vent has a heat of its own. Up to 24 ways to lay them out are
+  tried until the start has two good neighbours. Five are landmarks, and each of those gives something to whoever holds
+  it: cover, food in plenty, loose DNA, a nursery, a lookout.
+- **Births and hunger.** Logistic growth: few double in 8 seconds, and growth stops at what the place feeds. Above that the
+  weakest starve. Who shares a place with others hardly multiplies.
+- **Fights.** Whoever is in the same place goes for the nearest enemy, and each blow takes health by attack over defence.
+  Nothing more is needed for Lanchester's square law: twice as many are worth four times as much. The defenders of a
+  place are 15% harder to kill.
+- **Holding.** Once only one species is left in a place, it takes about a second to make it its own.
+- **Mutations.** Each species gets `0.0145 sqrt(n)` of them per second, times how often its genes change. Settling at a
+  landmark for the first time brings you two more, outliving a rival three.
+- **What a gene means** (`stats.ts`). Eight numbers are worked out of the 31 traits of a body: growth, numbers, attack,
+  defence, speed, sight, mutations, virus defence. The cards show those, and what the body can stand.
+- **Sight.** You see what lives within sight of yours, and what you last saw elsewhere.
 
-What it rests on: [algae turn into colonies of eight in under a hundred generations when a flagellate feeds on
-them](https://bvbvf1.bib-bvb.de/vufind/PrimoRecord/cdi_proquest_miscellaneous_16518616), [*Vibrio* kills its neighbours to take
-up their DNA](https://infoscience.epfl.ch/items/f2423201-c065-4620-a9a8-4681e8b9eca3), [swarms of
-*Proteus* fight by touch where they meet](https://pmc.ncbi.nlm.nih.gov/articles/PMC3764213), [how such fights go depends, among other
-things, on how densely the cells stand at the start](https://pmc.ncbi.nlm.nih.gov/articles/PMC6839403), and [the *Acanthostega* that died together were a school of
-young ones](https://www.uu.se/en/press/press-releases/2016/2016-09-07-life-history-of-the-360-million-year-old-acanthostega-rewrites-the-tetrapod-move-on-land).
+### The others
+
+Two rival species in the first three habitats, three later on. They descend from the same ancestor, start with the same
+genes as you, get mutations the same way and choose from the same web (`clade.ts`).
+
+- `mind.ts` thinks for them every few seconds: help where it is needed, leave before a disaster, send those who can be
+  spared to whatever is worth most for the least. They go for whoever is weakest, not for you in particular. One
+  spreads, one raids, one hoards.
+- Calm, normal and hard change how often they think, how many mutations they get and how fast they multiply. In the first
+  110, 70 or 35 seconds they leave your places alone.
+- **Whoever wins too much falls apart.** A rival that holds 60% of the map for 28 seconds splits in two, if there is room for
+  another species. Far-flung populations do that, and it ends the slow defeats.
+
+### Hunters
+
+`hunters.ts`: nine large animals known from their time go where most prey is, take one after another and move on. Seven of
+yours in one place turn against one by themselves. Whoever brings it down gets three mutations and a feast.
+
+### What the Earth does
+
+`turns.ts`: 29 kinds of events. The first is announced after about 50 seconds, later ones every 38 to 54, each with 12 to 22
+seconds to do something about it. They change what a place asks for, what it feeds, or do harm, and some leave more
+behind than there was before.
+
+- **Real causes only.** Tides, oxygen whiffs, ash falls, stagnant water, ice ages, droughts. Each has a note that says what
+  lies behind it.
+- **Sickness** starts where most of the most common species live, and passes on by contact. About one in six is born safe,
+  and most of the others that fall ill die. So a crowd is a risk, spreading out helps, and after a while the place is full
+  again, of those who are safe.
+- **They are drawn in the chronicle** at the top, on the time axis where they will happen.
+
+What it rests on: [viruses kill about a fifth of all microbes in the sea every day](https://www.doi.org/10.1038/NRMICRO1750), and
+[resistance is there before the virus comes](https://pmc.ncbi.nlm.nih.gov/articles/PMC1209226). [*Vibrio* kills its neighbours to take up
+their DNA](https://infoscience.epfl.ch/items/f2423201-c065-4620-a9a8-4681e8b9eca3), [swarms of *Proteus* fight by touch where they
+meet](https://pmc.ncbi.nlm.nih.gov/articles/PMC3764213), and [how such fights go depends, among other things, on how densely the cells stand at the
+start](https://pmc.ncbi.nlm.nih.gov/articles/PMC6839403). Sickness in animals is as old as their fossils: [parasites on Cambrian
+lampshells](https://pmc.ncbi.nlm.nih.gov/articles/PMC7266813) and [on armoured fish](https://fr.copernicus.org/articles/4/101/2001/).
+
+### Powers
+
+43 genes each let a species do something at a moment of its choice (`powers.ts`): fire harpoons, roll up, release poison, sit and
+strain, dash, listen in. There are seven kinds: hurry, poison, strike, shut in, feed, see everything, close ranks. Two genes
+of the same kind make it ready sooner. Each one follows something a living or fossil relative does. Rivals use them too.
 
 ## Heritage: one line of DNA
 
@@ -168,88 +201,25 @@ What happens in the first cell has to matter at the end (`src/sim/heritage.ts`).
   one exchanged gene of the first cell changes a class later on in over 80% of them and the species in over 55%.
 - Inherited genes do not count again, survive an extinction and come back when a body plan is replayed.
 
-## Exploration
-
-Growing and dividing alone left nothing to look for, so there are places and genes to find everywhere.
-
-- **Landmarks** (`src/sim/sites.ts`): five to a place, each something that exists or is known from
-  fossils, with its own story. What stands there belongs to the layout, so it is solid, gives cover and
-  can be pointed at. `src/sim/layout.ts` places them at least 52 units apart and one of them within 78 of
-  the start, in twelve ways; the seed of a line decides which.
-- **Reward.** Experience never changes genes. A new place means room for more of the kind, more offspring
-  and so more mutations: two of them at once.
-- **Finds** (`World.finds`): two genes at a time that lie loose (cells take up DNA from burst
-  neighbours) or are carried by a stranger of the same kind (gene flow). The first leads towards the
-  way on if one does. Never one that decides a class or shuts anything out: those stay with the player.
-- **The chart** (`src/sim/chart.ts`) fills in around the body and is handed down until the line leaves
-  the place.
-- **The map** (`src/ui/map.ts`) is painted like a geological map: the ground in the ICS colour of its age,
-  with contour lines, blank where nobody has been. The small one turns with the camera, the large one
-  holds the stories. Signs at the edge of the picture lead to the nearest place and gene, and a click on
-  a sign, on the map or on Explore sends the body there. It goes around hunters and eats on the way.
-
-## Events
-
-Places alone do not change while you play. `src/sim/happenings.ts` lets something happen 16 to 32
-seconds after the last thing is over, with a place and a time limit of 48 to 90 seconds: 21 kinds that feed, hunters on your trail, strangers with a gene,
-and changes of the water itself. Each kind comes once before any comes again.
-
-- **Real causes only.** Each one is something that is known to happen, or did: vents pulse with the tides,
-  bacteria swarm to dying cells within seconds, trilobites moulted in crowds.
-- **Nothing is made for it.** Animals and food are moved from out of sight, keep their number, and go
-  their own way afterwards. Renderers have fixed counts anyway. The one that lies there dead is laid out
-  as a real body and replaced once nobody is looking.
-- **Worth the trip.** At a feast you grow up to twice as fast (`You.rich`). Measured with bodies that
-  answer against bodies that just go on feeding: the feasts pay by 10 to 45 percent. Two are different:
-  a bursting cell close to viruses is a gamble, and moving up out of dead water saves lives, not time.
-- **An answer that works.** Card, sign, map and the key C all give the same order (`answer` in
-  `src/sim/choices.ts`): go there and feed, hide, swim up. A hunter walks a trail to where you were last
-  noticed and looks elsewhere when little is to be seen of you. Large swimmers cannot follow into water
-  above `SHALLOW`. The topmost layer of the reef always keeps some oxygen, since waves stir in air.
-- **It never decides for you.** The game goes back to normal speed when something starts, nothing else.
-
 ## Simulation
 
-Fixed 60 Hz step, deterministic for a given seed.
+Steps of a thirtieth of a second or less, deterministic for a given seed. Pausing stops the steps and nothing else, so orders, the
+cards and the web work while time stands still.
 
-- **Energy and matter are separate.** Energy (ATP) keeps you alive and moving. Building
-  blocks (C, N, P) become biomass. You need both to reproduce.
-- **Uptake** follows Michaelis-Menten/Monod kinetics, capped by the diffusion limit
-  `4πDRC` for small cells. Predators follow a Holling type II response (handling time).
-- **Maintenance** scales with mass: exponent above 1 for prokaryotes, about 1 for
-  protists, about 3/4 for animals (DeLong et al. 2010), and with temperature by Q10.
-- **ATP yield** follows the pathway you actually have: about 1 per H2/CO2 reaction set,
-  2 per glucose by fermentation, about 30 by respiration.
-- **Movement** depends on Reynolds number. Microbes stop within an atom's width when they
-  stop swimming, and Brownian motion turns them. Fish coast.
-- **Oxygen** reaches tissue by diffusion until you evolve gills and a circulation, so body
-  thickness is limited before that.
-- **Everyone else evolves too.** Each species has a gene pool. New individuals are mutated
-  copies of ones that survived, so prey you hunt by speed gets faster.
+- **Traits** (`traits.ts`) are what a body can do, in shares of a plain body of its kind: speed, uptake, affinity, yield, upkeep, size,
+  armour, and so on. Every gene changes some of them, always at a price.
+- **From traits to a species** the relations follow biology where it is known: large bodies need more and breed less, thrift feeds more
+  mouths, senses help to escape, a mutation rate that is too high costs growth.
+- **What a body can bear** is a limit with some slack: a little short of it, fewer can live there; far short of it, they die.
 - **Mutations** are typed the way geneticists type them: point mutation, gene duplication,
   regulatory change, loss of function, horizontal gene transfer, endosymbiosis, whole-genome
-  duplication. Only nodes adjacent to the current genome can be reached.
-
-### Actions that come from mutations
-
-Eating, hiding, resting and fleeing are there from the start. Anything beyond that has to
-evolve: 43 genes each bring one action, such as firing darts, rolling up, digging in, stinging
-or a jump backwards. A body carries at most six at a time, on Q, W, T, A, S and D, and the
-player can swap which ones.
-
-- **Postures** are held (rolled up, dug in, resting as a cyst). They protect or hide, and cost
-  feeding, breath or both while they last.
-- **Strikes** happen in a moment (a dart, a tail sting, a cloud of ink) and need time and energy
-  before the next one.
-- **Instinct uses them too**, with a little less skill than an attentive player.
-- Each one follows something a living or fossil relative does.
+  duplication. Only spots next to the current genome can be reached.
 
 ### On the shore
 
 The delta is one landscape seen at two sizes: a lobe-finned fish 20 centimetres per unit, an
-arachnid 2 centimetres per unit. Air carries oxygen but takes water out of the skin, bodies weigh
-more than their fins or legs can hold until bones or joints change, and hunters are bound to the
-side they are built for.
+arachnid 2 centimetres per unit. Water runs dry and comes back, air takes water out of the skin, and bodies weigh
+more than their fins or legs can hold until bones or joints change.
 
 ## Rendering
 
@@ -264,10 +234,13 @@ Every pass writes linear HDR colour with view depth in alpha.
 6. Depth of field, then particles drawn as true bokeh discs, then bloom.
 7. Filmic tone map, stage grade, lens effects, grain.
 
-On the delta the lens can be above or below the water. From above, the surface refracts and
-absorbs what is under it and mirrors the sky, the clouds and the trees behind it (screen-space
-reflection, with the analytic sky where the picture ends). From below it is the bright window of
-Snell's law.
+**Hundreds of bodies** (`src/view/realm/`). From afar a cell is a simple instanced body with its colours, close by it is drawn in full, with
+everything inside and its hairs (`micro.ts`). Animals are instanced in three grades of detail and bend in the vertex shader
+(`herd.ts`, `macro.ts`). A species keeps one colour on its bodies, its ground and its numbers. New genes run through a crowd one
+after another, so a mutation can be seen spreading. Births, deaths, blows and sickness are all drawn on the individual they
+happen to.
+
+**The ground says who owns it** (`land.ts`): a ring in the colour of its owner around every place, and the dark beyond your sight.
 
 Bodies are continuous parametric plans driven by the genome: one for cells, one for
 vertebrates (lancelet-like to four-limbed), one for arthropods (worm-like to sea scorpion).
@@ -293,37 +266,18 @@ the edges if the player prefers.
 
 ## Controls
 
-You watch a living thing and tell it what to do, the way you direct people in The Sims, or take
-it by the hand for a while.
+You look down on a map and tell groups what to do. Every order takes one movement of the hand and shows at once what it will do.
 
-- **Lead by hand.** While the left button is held the body swims after the pointer, and hunts
-  whatever edible thing is under it. In open water the pointer moves in a plane that faces the
-  lens, so up on the screen is up in the water. Close to the bottom that plane lies flat, and
-  the body moves over the landscape. A ring shows the target, a line below it the depth.
-- **Stay.** Where the hand lets go, or an order ends, the body stays. It eats what comes within
-  easy reach and holds its place in the current. It only roams when told to feed, or before it
-  would starve.
-- **The next step is always on screen**: what the class still needs, or, once it has everything,
-  what to do, how far it is, a mark in the world and a button that does it. The web has the same
-  button, and a goal set there stays on screen with the number of mutations to go.
-- **Point and choose.** A click on the water or the ground sends all of you there, a click on food, prey or
-  weaker rivals sends them after it: where there is only one thing to want, no menu asks. A click on
-  anything else, or the right button, opens a menu around it with what this body can really do with that thing. What
-  it cannot do is shown too, with the reason, because that is what evolution might change.
-- **Orders queue** and take time. The body finds its way around rocks, heat, poison and
-  stingers, leans into the current, and tires.
-- **Instinct** is what it does by itself: until the first order it feeds, rests, gets air and runs from hunters,
-  enough to stay alive but not to do well. Hunters interrupt careless orders. It can be
-  switched off.
-- **Space is one move for everyone**: hold it to draw close, let go to burst apart. A button does the same.
-- **Any of you can lead.** Tab, a click on a capsule in the corner or on a sister goes on as another one.
-- **Time** stops, runs, or runs up to three times as fast. Orders and the camera work while it
-  stands still, and being noticed by a hunter brings it back to normal speed.
-- **The camera is attached to the body** and only turns when the player turns it: right button to
-  turn, wheel to come closer. It can also stay behind the body and turn with it, or be set free
-  and moved over the ground. The three choices are always on screen, and an arrow points to the
-  body whenever it is out of the picture. What stands between the lens and the body is cut away.
-- **Deeds**, such as swallowing a bacterium without digesting it, are orders like any other.
+- **Drag from a place, let go at another.** An arrow follows the pointer. It says how many go, whether they could live there, and how a
+  fight would go. Half of them leave, with Shift all, with Ctrl a quarter; three buttons change the usual share.
+- **Or pick and send.** Click a place or a group, draw a frame around several, press A for everybody, then right-click where
+  they should go.
+- **Any spot will do.** Sent to bare ground they camp there, and find out what lies in the dark.
+- **Time** stops, runs, or runs two or four times as fast. All orders work while it stands still.
+- **The map moves only when you move it**: hold the right button, use the arrow keys, or click the small map. The wheel comes closer to what
+  is under the pointer, the middle button turns the view.
+- **Everything has a key**, and every key is written on what it does.
+- **Learning** (`src/game/coach.ts`). One sentence at a time, in ten lessons, each shown when it is first of use and never again once done.
 
 ## Interface
 
@@ -332,8 +286,15 @@ palaeontologist knows: a **phylogeny drawn against the stratigraphic column**, i
 official colours of the International Chronostratigraphic Chart. During play it is a thin
 column on the left edge that your marker climbs. At any time the phylogeny opens as the
 web of DNA: your line is the bright one, and every end carries the name of what lives there today.
-A scale bar, as on any micrograph, always shows the true size of
-what you are looking at.
+
+- **The chronicle** (`chronicle.ts`) at the top is a Muller plot, the way biologists draw evolution in a flask: how large each species was
+  next to the others. On its right side lies what is coming.
+- **The cards** on the right are the reward. What can be taken now is lit, and lies on the keys 1 to 3. A goal set in the web is always
+  the first card, or the next gene on the way there is.
+- **The way on** at the top left shows which genes each road still needs, and later on the place to hold.
+- **The small map** is painted like a geologist's: the ground in the ICS colour of its age, with contour lines.
+- **Numbers live on the map** (`overlay.ts`): how many live where, how full it is, who is on the way, how a fight stands, how many seconds are left.
+- News lines are short, never more than three, and never push out a warning.
 
 **Three classes in every body plan.** `src/sim/classes.ts` names them, the mutation that decides each (its
 sign) and the steps of its path. `src/sim/trees/index.ts` sorts each tree by them: signs rule each other
@@ -351,11 +312,12 @@ playing games: many small steps, few that change everything.
 - *Three sizes of change.* A letter is a point mutation worth a few percent (`letters.ts`). A gene is a part
   or an ability with a price. A class gene has a ring of DNA around it and decides what you become. All six
   letters of a ring count twice once it is complete, because genes work in networks.
-- *Rules* (`rules.ts`). One mutation buys one spot next to one you have. With a goal set, each new one goes there
-  by itself while you play; without one they are kept. Along an arm the needed genes come first, so whoever walks
-  to the end of it has all that the way on takes: 6 to 13 mutations, two to five minutes.
+- *Rules* (`rules.ts`). One mutation buys one spot next to one you have, and nothing is ever spent for you. A goal
+  only decides what lies on the first card (`goalAhead`, `offers`), and it is kept through great steps for as long as it
+  lies ahead. Along an arm the needed genes come first, so whoever walks to the end of it has all that the way on
+  takes: 6 to 13 mutations.
 - *Taking is provisional.* Clicks work on a copy of the run (`WebScreen.draft`), and closing the web passes them
-  on to the family. A click on something far away takes the whole way. Giving a step back lets everything fall out that
+  on to all of you. A click on something far away takes the whole way. Giving a step back lets everything fall out that
   hung on it.
 - *Looking ahead* (`journey`, `standing.ts`). From any spot it is known how many mutations away it is, through
   however many body plans, and which strands lead there. If the line's own past would close a class on the way,
@@ -376,27 +338,16 @@ from the first cell to today, through all twelve body plans. Where roads part, t
 copied. Coloured base pairs are genes, beads are what a body plan inherits. `src/ui/line.ts` works it out and
 paints it, together with the sentences about what a mutation changes later on.
 
-On the right edge, opposite the column of time, is the column of water: coloured by what
-matters at each height here (heat, oxygen, light, ultraviolet), with a mark where you are. A
-click on it changes your depth. The menu around a thing branches off it like a small family
-tree. The tray at the bottom holds time, orders, actions and needs, and its top edge fills with births until
-the next mutation. Bottom left, each of the family is a capsule that fills until it divides, and says when it is
-hurt, ill or starving. Top right are the goals, then the way to the one you chose, as a string of beads. "What is it?" opens a short field note on any species or rock, with its real size.
-
 ## Testing
 
-- Unit tests for metabolism, genetics, ecology, world wrapping, and save/load.
-- A headless bot plays every lineage to its ending, so "winnable" is proven, not assumed.
-- Every order is carried out in the real simulation, and every body is left to its instinct
-  for two minutes in several worlds: it has to stay alive and grow without help.
+- Unit tests for the web of DNA, the lineages, heritage, saving, and every rule of the map: places, births, hunger, fights,
+  sight, events, sickness, hunters, powers, splitting, the great step.
+- A headless bot (`bot.ts`) plays whole habitats in every lineage, slowly and fast, on calm, normal and hard. "Winnable" is
+  measured, not assumed: on normal, a player who decides something every three seconds wins at least 13 of 16 in every lineage, and
+  one who takes nine seconds wins every time on calm.
 - Every gene is checked: reachable, has a cost, and closes only what it says it closes. The web is
   checked as a whole: layout, rules, the way to every spot, and giving steps back.
 - The heritage is measured on hundreds of random lines: none gets stuck, and early genes change
   what comes later in most of them.
-- Fights are measured: equal sides, more, fewer. So are births, losses and mutations per minute, for every lineage in
-  several worlds, and how long each of the 36 ways on takes when the game does it by itself (1.3 to 4.6 minutes with
-  everything that hunts and competes in the water).
-- A browser test plays the built game with a real mouse and keyboard: a family from one to nine, drawing close and
-  scattering, going on as a sister, rivals, a hunt that ends in the next body, every control, the web of DNA, the map
-  with a place and a gene to find, events, orders and menus in every body plan, all steps from the first cell to
-  land, and each of the 36 ways on with "Do it for me" until it is done.
+- A browser test plays the built game with a real mouse and keyboard: sending groups in every way there is, moving the map, genes from the
+  cards and in the web, goals, powers, events, saving, a great step, losing, an ending, every lineage in its habitat, and four sizes of window.

@@ -7,10 +7,11 @@ import { familyOf, kinOf, past } from '../sim/heritage';
 import { found, remember } from '../sim/kin';
 import { classTo } from '../sim/classes';
 import { LINEAGES, type Transition } from '../sim/lineages';
-import { offers, type Offer } from '../sim/offers';
+import { goalAhead, offers, type Offer } from '../sim/offers';
 import { bot, play, type Bot } from '../sim/realm/bot';
 import { bodyOf } from '../sim/realm/clade';
 import { inText } from '../sim/realm/places';
+import { powerOf } from '../sim/realm/powers';
 import { Realm, type News } from '../sim/realm/realm';
 import { dropRealm, keepRealm, restoreRealm } from '../sim/realm/save';
 import type { Turn } from '../sim/realm/turns';
@@ -131,6 +132,7 @@ export class Game implements Hands {
       preview: (g) => this.view?.wear(this.realm, g), live: (steps) => this.live(steps), leave: () => this.toGate(),
       aim: (key) => {
         this.run!.aim = key;
+        this.hud.deal();
         save(this.run!, store);
       },
       sound: (what) => (what === 'take' ? this.sound.take() : what === 'back' ? this.sound.giveBack() : this.sound.tick()),
@@ -437,6 +439,7 @@ export class Game implements Hands {
   /** New genes run through the species, and everything follows from them. */
   private changed(genes: readonly string[]): void {
     const r = this.realm, run = this.run!, l = run.lineage, id = [...genes].reverse().find((g) => !g.includes('.'));
+    if (!goalAhead(run)) run.aim = null;
     this.sound.mutate();
     this.hud.turn++;
     this.hud.deal();
@@ -527,7 +530,7 @@ export class Game implements Hands {
   private crossOver(t: Transition): void {
     const run = this.run!, from = yearOf(run), ahead = t.to ? this.makeReady(t) : null;
     cross(run, t);
-    run.aim = null;
+    if (!goalAhead(run)) run.aim = null;
     dropRealm(store);
     if (!run.ending) this.welcome(run);
     save(run, store);
@@ -864,11 +867,11 @@ export class Game implements Hands {
   private near(p: { x: number; z: number }): boolean {
     return this.realm.apart(p, { x: this.cam.at.x, z: this.cam.at.z }) < this.cam.dist;
   }
-  /** What a rival has learnt, if you can see any of them. */
+  /** A gene that a rival can do something with, if you can see any of them. The others are only written on the map. */
   private rival(c: number, ids: readonly string[]): void {
-    const r = this.realm, k = r.clades[c]!, id = [...ids].reverse().find((g) => !g.includes('.'));
-    if (!id || !r.places.some((p) => r.seen[p.i] && r.n[c]![p.i])) return;
-    this.hud.note(`${k.name}: ${mutation(k.lineage, id).name.toLowerCase()}`, SIDES[c]!.css, 4.5);
+    const r = this.realm, k = r.clades[c]!, p = ids.map((id) => powerOf(k.lineage, id)).find(Boolean);
+    if (!p || !r.places.some((q) => r.seen[q.i] && r.n[c]![q.i])) return;
+    this.hud.note(`The ${k.name} has a new power: ${p.label.toLowerCase()} (${mutation(k.lineage, p.id).name.toLowerCase()}).`, SIDES[c]!.css, 5.5);
   }
   private turned(t: Turn, state: Turn['state']): void {
     const r = this.realm, k = t.kind;
@@ -977,7 +980,8 @@ export class Game implements Hands {
   }
   /** Where a newcomer should send the first ones: the nearest place that would feed them. */
   private whither(): { from: number; to: number } | null {
-    const r = this.realm, from = most(r), all = r.places.filter((p) => p.i !== from && r.seen[p.i] && r.fits[0]![p.i]! > 0.8 && r.owner[p.i] !== 0).sort((a, b) => r.n[1]![a.i]! * 6 + r.apart(a, r.places[from]!) - r.n[1]![b.i]! * 6 - r.apart(b, r.places[from]!));
+    const r = this.realm, from = most(r), home = r.places[from]!, others = (p: number) => r.clades.reduce((s, c) => s + (c.i ? r.n[c.i]![p]! * (c.side === 'rival' ? 15 : 6) : 0), 0), far = (p: { i: number; x: number; z: number }) => others(p.i) + r.apart(p, home);
+    const all = r.places.filter((p) => p.i !== from && r.seen[p.i] && r.fits[0]![p.i]! > 0.8 && r.owner[p.i] !== 0).sort((a, b) => far(a) - far(b));
     return all[0] ? { from, to: all[0].i } : null;
   }
 
