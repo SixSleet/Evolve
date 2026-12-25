@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evolve for PC</title>
+<meta name="description" content="Evolve as a program for Windows: sharper ground, true full screen, and no connection needed.">
+<link rel="icon" href="game/public/icon.svg" type="image/svg+xml">
+<style>
+@font-face { font-family: Archivo; src: url(archivo.woff2) format('woff2'); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+:root { --paper: #edf3f0; --soft: #b4c8c5; --deep: #0d2227; --slate: #17353b; --good: #9adcae; --bad: #ff9275; --dna: #9cc8ff; --col: 14px; color-scheme: dark; }
+* { box-sizing: border-box; }
+html { background: var(--deep); }
+body { margin: 0; padding-left: var(--col); min-height: 100vh; color: var(--paper); font: 400 1.0625rem/1.5 Archivo, 'Segoe UI', system-ui, sans-serif; }
+h1, h2, p, ol { margin: 0; }
+h1 { font-size: clamp(2.1rem, 1.2rem + 3.4vw, 3.9rem); line-height: 1.02; font-weight: 660; font-stretch: 120%; text-wrap: balance; }
+h2 { font-size: 1.25rem; line-height: 1.2; font-weight: 640; font-stretch: 114%; }
+a { color: inherit; text-underline-offset: 3px; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
+[hidden] { display: none !important; }
+html[lang='en'] [data-l='it'], html[lang='it'] [data-l='en'] { display: none; }
+/* All of time, to scale, down the left edge: the same column as in the game. */
+.column { position: fixed; inset: 0 auto 0 0; width: var(--col); display: flex; flex-direction: column; }
+header { position: relative; min-height: min(78vh, 52rem); display: grid; align-items: end; background: var(--slate) url(hero.jpg) 60% 40% / cover; }
+header::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, var(--deep), rgb(13 34 39 / 0.66) 34%, rgb(13 34 39 / 0) 74%); }
+.lead { position: relative; z-index: 1; padding: 6rem clamp(20px, 6vw, 96px) 2.4rem; display: grid; gap: 1.1rem; max-width: 60rem; }
+.lead > p { max-width: 40rem; }
+nav { position: absolute; z-index: 1; top: 0; right: 0; padding: 14px clamp(20px, 3vw, 40px); display: flex; gap: 4px; }
+nav button { padding: 8px 12px 6px; font-weight: 600; border-bottom: 3px solid transparent; text-shadow: 0 1px 6px rgb(13 34 39 / 0.9); }
+nav button[aria-pressed='true'] { border-color: var(--paper); }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 1.4rem; }
+.go { padding: 0.8em 1.4em; border-radius: 3px; background: var(--paper); color: var(--deep); font-weight: 660; font-stretch: 108%; font-size: 1.1rem; }
+.go:hover { background: #fff; }
+.go:disabled { background: var(--slate); color: var(--soft); cursor: progress; }
+.dim { color: var(--soft); }
+progress { display: block; width: min(34rem, 100%); height: 8px; appearance: none; border: 0; border-radius: 2px; background: var(--slate); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--slate); }
+progress::-webkit-progress-value { background: var(--dna); }
+progress::-moz-progress-bar { background: var(--dna); }
+.done { padding-left: 16px; border-left: 3px solid var(--good); max-width: 40rem; }
+.warn { color: var(--bad); }
+main { padding: 1.2rem clamp(20px, 6vw, 96px) 5rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 3rem clamp(2rem, 6vw, 6rem); max-width: 86rem; }
+section { display: grid; gap: 0.9rem; align-content: start; max-width: 38rem; }
+ol { padding-left: 1.3em; display: grid; gap: 0.6rem; }
+dl { margin: 0; display: grid; gap: 0.9rem; }
+dt { font-weight: 640; }
+dd { margin: 0; color: var(--soft); }
+</style>
+</head>
+<body>
+<div class="column" aria-hidden="true"></div>
+<header>
+  <nav aria-label="Language"><button type="button" data-lang="en" lang="en">English</button><button type="button" data-lang="it" lang="it">Italiano</button></nav>
+  <div class="lead">
+    <h1><span data-l="en">Evolve for your PC</span><span data-l="it">Evolve per PC</span></h1>
+    <p><span data-l="en">The game as a program for Windows, separate from the browser version. Sharper ground, true full screen, and no connection needed once it is installed.</span><span data-l="it">Il gioco come programma per Windows, separato dalla versione per browser. Terreno più nitido, vero schermo intero e, una volta installato, nessuna connessione necessaria.</span></p>
+    <div class="get"><button type="button" class="go" id="get" disabled><span data-l="en">Download</span><span data-l="it">Scarica</span></button><p class="dim" id="state" role="status"></p></div>
+    <progress id="bar" max="1" value="0" hidden></progress>
+    <div class="done" id="done" hidden>
+      <p data-l="en">The download is complete and checked. Open the file to install Evolve. You need no administrator rights.</p>
+      <p data-l="it">Download completato e verificato. Apri il file per installare Evolve: non servono i diritti di amministratore.</p>
+    </div>
+    <p class="warn" id="other" hidden><span data-l="en">This computer does not seem to run Windows. The program needs Windows 10 or 11.</span><span data-l="it">Questo computer non sembra usare Windows. Il programma richiede Windows 10 o 11.</span></p>
+  </div>
+</header>
+<main>
+  <section>
+    <h2><span data-l="en">Windows will warn you</span><span data-l="it">Windows ti mostrerà un avviso</span></h2>
+    <p><span data-l="en">The program is not signed, because a certificate costs hundreds of euros a year. Until many people have installed it, Windows treats it as unknown.</span><span data-l="it">Il programma non è firmato, perché un certificato costa centinaia di euro all'anno. Finché non lo installano in molti, per Windows è un programma sconosciuto.</span></p>
+    <ol data-l="en"><li>If the browser asks, choose to keep the file.</li><li>Open it. In the blue window, choose "More info".</li><li>Choose "Run anyway".</li></ol>
+    <ol data-l="it"><li>Se il browser lo chiede, scegli di conservare il file.</li><li>Aprilo. Nella finestra blu scegli «Ulteriori informazioni».</li><li>Scegli «Esegui comunque».</li></ol>
+    <p class="dim"><span data-l="en">The <a href="https://github.com/SixSleet/Evolve">source code</a> is public, and this page checks every part of the file against its checksum.</span><span data-l="it">Il <a href="https://github.com/SixSleet/Evolve">codice sorgente</a> è pubblico, e questa pagina verifica ogni parte del file con la sua somma di controllo.</span></p>
+  </section>
+  <section>
+    <h2><span data-l="en">What is different from the browser</span><span data-l="it">Cosa cambia rispetto al browser</span></h2>
+    <dl data-l="en">
+      <div><dt>Ground in 4K</dt><dd>The scans of sand, mud and rock are twice as sharp.</dd></div>
+      <div><dt>A stronger Ultra</dt><dd>Smoother edges with 8 samples, drawn at 150% of your screen.</dd></div>
+      <div><dt>The better graphics card</dt><dd>If your PC has two, it asks for the stronger one.</dd></div>
+      <div><dt>Its own updates</dt><dd>It looks for a newer game when you start it. The program itself you only download again when it tells you to.</dd></div>
+      <div><dt>Your saved game</dt><dd>The two versions save separately. To take a game along, open the settings in the browser version, choose "Save to a file", then load that file in the settings of the PC version.</dd></div>
+    </dl>
+    <dl data-l="it">
+      <div><dt>Terreno in 4K</dt><dd>Le scansioni di sabbia, fango e roccia sono due volte più nitide.</dd></div>
+      <div><dt>Un livello Ultra più alto</dt><dd>Bordi più morbidi con 8 campioni e immagine al 150% dello schermo.</dd></div>
+      <div><dt>La scheda grafica migliore</dt><dd>Se il PC ne ha due, viene richiesta la più potente.</dd></div>
+      <div><dt>Aggiornamenti propri</dt><dd>All'avvio cerca una versione più recente del gioco. Il programma va scaricato di nuovo solo quando è lui a dirtelo.</dd></div>
+      <div><dt>La tua partita</dt><dd>Le due versioni salvano separatamente. Per portare con te una partita, apri le impostazioni della versione per browser, scegli «Salva in un file» e poi carica il file dalle impostazioni della versione per PC.</dd></div>
+    </dl>
+    <p><a href="../"><span data-l="en">Play in the browser instead</span><span data-l="it">Gioca nel browser</span></a></p>
+  </section>
+</main>
+<script src="download.js"></script>
+</body>
+</html>

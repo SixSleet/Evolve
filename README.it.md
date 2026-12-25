@@ -2,11 +2,13 @@
 
 **Gioca nel browser: https://sixsleet.github.io/Evolve/** ([English](README.md))
 
-Un gioco di strategia sull'evoluzione della vita, da giocare nel browser. Tutto comincia 4,2 miliardi di anni fa con un pugno di cellule in una sorgente idrotermale. Le guidi dall'alto: mandi gruppi alla conquista di nuove zone, scegli quali mutazioni si diffondono e cerchi di sopravvivere alle altre specie in cerca dello stesso cibo. Dopo qualche minuto, e qualche centinaio di milioni di anni, sei diventato qualcos'altro, e il mondo intorno a te è cambiato insieme a te.
+**Scarica la versione per Windows: https://sixsleet.github.io/Evolve/pc/**
+
+Un gioco di strategia sull'evoluzione della vita. Tutto comincia 4,2 miliardi di anni fa con un pugno di cellule in una sorgente idrotermale. Le guidi dall'alto: mandi gruppi alla conquista di nuove zone, scegli quali mutazioni si diffondono e cerchi di sopravvivere alle altre specie in cerca dello stesso cibo. Dopo qualche minuto, e qualche centinaio di milioni di anni, sei diventato qualcos'altro, e il mondo intorno a te è cambiato insieme a te.
 
 Non controlli mai un singolo individuo. A evolversi non sono gli individui ma le specie, quindi è una specie che guidi. Tutte le mutazioni si trovano in un'unica mappa genetica, dalla prima cellula fino a uccelli, alberi e ragni. Quasi tutte sono piccole. Alcune decidono che cosa diventi e chiudono per sempre altre strade. Ognuna, a partire dalla primissima, influisce su ciò che la tua stirpe potrà diventare miliardi di anni dopo.
 
-Il gioco funziona interamente nel browser con WebGL 2: nessun server, nessun account, nessun tracciamento. I progressi restano sul tuo computer.
+Il gioco funziona interamente sul tuo computer con WebGL 2: nessun server, nessun account, nessun tracciamento. I progressi restano sul tuo computer.
 
 È disponibile in italiano e in inglese. Si avvia nella lingua del browser, che puoi cambiare nel menu principale o nelle impostazioni, anche a partita in corso.
 
@@ -158,6 +160,20 @@ Il gioco non decide al posto tuo. Parte in qualità alta, con la piena risoluzio
 Se il gioco va a rilento, abbassa prima la risoluzione e poi le ombre. Se il menu principale segnala che il browser non usa la scheda grafica, attiva l'accelerazione hardware nelle impostazioni del browser.
 
 Gli schermi ultrawide (21:9 e 32:9) mostrano una porzione più ampia del mondo. Testi e pulsanti restano al centro, oppure ai bordi se preferisci.
+
+## La versione per PC
+
+Un programma per Windows 10 e 11 (64 bit), separato dalla versione per browser: ha impostazioni, salvataggi e aggiornamenti propri. Le modifiche a una versione non toccano l'altra.
+
+- Scansioni del terreno in 4K, invece che in 2K
+- Un livello ultra più alto: antialiasing a 8 campioni e immagine al 150% dello schermo
+- Se il PC ha due schede grafiche, viene richiesta la più potente
+- Vero schermo intero (F11), in cui Esc apre comunque il menu
+- Una volta installato, funziona senza connessione. Se la connessione c'è, all'avvio cerca una versione più recente del gioco
+
+Si scarica da https://sixsleet.github.io/Evolve/pc/. Il programma non è firmato, perché un certificato costa centinaia di euro all'anno, quindi la prima volta Windows mostra un avviso: scegli «Ulteriori informazioni» e poi «Esegui comunque».
+
+Per portare una partita dal browser alla versione per PC, o su un altro computer, usa «Salva in un file» nelle impostazioni dell'una e «Carica da un file» in quelle dell'altra.
 
 ## Sviluppo e riconoscimenti
 

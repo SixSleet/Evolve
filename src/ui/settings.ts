@@ -1,8 +1,12 @@
 import { LANG, LANGS, later, say, type Lang } from '../lang';
 import { DESKTOP } from '../desktop';
+import { opened, packed, unpack, type Parcel } from '../game/carry';
 import type { Quality } from '../gfx/pipeline';
+import { LINEAGES } from '../sim/lineages';
 import { LEVELS as MODES, type Mode } from '../sim/realm/realm';
+import { load, yearOf } from '../sim/run';
 import { h } from './dom';
+import { ago } from './time';
 
 /** Everything the player can choose. The game never changes any of it by itself. */
 export interface Settings {
@@ -41,8 +45,9 @@ type Picture = Pick<Settings, 'resolution' | 'smoothing' | 'shadows' | 'rays' | 
 export const PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Picture> = {
   low: { resolution: 0.75, smoothing: 0, shadows: 1024, rays: 8, detail: 12, ground: 1024 },
   medium: { resolution: 1, smoothing: 2, shadows: 1536, rays: 14, detail: 18, ground: 1024 },
-  high: { resolution: 1, smoothing: 4, shadows: 2048, rays: 20, detail: 26, ground: 2048 },
-  ultra: { resolution: 1.25, smoothing: 4, shadows: 4096, rays: 28, detail: 34, ground: DESKTOP ? 4096 : 2048 },
+  high: { resolution: 1, smoothing: 4, shadows: 2048, rays: 20, detail: 26, ground: DESKTOP ? 4096 : 2048 },
+  // The version for the PC goes further here than the one for the browser.
+  ultra: DESKTOP ? { resolution: 1.5, smoothing: 8, shadows: 4096, rays: 28, detail: 34, ground: 4096 } : { resolution: 1.25, smoothing: 4, shadows: 4096, rays: 28, detail: 34, ground: 2048 },
 };
 export const DEFAULTS: Settings = {
   ...PRESETS.high, blur: 0.5, sharp: 0.5, grain: 0.4, bright: 1, limit: 0, showRate: false, size: 1, middle: true,
@@ -71,16 +76,48 @@ export const builtIn = (s: Settings): string => [s.shadows, s.rays, s.detail].jo
 const STEPS = later(['Low', 'Medium', 'High', 'Ultra']);
 const RIVALS: [Mode, string][] = [['calm', later('Calm: they leave you time')], ['normal', later('Normal')], ['hard', later('Hard: as fast as you')]];
 const LEVELS: { key: 'smoothing' | 'shadows' | 'rays' | 'detail' | 'ground'; name: string; of: [number, string][] }[] = [
-  { key: 'smoothing', name: later('Smooth edges'), of: [[0, later('Off')], [2, later('2 samples')], [4, later('4 samples')]] },
+  { key: 'smoothing', name: later('Smooth edges'), of: [[0, later('Off')], [2, later('2 samples')], [4, later('4 samples')], ...(DESKTOP ? [[8, later('8 samples')] as [number, string]] : [])] },
   { key: 'shadows', name: later('Shadows'), of: [1024, 1536, 2048, 4096].map((v, i) => [v, STEPS[i]!]) },
   { key: 'rays', name: later('Rays of light'), of: [[0, later('Off')], ...[8, 14, 20, 28].map((v, i): [number, string] => [v, STEPS[i]!])] },
   { key: 'detail', name: later('Detail of cells'), of: [12, 18, 26, 34].map((v, i) => [v, STEPS[i]!]) },
   { key: 'ground', name: later('Detail of the ground'), of: (DESKTOP ? [1024, 2048, 4096] : [1024, 2048]).map((v, i) => [v, STEPS[i ? i + 1 : 0]!]) },
 ];
 
+/** Your line in a file, out of the game and back into it. */
+function filing(): HTMLElement {
+  const note = h('p', { class: 'dim', role: 'status' }, say('To take your line to the PC version or to another computer, or to keep a copy.')), sure = h('div', { class: 'choices' });
+  const bring = (p: Parcel) => {
+    unpack(p, localStorage);
+    location.reload();
+  };
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => {
+    const [f] = file.files ?? [];
+    file.value = '';
+    void f?.text().then((text) => {
+      const p = opened(text), now = load(localStorage);
+      sure.replaceChildren();
+      if (!p) note.textContent = say('This file holds no line of Evolve.');
+      else if (!now) bring(p);
+      else {
+        note.textContent = say('It takes the place of the line you have here: {name}, {when}.', { name: LINEAGES[now.lineage].name, when: ago(yearOf(now)) });
+        sure.append(h('button', { type: 'button', class: 'quiet', onclick: () => bring(p) }, say('Replace it')));
+        sure.querySelector('button')!.focus();
+      }
+    });
+  } });
+  const keep = () => {
+    const text = packed(localStorage);
+    if (!text) return void (note.textContent = say('There is no line to save yet.'));
+    const link = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: 'evolve.json' });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  };
+  return h('section', { class: 'filing' }, h('h2', {}, say('Your line in a file')), h('div', { class: 'choices' }, h('button', { type: 'button', class: 'quiet', onclick: keep }, say('Save to a file')), h('button', { type: 'button', class: 'quiet', onclick: () => file.click() }, say('Load from a file'))), file, note, sure);
+}
+
 /** `drawing` says what is on screen right now. It is asked again whenever something changes, and once a second. */
 export function settingsPage(o: { settings: Settings; changed: () => void; drawing: () => string; speak: (l: Lang) => void; back: () => void }): HTMLElement & { tick: () => void } {
-  const s = o.settings, page = h('div', { class: 'sheetpage' }), now = h('p', { class: 'dim' });
+  const s = o.settings, page = h('div', { class: 'sheetpage' }), now = h('p', { class: 'dim' }), files = filing();
   const tick = () => void (now.textContent = o.drawing());
   const changed = (redraw = false) => {
     o.changed();
@@ -116,6 +153,7 @@ export function settingsPage(o: { settings: Settings; changed: () => void; drawi
         slide('Size', 'size', 0.8, 1.6), tick_('Keep them in the middle of an ultrawide screen', 'middle')),
       h('section', {}, h('h2', {}, say('Sound and game')), slide('Volume', 'volume', 0, 1), slide('Speed of the map', 'sensitivity', 0.2, 2.5),
         pick('Other species', RIVALS.findIndex(([m]) => m === s.rivals), RIVALS.map(([, name], i) => [i, name]), (v) => (s.rivals = RIVALS[v]![0]))),
+      files,
       h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: o.back }, say('Done')),
         h('button', { type: 'button', class: 'quiet', onclick: () => { Object.assign(s, DEFAULTS); changed(true); } }, say('Back to the defaults')))));
     page.scrollTop = top;

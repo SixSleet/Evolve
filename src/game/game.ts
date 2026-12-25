@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sound } from '../audio/sound';
+import { DESKTOP } from '../desktop';
 import { setHaste } from '../core/breath';
 import { groundSize } from '../gfx/assets';
 import { globals } from '../gfx/globals';
@@ -153,6 +154,8 @@ export class Game implements Hands {
       this.web.fit();
       if (this.box) this.intoPanel();
     });
+    // The window is being closed.
+    addEventListener('pagehide', () => this.mode === 'play' && this.keep());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         if (this.mode === 'play') this.pause();
@@ -336,7 +339,11 @@ export class Game implements Hands {
     this.run = null;
     this.hud.column.set(4200);
     this.titlePage();
-    // Behind the title a world goes about its business.
+    await this.behind();
+  }
+  /** Behind the title a world goes about its business, and when that is over, another one. */
+  private turning = false;
+  private async behind(): Promise<void> {
     const run = newRun(4);
     run.points = 4;
     const r = new Realm({ run, seed: 21, mode: 'normal' });
@@ -355,7 +362,7 @@ export class Game implements Hands {
   }
 
   private warning(): string | null {
-    if (this.pipeline.unaided) return say('Your browser draws this without your graphics card, so it will be slow. Turn on hardware acceleration in the browser settings, then reload.');
+    if (this.pipeline.unaided) return say(DESKTOP ? 'Evolve is not using your graphics card, so it will be slow. A newer driver for the card usually helps.' : 'Your browser draws this without your graphics card, so it will be slow. Turn on hardware acceleration in the browser settings, then reload.');
     return store.getItem(EASED) ? say('The graphics card gave up at the last settings, so the picture is simpler now. You can change it in the settings.') : null;
   }
   private titlePage = (): void => {
@@ -1110,7 +1117,10 @@ export class Game implements Hands {
       this.on(e);
       if (this.realm !== r) return;
     }
-    if (this.mode === 'title' && r.over) void this.showTitle();
+    if (this.mode === 'title' && r.over && !this.turning) {
+      this.turning = true;
+      void this.behind().finally(() => (this.turning = false));
+    }
     if (this.mode !== 'play') return;
     if ((this.look -= dt) <= 0) {
       this.look = 0.3;

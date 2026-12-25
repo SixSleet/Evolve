@@ -5,7 +5,8 @@
  *   BASE=http://localhost:5199/ npm run test:e2e   a running server
  *   SHOTS=folder npm run test:e2e                  also keeps pictures
  */
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -143,8 +144,12 @@ const JOBS = {
     await p.drag(from, to, { hold: async () => say(await p.until(() => !!window.__game.orders.drag && window.__game.orders.over.place >= 0), 'an order is drawn while the button is held') });
     const half = await going(p);
     say(Math.abs(half - a.n / 2) <= 1, 'dragging sends half of them', `${half} of ${a.n}`);
-    await p.pass(9);
-    say(await get((i) => window.__game.realm.n[0][i] > 0, a.to), 'they arrive');
+    // Looked at all the way: some places are too hot for the first cells, and whoever gets there does not last.
+    say(await get((i) => {
+      const g = window.__game;
+      for (let t = 0; t < 12 && !g.realm.n[0][i]; t += 0.1) g.advance(0.1);
+      return g.realm.n[0][i] > 0;
+    }, a.to), 'they arrive');
     await p.shot('sent');
 
     // Picked with a click, sent with the right button.
@@ -349,8 +354,9 @@ const JOBS = {
     say(await until(() => document.querySelectorAll('.tip.own').length === 2 && document.querySelectorAll('.tip.other').length > 0), 'T shows the tree of life with both of them');
     await p.wait(500);
     await p.shot('tree');
-    await press('.tip.own:not(.you) span');
-    say(await until(() => /It split off/.test(document.querySelector('.tale').textContent)), 'each has its story');
+    const story = async (which) => { await press(`.tip.own[data-twig="${which}"] span`); await p.wait(100); return get(() => document.querySelector('.tale').textContent); };
+    const [first, second] = await get(() => [...document.querySelectorAll('.tip.own')].map((e) => Number(e.dataset.twig)).sort((a, b) => a - b)), told = [await story(first), await story(second)];
+    say(/This is your first line/.test(told[0]) && !/parted|split off/.test(told[0]) && /It split off from your first line/.test(told[1]), 'each has its story', told.map((t) => t.slice(0, 90)).join(' | '));
     await page.keyboard.press('Escape');
     say(await until(() => window.__game.mode === 'play'), 'Escape goes back to the map');
     // Both are there again after a reload.
@@ -363,7 +369,8 @@ const JOBS = {
     await until(() => window.__game.mode === 'play');
     await get(() => void (window.__game.rate = 0));
     say(was === await print(), 'both are there again after a reload', was);
-    // Whoever stays behind can be led on later.
+    // Whoever stays behind can be led on later. Which of the two that is depends on where the map has hidden your first place.
+    const other = await get(() => { const { realm: r } = window.__game, c = r.line.find((c) => c.i !== r.lead); return `${c.run.twig}: ${c.run.genome.join()}`; });
     await get(() => window.__game.stayHere());
     say(await until(() => /lived/.test(document.querySelector('.overlay h1').textContent)), 'the line stops here');
     await press('.overlay button', 'See your tree of life');
@@ -372,7 +379,7 @@ const JOBS = {
     await p.shot('today');
     await press('.tip.own:not(.you) i');
     await press('.tale button', 'Lead this species');
-    say(await until(() => { const g = window.__game; return g.mode === 'play' && g.run.twig > 0 && g.run.genome.length > 0; }, null, 60000), 'the other one can be led on from where it was left');
+    say(await until((other) => { const g = window.__game; return g.mode === 'play' && `${g.run.twig}: ${g.run.genome.join()}` === other; }, other, 60000), 'the other one can be led on from where it was left', other);
     await p.end();
   },
 
@@ -672,6 +679,64 @@ const JOBS = {
     await press('.title .go');
     await until(() => window.__game.mode === 'play');
     say(await get(() => window.__game.realm.you.run.laws.includes('tradeoff')), 'it is still there the next day');
+    await p.end();
+  },
+
+  /** A line goes into a file, and comes back out of it on another computer. */
+  async file() {
+    const p = await open('file'), { page, press, until, get } = p;
+    await press('.title .go');
+    await until(() => window.__game.mode === 'play');
+    await get(() => { window.__game.run.points = 23; });
+    await page.keyboard.press('Escape');
+    await press('button', 'Settings');
+    const [kept] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Save to a file' }).click()]), line = { name: 'evolve.json', mimeType: 'application/json', buffer: readFileSync(await kept.path()) };
+    say(kept.suggestedFilename() === 'evolve.json', 'the line is saved to a file', kept.suggestedFilename());
+    await p.end();
+    const q = await open('file2');
+    await q.press('.title button', 'Settings');
+    await q.page.setInputFiles('.filing input', { name: 'letter.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
+    say(await q.until(() => /holds no line/.test(document.querySelector('.filing').textContent)), 'another file is refused');
+    await q.page.setInputFiles('.filing input', line);
+    await q.page.waitForFunction(() => /Continue as/.test(document.querySelector('.title')?.textContent ?? ''), null, { timeout: 60000 });
+    say((await q.get(() => JSON.parse(localStorage.getItem('evolve.run.v1')).points)) === 23, 'and goes on in another place');
+    // A line that is there already is not thrown away without asking.
+    await q.page.waitForFunction(() => window.__game?.view, null, { timeout: 90000 });
+    await q.press('.title button', 'Settings');
+    await q.page.setInputFiles('.filing input', line);
+    say(await q.until(() => /takes the place/.test(document.querySelector('.filing').textContent) && !!document.querySelector('.filing .choices:last-child button')), 'it asks before it replaces a line');
+    await q.end();
+  },
+
+  /** The page where the PC version is downloaded: the parts of the installer become one file. */
+  async pc() {
+    const sum = (b) => createHash('sha256').update(b).digest('hex'), whole = Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7) % 256)), pieces = [whole.subarray(0, 3000), whole.subarray(3000)];
+    const setup = { version: '9.8.7', name: 'Evolve-9.8.7-setup.exe', size: whole.length, sum: sum(whole), parts: pieces.map((b, i) => ({ file: `part.${i + 1}`, size: b.length, sum: sum(b) })) };
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'it-IT' });
+    let broken = 1;
+    await page.route('**/pc/setup.json', (r) => r.fulfill({ json: setup }));
+    await page.route('**/pc/part.*', (r) => {
+      const i = Number(r.request().url().at(-1)) - 1;
+      // The second part arrives damaged the first time.
+      return r.fulfill({ body: i === 1 && broken-- > 0 ? Buffer.from(pieces[i]).fill(1, 5, 9) : pieces[i], contentType: 'application/octet-stream' });
+    });
+    await page.goto(`${base}pc/`);
+    await page.waitForFunction(() => !document.getElementById('get').disabled);
+    const text = () => page.evaluate(() => document.body.innerText);
+    say(/Evolve per PC/.test(await text()) && /9\.8\.7/.test(await text()) && !/Windows will warn/.test(await text()), 'the download page speaks Italian to Italians');
+    if (shots) await page.screenshot({ path: join(shots, 'pc.jpg'), type: 'jpeg', quality: 88 });
+    const [got] = await Promise.all([page.waitForEvent('download'), page.click('#get')]), file = readFileSync(await got.path());
+    say(got.suggestedFilename() === setup.name && sum(file) === setup.sum, 'the parts become the installer again, also after a damaged one', `${file.length} bytes`);
+    await page.click('[data-lang="en"]');
+    say(/Windows will warn you/.test(await text()) && /complete and checked/.test(await text()), 'and English to everyone who asks');
+    broken = 9;
+    await page.click('#get');
+    await page.waitForFunction(() => /broke off/.test(document.getElementById('state').textContent), null, { timeout: 20000 });
+    say(await page.evaluate(() => document.getElementById('done').hidden && !document.getElementById('get').disabled), 'a file that stays damaged is never handed over');
+    await page.close();
+    // The browser version knows the way there, and nothing else about it.
+    const p = await open('nopc');
+    say(await p.get(() => !!document.querySelector('.title a[href$="/Evolve/pc/"]') && !/Quit/.test(document.querySelector('.title').textContent)), 'the browser version only has a link to it');
     await p.end();
   },
 

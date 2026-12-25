@@ -1,3 +1,4 @@
+import { canFill, DESKTOP, filled, onFull, outdated, PC_PAGE, turnFull } from '../desktop';
 import { LANG, LANGS, later, many, num, say, speak, type Lang } from '../lang';
 import { FAMILIES, strands, whole, type Line } from '../sim/heritage';
 import { kinById, named } from '../sim/branches';
@@ -25,9 +26,9 @@ const CONTROLS: [string, string][] = later([
 const controlList = () => h('details', {}, h('summary', {}, say('Controls')), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, say(k)), h('dd', {}, say(v))])));
 
 function fullScreen(): HTMLElement | null {
-  if (!document.fullscreenEnabled) return null;
-  const text = () => say(document.fullscreenElement ? 'Leave full screen' : 'Full screen');
-  const b = button(text(), () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(() => (b.textContent = text()), () => {}), 'quiet');
+  if (!canFill()) return null;
+  const text = () => say(filled() ? 'Leave full screen' : 'Full screen'), b = button(text(), () => void turnFull(), 'quiet');
+  onFull(b, () => (b.textContent = text()));
   return b;
 }
 
@@ -68,9 +69,11 @@ export function title(o: { saved: Run | null; found: readonly string[]; laws: re
       h('p', {}, say('You begin as a handful of cells, 4.2 billion years ago. Lead your species from place to place, choose its mutations, and outlive everyone who wants the same food. Whatever you take changes what you can become, billions of years later.')),
       h('div', { class: 'choices' },
         s ? button(s.ending ? say('See where your line ended') : say('Continue as {name}', { name: LINEAGES[s.lineage].name }), o.play, 'go') : button(say('Begin'), o.fresh, 'go'),
-        s ? button(say('Start a new life'), o.fresh, 'quiet') : null, s && s.tree.length > 1 ? button(say('Your tree of life'), o.tree, 'quiet') : null, button(say('Settings'), o.settings, 'quiet'), fullScreen()),
+        s ? button(say('Start a new life'), o.fresh, 'quiet') : null, s && s.tree.length > 1 ? button(say('Your tree of life'), o.tree, 'quiet') : null, button(say('Settings'), o.settings, 'quiet'), fullScreen(), DESKTOP ? button(say('Quit'), () => DESKTOP!.quit(), 'quiet') : null),
+      outdated() ? h('p', {}, say('There is a newer version of the program: '), h('a', { href: PC_PAGE, target: '_blank', rel: 'noopener' }, say('to the download')), '.') : null,
       s && !s.ending ? h('p', { class: 'dim' }, say('{when}, {mutations} since the first cell', { when: ago(yearOf(s)), mutations: many(changesOf(s), 'mutation') })) : null,
       s?.ending ? null : rivalry(o.rivals, o.rival),
+      DESKTOP ? null : h('p', { class: 'dim' }, link(say('Download the PC version'), PC_PAGE)),
       o.warning ? h('p', { class: 'cost' }, o.warning) : null,
       collection(o.found), o.laws.length ? lawList(o.laws, false) : null, controlList(),
       h('details', {}, h('summary', {}, say('Credits')), h('p', { class: 'dim' }, say('Pictures of the mutations: Lorc, Delapouite and others at '), link('game-icons.net', 'https://game-icons.net'), ', ', link('CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/'),
@@ -87,7 +90,7 @@ export function paused(o: { run: Run; settings: () => void; resume: () => void; 
       lawList(o.run.laws, true), controlList(),
       h('details', {}, h('summary', {}, say('Begin this habitat again')), h('p', {}, say('Your genes stay as they are. The map and the other species start over.')), button(say('Begin it again'), o.again, 'quiet')),
       h('details', {}, h('summary', {}, say('Stop evolving here')), h('p', {}, say('Your line stays as it is, for good, and you see what became of it.')), button(say('Stay as you are'), o.stay, 'quiet')),
-      h('div', { class: 'choices' }, button(say('Save and go to the title'), o.quit, 'quiet'))));
+      h('div', { class: 'choices' }, button(say('Save and go to the title'), o.quit, 'quiet'), DESKTOP ? button(say('Save and quit'), () => DESKTOP!.quit(), 'quiet') : null)));
 }
 
 /** Nobody of yours is left on the map. */

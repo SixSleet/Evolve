@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** Where the scans live. GitHub Pages serves them straight from the repository. */
-export const ASSETS = import.meta.env.MODE === 'pages' ? './public/assets/' : './assets/';
+export const ASSETS = ['pages', 'pc'].includes(import.meta.env.MODE) ? './public/assets/' : './assets/';
 const cache = new Map<string, Promise<THREE.Texture>>();
 const loader = new THREE.TextureLoader();
 

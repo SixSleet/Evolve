@@ -2,11 +2,13 @@
 
 **Play it in your browser: https://sixsleet.github.io/Evolve/** ([Italiano](README.it.md))
 
-A strategy game about the evolution of life, in your browser. You begin with a handful of cells at a hydrothermal vent, 4.2 billion years ago, and lead them from above: send groups to new places, choose which mutations spread, and outlive the other species that want the same food. A few minutes and some hundred million years later you are something else, and the world around you has changed with you.
+**Download it for Windows: https://sixsleet.github.io/Evolve/pc/**
+
+A strategy game about the evolution of life. You begin with a handful of cells at a hydrothermal vent, 4.2 billion years ago, and lead them from above: send groups to new places, choose which mutations spread, and outlive the other species that want the same food. A few minutes and some hundred million years later you are something else, and the world around you has changed with you.
 
 You never steer a single body. Individuals do not evolve, species do, so the species is what you play. Every mutation lies in one web of DNA, from the first cell to birds, trees and spiders. Most are small. A few decide what you become, and close other ways for good. Every one of them, from the very first, changes what your line can turn into billions of years later.
 
-Runs entirely in the browser with WebGL 2. No server, no account, no tracking. Progress is saved on your own machine.
+It runs entirely on your own computer with WebGL 2. No server, no account, no tracking. Progress is saved on your own machine.
 
 The game speaks English and Italian. It starts in the language of your browser, and you can change it on the title page or in the settings, even in the middle of a life.
 
@@ -159,13 +161,29 @@ If it runs slowly, lower the resolution first, then the shadows. If the title pa
 
 Ultrawide screens (21:9 and 32:9) show more of the world at the sides. Text and buttons stay in the middle, or go to the edges if you prefer.
 
+## The PC version
+
+A program for Windows 10 and 11 (64-bit). It is separate from the browser version: its own build, its own settings and saved games, its own updates. What changes in one does not change the other.
+
+- The scans of the ground in 4K, where the browser version has 2K
+- A stronger ultra: 8 samples for smooth edges, drawn at 150% of your screen
+- It asks for the stronger graphics card if your PC has two
+- True full screen (F11), where Esc still opens the menu
+- No connection needed once it is installed. With one, it looks for a newer game when it starts
+
+Get it at https://sixsleet.github.io/Evolve/pc/. The program is not signed, because a certificate costs hundreds of euros a year, so Windows shows a warning the first time: choose "More info", then "Run anyway".
+
+To take a line from the browser to the PC version, or to another computer, use "Save to a file" in the settings of one and "Load from a file" in the settings of the other.
+
 ## Play it locally
 
 ```sh
 npm install
 npm run dev      # opens a development server
 npm run build    # writes the finished site to dist/
-npm run pages    # rebuilds the version the link above serves
+npm run pages    # rebuilds the browser version the link above serves
+npm run pc       # rebuilds the game of the PC version
+npm run pack     # makes the installer of the PC version
 npm test         # tests of the simulation and the web of DNA
 npm run test:e2e # plays the built game with a real mouse (needs Playwright)
 ```
@@ -180,6 +198,20 @@ https://sixsleet.github.io/Evolve/ is this repository, served by GitHub Pages as
 
 `npm run build` makes a self-contained copy in `dist/` that works on any static host.
 
+### The two versions
+
+Both are made from the same source in `src/`. What only one of them has is decided when it is built.
+
+| | Browser version | PC version |
+| --- | --- | --- |
+| Build it | `npm run pages` | `npm run pc`, then `npm run pack` for the installer |
+| Where it goes | `index.html`, `site/` | `pc/` |
+| Its own code | none | `desktop/`: the window, updates, installer |
+
+`pc/game/` is the game of the PC version. Programs that are installed compare it with their own copy when they start, and fetch what is new. So most changes only need `npm run pc`, a commit and a push. A new installer is only needed when something in `desktop/` changes: raise the version in `desktop/package.json` first, and the installed programs say that there is a newer one.
+
+`npm run pack` needs `unzip` and `nsis`, and the 4K scans, which are not in the repository: `python3 tools/fetch_textures.py 4096`. The installer is cut into parts of 45 MB, because GitHub takes no file of more than 100 MB. `pc/download.js` puts them together again and checks them.
+
 ## Credits
 
-Surface scans and rock models from [Poly Haven](https://polyhaven.com), CC0. Pictures of the mutations by Lorc, Delapouite and others at [game-icons.net](https://game-icons.net), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Typeface [Archivo](https://github.com/Omnibus-Type/Archivo), SIL Open Font License 1.1. Rendering with [Three.js](https://threejs.org), MIT.
+Surface scans and rock models from [Poly Haven](https://polyhaven.com), CC0. Pictures of the mutations by Lorc, Delapouite and others at [game-icons.net](https://game-icons.net), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Typeface [Archivo](https://github.com/Omnibus-Type/Archivo), SIL Open Font License 1.1. Rendering with [Three.js](https://threejs.org), MIT. The PC version runs in [Electron](https://www.electronjs.org), MIT.

@@ -398,6 +398,20 @@ starts the page over, after the life that is being lived has been saved.
 - **Nothing is left out by accident.** A test reads every text that the code hands to the language module, in any file, and fails when one
   has no translation or loses a gap. The browser test walks through all pages and habitats in Italian and looks for English words.
 
+## The PC version
+
+- It is a second build of the same source (`vite build --mode pc`), not a second game: one set of rules, texts and tests. What
+  only one version has hangs on `DESKTOP` in `src/desktop.ts`, which the browser build fixes to nothing.
+- The two never touch each other. The browser version lives in `index.html` and `site/`, the PC version in `pc/`, with its own
+  copy of every asset, its own settings and saves, and its own updates. A line moves between them only in a file the player
+  saves and loads.
+- The window is Electron (`desktop/main.cjs`). The game is served from an address of its own (`evolve://game/`), may only load its own
+  files, and has no access to the computer beyond full screen and quitting. Links open in the browser.
+- Updates (`desktop/update.cjs`): `pc/game/site/files.json` lists every file with its checksum and says when it was built. At the
+  start the program fetches what is newer, file by file, and uses it from the next start on. A version that did not arrive whole is
+  thrown away. The installed files are never changed, so there is always something that works.
+- The installer needs no administrator rights, removes only what it brought, and asks before it deletes saved games.
+
 ## Testing
 
 - Unit tests for the web of DNA, the lineages, heritage, saving, and every rule of the map: places, births, hunger, fights,
@@ -411,4 +425,5 @@ starts the page over, after the life that is being lived has been saved.
   what comes later in most of them.
 - A browser test plays the built game with a real mouse and keyboard: sending groups in every way there is, moving the map, genes from the
   cards and in the web, goals, powers, events, saving, a great step, losing, an ending, every lineage in its habitat, all of it once
-  more in Italian, and four sizes of window in both languages.
+  more in Italian, four sizes of window in both languages, taking a line along in a file, and the page where the PC version is
+  downloaded.

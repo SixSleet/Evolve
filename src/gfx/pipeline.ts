@@ -12,7 +12,7 @@ export const FAR_DEPTH = 400;
 export interface Quality {
   /** Multiplier on device pixels. */
   scale: number;
-  msaa: 0 | 2 | 4;
+  msaa: 0 | 2 | 4 | 8;
   /** Samples in the depth-of-field gather. 0 disables it. */
   dofTaps: number;
   /** Steps in the light-shaft march. 0 disables it. */
