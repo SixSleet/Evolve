@@ -1245,13 +1245,17 @@ export class Game implements Hands {
     this.clock = time + ahead;
     return Math.min(0.25, Math.max(0, this.clock - was));
   }
+  /** Nothing has been drawn for a while: the page is out of sight. */
+  private get unseen(): boolean {
+    return document.hidden || performance.now() - this.last > 1500;
+  }
   /** What has happened in a match since the last time, whatever page is open and whether anything is drawn or not. */
   tidings(real: number): void {
     const r = this.realm;
     for (const e of r.news.splice(0) as Told[]) {
       if (this.club!.told(e)) continue;
       this.view!.tell(e as News, r, this.cam);
-      if (this.mode === 'play' && !document.hidden) this.marks.tell(e as News, r, this.view!.ground);
+      if (this.mode === 'play' && !this.unseen) this.marks.tell(e as News, r, this.view!.ground);
       this.on(e as News);
     }
     this.hud.chronicle.sample(r);

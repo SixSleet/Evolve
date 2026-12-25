@@ -193,12 +193,14 @@
 .tiny .m-gene > .m-bead { display: none; }
 .tiny .m-powers button, .tiny .m-split { width: 66px; height: 60px; font-size: 0.72rem; }
 .tiny .m-year { display: none; }
+.tiny .m-coachline p { max-width: 25rem; font-size: 0.96rem; }
 .short .m-what small:not(.cost, .goal) { display: none; }
 .short .m-mini { width: 144px; }
 .short .m-powers button, .short .m-split { height: 60px; }
 .short .m-part p { display: none; }
 .short .m-gene { padding-block: 6px 7px; }
 .short .m-gene .m-bead { width: 34px; height: 34px; }
+.short .m-line:nth-child(n+3) { display: none; }
 .flat .m-spotcard { display: none; }
 .flat .m-quest p { display: none; }
 @media (prefers-reduced-motion: reduce) {

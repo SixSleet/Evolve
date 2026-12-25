@@ -30,7 +30,7 @@ import { Host, tidyName, tidySettings, Visitor, type End, type Party, type Setti
 /** One number for the rules of this build: see vite.config.ts. Only with equal rules do two computers get equal worlds. */
 declare const __RULES__: string;
 const NAME = 'evolve.name.v1', ROOM = 'evolve.room.v1';
-/** Milliseconds between two beats while the page is hidden, and for which a lost connection is looked for again. */
+/** Milliseconds between two steps when nothing is drawn, and for which a lost connection is looked for again. */
 const PULSE = 40, SEARCH = 60000;
 
 /** A map, and its scenery while it is being made. */
@@ -109,13 +109,12 @@ export class Together implements Table {
     this.clear();
     this.pulse?.terminate();
     this.pulse = null;
-    document.removeEventListener('visibilitychange', this.hidden);
     removeEventListener('beforeunload', this.sure);
   }
   private name(text: string): string {
     const name = tidyName(text);
     store.setItem(NAME, name);
-    return name || say('Player');
+    return name;
   }
   /** Known only to this player and the host. It outlives a reload, so that whoever comes back gets their own colony. */
   private seat(code: string): string {
@@ -137,13 +136,12 @@ export class Together implements Table {
     this.party = party;
     if (this.pulse) return;
     this.pulse = new Worker(new URL('./pulse.worker.ts', import.meta.url), { type: 'module' });
-    this.pulse.onmessage = () => document.hidden && this.step();
-    document.addEventListener('visibilitychange', this.hidden);
+    // Nothing is drawn in a tab behind another one or in a window that is put away, and not every program says so.
+    this.pulse.onmessage = () => performance.now() - this.last > PULSE - 5 && this.step();
+    this.pulse.postMessage(PULSE);
     // The program for the PC would simply stay open.
     if (!DESKTOP) addEventListener('beforeunload', this.sure);
-    this.hidden();
   }
-  private readonly hidden = (): void => this.pulse?.postMessage(document.hidden ? PULSE : 0);
   /** Closing the page of whoever opened the room ends the match for everybody. */
   private readonly sure = (e: BeforeUnloadEvent): void => {
     if (this.party?.host && this.match && this.match.phase !== 'over' && this.door) e.preventDefault();
@@ -446,7 +444,7 @@ export class Together implements Table {
   }
 
   menu(o: { settings: () => void; resume: () => void; genome: () => void; tree: () => void }): HTMLElement {
-    const host = this.party instanceof Host && !!this.door;
-    return pages.menu({ ...o, code: this.code, host, leave: () => void this.game.showTitle() });
+    const host = this.party instanceof Host;
+    return pages.menu({ ...o, code: this.code, host, alone: host && !this.door, leave: () => void this.game.showTitle() });
   }
 }

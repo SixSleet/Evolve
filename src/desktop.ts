@@ -17,6 +17,9 @@ declare const __SHELL__: string;
 /** Whether there is a newer program than this one. The game in it updates itself, the program does not. */
 export const outdated = (): boolean => !!DESKTOP && DESKTOP.version.localeCompare(__SHELL__, 'en', { numeric: true }) < 0;
 
+/** Whether the game may reach other players. The window of the first program did not allow it. */
+export const connects = (): boolean => !DESKTOP || DESKTOP.version.localeCompare('1.1.0', 'en', { numeric: true }) >= 0;
+
 let full = DESKTOP?.full ?? false;
 const told = new Set<(on: boolean) => void>();
 DESKTOP?.onFull((on) => {

@@ -12,8 +12,8 @@ const TYPES = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json',
   svg: 'image/svg+xml', webp: 'image/webp', woff2: 'font/woff2', bin: 'application/octet-stream',
 };
-/** The game only ever loads its own files. */
-const POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
+/** The game only ever loads its own files. Whoever plays with others also finds them over relays, and those may change. */
+const POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: wss:; object-src 'none'; base-uri 'none'; form-action 'none'";
 const INSTALLED = path.join(__dirname, 'game');
 
 // A laptop with two graphics cards uses the strong one, and one that Chromium has doubts about is still better than none.

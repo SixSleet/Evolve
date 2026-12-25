@@ -10,6 +10,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize, resolve } from 'node:path';
+import { relay } from './relay.mjs';
 
 let chromium;
 try {
@@ -36,25 +37,29 @@ if (!base) {
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-let failed = 0;
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+  // Two players on this machine: nothing here could look up the made-up names that otherwise stand for its addresses.
+  '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+let failed = 0, began = Date.now();
 const say = (ok, name, more = '') => {
   if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${more ? ` (${more})` : ''}`);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(Math.round((Date.now() - began) / 1000)).padStart(3)} s  ${name}${more ? ` (${more})` : ''}`);
 };
 
-async function open(name, { w = 1280, h = 760, store = {} } = {}) {
+async function open(name, { w = 1280, h = 760, store = {}, relays = [], hash = '' } = {}) {
   const page = await browser.newPage({ viewport: { width: w, height: h } });
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
   page.on('pageerror', (e) => errors.push(e.message));
   // A software renderer draws a handful of frames per second: draw fewer pixels. Nothing is overwritten on a reload.
-  await page.addInitScript(([resolution, store]) => {
+  await page.addInitScript(([resolution, store, relays]) => {
+    // Never the real ones.
+    globalThis.__relays = relays;
     const all = { 'evolve.settings.v1': JSON.stringify({ quality: 'low', resolution, volume: 0 }), ...store };
     for (const [k, v] of Object.entries(all)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
-  }, [shots ? 0.5 : 0.2, store]);
+  }, [shots ? 0.5 : 0.2, store, relays]);
   const ready = () => page.waitForFunction(() => window.__game?.view && window.__game.realm, null, { timeout: 90000 });
-  await page.goto(base);
+  await page.goto(base + hash);
   await ready();
   const p = {
     page, name,
@@ -122,12 +127,60 @@ async function begin(p) {
 }
 /** Your largest place, and the nearest one that you could go to and see on the screen: one where none of you live, or `any`. */
 const pair = (p, any = false) => p.get((any) => {
-  const g = window.__game, r = g.realm, from = r.n[0].indexOf(Math.max(...r.n[0]));
+  const g = window.__game, r = g.realm, n = r.n[r.you.i], from = n.indexOf(Math.max(...n));
   const free = (i) => { const d = g.marks.spot(g.cam, r.places[i]); return d.ok && document.elementFromPoint(d.x, d.y)?.id === 'c'; };
-  const all = r.places.filter((q) => q.i !== from && r.known[q.i] && (any || r.n[0][q.i] === 0) && free(q.i)).sort((a, b) => r.apart(a, r.places[from]) - r.apart(b, r.places[from]));
-  return { from, to: all[0]?.i ?? -1, n: r.n[0][from], here: free(from) };
+  const all = r.places.filter((q) => q.i !== from && r.known[q.i] && (any || n[q.i] === 0) && free(q.i)).sort((a, b) => r.apart(a, r.places[from]) - r.apart(b, r.places[from]));
+  return { from, to: all[0]?.i ?? -1, n: n[from], here: free(from) };
 }, any);
 const going = (p) => p.get(() => window.__game.realm.units.filter((u) => u.c === 0 && u.go).length);
+
+/** Two players find each other: one opens a room, the other one comes in with the link. */
+async function meet(hub, rules) {
+  const small = { w: 1100, h: 700, relays: [hub.url] }, [a, b] = await Promise.all([open('ada', small), open('ben', small)]);
+  await a.press('button', 'Play together');
+  await a.page.fill('.party .named input', 'Ada');
+  await a.press('.party button', 'Open a room');
+  say(await a.until(() => /is open/.test(document.querySelector('.party [role=status]')?.textContent)), 'a room opens');
+  const code = await a.get(() => document.querySelector('.roomcode').textContent);
+  // The game is open in that window already. In a new one the link works as well, see below.
+  await b.page.goto(`${base}#join=${code.replace('-', '')}`);
+  say(await b.until((c) => document.querySelector('.party .code')?.value === c, code), 'the link leads to the room', code);
+  await b.page.fill('.party .named input', 'Ben');
+  await b.press('.joinrow button', 'Join');
+  say((await b.until(() => !!document.querySelector('.cells'), null, 60000)) && (await a.until(() => document.querySelectorAll('.cell.in').length === 2)), 'both are in the room');
+  for (const r of rules) await a.press('.rules button', r);
+  return { a, b, code };
+}
+const playing = (p, ms = 90000) => p.until(() => window.__game.mode === 'play' && window.__game.match?.phase === 'play', null, ms);
+/** The host makes beats without waiting for the clock, and the other one catches up. */
+async function hurry(a, b, secs) {
+  for (let left = Math.round(secs * 30); left > 0; left -= 300) {
+    const more = await a.get((n) => {
+      const q = window.__game.club.party, m = q.match;
+      for (let i = 0; i < n && m.phase === 'play'; i++) q.go(false);
+      q.flush();
+      return m.phase === 'play';
+    }, Math.min(300, left));
+    await b.get(() => {
+      const q = window.__game.club.party;
+      for (let i = 0; i < 200 && q.queue.length; i++) {
+        q.due = 9;
+        q.step();
+      }
+    });
+    if (!more) return;
+  }
+}
+/** What both see of the world, once they are at the same beat of it. */
+async function same(a, b) {
+  const look = (p) => p.get(() => { const { party: q } = window.__game.club, m = q.match; return { k: q.k, print: m.realm.print(), own: m.realm.you.i, drift: q.drift }; });
+  for (let i = 0; i < 40; i++) {
+    const [x, y] = await Promise.all([look(a), look(b)]);
+    if (x.k === y.k) return { x, y, ok: x.print === y.print && !x.drift };
+    await a.wait(120);
+  }
+  return { ok: false };
+}
 
 // ── The jobs ─────────────────────────────────────────────────────────────
 
@@ -762,19 +815,103 @@ const JOBS = {
       await p.end();
     }
   },
+  /** A whole match of two players, each with a colony, genes and powers of their own. */
+  async together() {
+    const hub = await relay(), { a, b } = await meet(hub, ['1 habitat', 'Computer']);
+    say(await b.until(() => document.querySelectorAll('.cell.bot').length === 2 && /1 habitat/.test(document.querySelector('.rules').textContent)), 'whoever came in sees what is to be played');
+    await b.shot('room');
+    await a.press('.party .start');
+    say((await playing(a)) && (await playing(b)), 'the match begins for both');
+    await a.wait(1500);
+    await b.page.keyboard.press('Space');
+    say(await a.until(() => /Ben has stopped the time/.test(document.querySelector('.m-state').textContent)), 'one of them stops time, and the other one is told who');
+    const at = await same(a, b);
+    say(at.ok && at.x.own !== at.y.own, 'both look at the same world, each with a colony of their own', JSON.stringify(at));
+    // Ben sends some of his to the next place and takes a gene.
+    await b.rest();
+    const to = await pair(b), [from, next] = [await b.spot(to.from), await b.spot(to.to)];
+    await b.drag(from, next);
+    const genes = () => a.get(() => window.__game.match.realm.seats.map((s) => window.__game.match.realm.first(s.i).run.genome.length)), before = await genes();
+    await b.page.keyboard.press('Digit1');
+    await b.wait(300);
+    await a.press('.m-state button', 'Go on');
+    say(await b.until(() => document.querySelector('.m-state').hidden), 'the other one lets it go on');
+    say(await a.until((i) => window.__game.realm.units.some((u) => u.c === window.__game.realm.first(1).i && (u.go || u.at === i)), to.to), 'whoever Ben sends is on the way on both screens', JSON.stringify(to));
+    await a.until((n) => window.__game.match.realm.first(1).run.genome.length > n, before[1], 8000);
+    const after = await genes();
+    say(after[1] > before[1] && after[0] === before[0], 'a gene that Ben takes is his alone', `${before} to ${after}`);
+    await a.shot('map');
+    await b.press('.m-clock button', '');
+    await b.page.keyboard.press('Period');
+    say(await b.until(() => /Ada opened the room/.test(document.querySelector('.m-wire').textContent)), 'only the host sets the speed');
+    await a.press('.m-state button', 'Go on');
+    // Nobody stops time by reading the menu.
+    await b.page.keyboard.press('Escape');
+    const k = await b.get(() => window.__game.club.party.k);
+    say(await b.until((k) => /The match goes on/.test(document.body.innerText) && window.__game.club.party.k > k + 10, k), 'the menu does not stop the others');
+    await b.shot('menu');
+    await b.page.keyboard.press('Escape');
+    // The computer plays both to the end.
+    await a.get(() => { for (const seat of [0, 1]) window.__game.club.party.asked.push({ seat, order: { do: 'auto', seat, on: true } }); });
+    await hurry(a, b, 700);
+    say((await a.until(() => !!document.querySelector('.podium'))) && (await b.until(() => !!document.querySelector('.podium'))), 'the match has an end');
+    const ends = await Promise.all([a, b].map((p) => p.get(() => [...document.querySelectorAll('.podium li')].map((l) => l.querySelector('.sum').textContent).join(' | '))));
+    say(ends[0] === ends[1] && ends[0].split('|').length === 4, 'both read the same result', ends[0]);
+    await b.shot('end');
+    await a.press('.party button', 'Back to the room');
+    say((await a.until(() => !!document.querySelector('.cells'))) && (await b.until(() => !!document.querySelector('.cells'))), 'and both are back in the room');
+    await b.press('.party button', 'Leave the room');
+    say((await b.until(() => document.querySelector('.party .code')?.value === '')) && (await a.until(() => document.querySelectorAll('.cell.in').length === 1)), 'one of them leaves it');
+    await a.end();
+    await b.end();
+    hub.close();
+  },
+  /** Losing each other, and finding back. */
+  async apart() {
+    const hub = await relay(), { a, b, code } = await meet(hub, ['3 habitats']);
+    await a.press('.party .start');
+    say((await playing(a)) && (await playing(b)), 'the match begins for both');
+    await b.page.reload();
+    say(await a.until(() => window.__game.club.party.status.gone[1]), 'the host hears that somebody is gone');
+    say(await b.until((c) => document.querySelector('.party .code')?.value === c, code, 60000), 'a page that was loaded anew leads back to the room');
+    await b.press('.joinrow button', 'Join');
+    say((await playing(b)) && (await b.get(() => window.__game.club.party.me === 1)), 'and to the same colony');
+    const at = await same(a, b);
+    say(at.ok, 'both see the same world again', JSON.stringify(at));
+    // Somebody else has no place there as long as both are playing.
+    const c = await open('cleo', { relays: [hub.url], hash: `#join=${code}` });
+    say(await c.until((c) => document.querySelector('.party .code')?.value === c, code), 'the link leads to the room from a new window, too');
+    await c.press('.joinrow button', 'Join');
+    say(await c.until(() => /Every colony there has a player/.test(document.body.innerText)), 'a third one is told that no colony is free');
+    await c.end();
+    // The host goes for good, and the other one plays on alone.
+    await a.page.keyboard.press('Escape');
+    await a.until(() => /The match goes on/.test(document.body.innerText));
+    await a.press('summary', 'Leave the match');
+    await a.press('details[open] button', 'Leave the match');
+    say(await a.until(() => window.__game.mode === 'title' && !window.__game.club), 'the host leaves');
+    say(await b.until(() => /Ada has left/.test(document.body.innerText)), 'the other one is told');
+    const time = await b.get(() => window.__game.match?.realm.time ?? 0);
+    await b.press('.party button', 'Go on against the computer');
+    say((await playing(b)) && (await b.until((t) => window.__game.match.realm.time > t + 1, time)), 'and goes on alone', `from ${time.toFixed(0)} s`);
+    say(await b.get(() => { const { players: p } = window.__game.match; return p[0].bot && !p[1].bot; }), 'with the computer in place of whoever left');
+    await a.end();
+    await b.end();
+    hub.close();
+  },
 };
 
 const want = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 for (const [name, job] of Object.entries(JOBS)) {
   if (want.length && !want.includes(name)) continue;
   console.log(`\n${name}`);
-  const t = Date.now();
+  began = Date.now();
   try {
     await job();
   } catch (e) {
     say(false, `${name} runs to its end`, String(e?.message ?? e).split('\n')[0]);
   }
-  console.log(`     ${((Date.now() - t) / 1000).toFixed(0)} s`);
+  console.log(`     ${((Date.now() - began) / 1000).toFixed(0)} s`);
 }
 await browser.close();
 server.close();

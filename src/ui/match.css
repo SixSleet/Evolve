@@ -80,3 +80,9 @@
 [data-live][data-mode='screen']:has(.sheetpage) .m-wire { justify-items: end; }
 .short .m-roster button { padding-block: 3px 4px; }
 .compact .roomcode { font-size: 1.9rem; }
+.short .party { gap: 11px; }
+.short .party h1 { font-size: 1.9rem; }
+.short .cell { gap: 5px; }
+.short .cell > i { width: 46px; height: 46px; }
+.short .rules { gap: 5px; }
+.short .ways2 { gap: 13px; }

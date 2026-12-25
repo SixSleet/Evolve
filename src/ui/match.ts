@@ -1,4 +1,5 @@
 /** The pages for playing with others: the way in, the room, what a habitat was worth, and how it ended. */
+import { connects, PC_PAGE } from '../desktop';
 import type { Room, Settings, Status } from '../game/party';
 import { later, list, many, say, small } from '../lang';
 import type { Failed, Knock } from '../net/meet';
@@ -29,24 +30,27 @@ export interface Live<T> { el: HTMLElement; update(now: T): void }
 
 // ── The way in ───────────────────────────────────────────────────────────
 
+/** Whoever does not type in a name goes by that of a small creature. They are the same in every language, and none of them lives on the maps. */
+const CALLED = ['Euglena', 'Noctiluca', 'Triops', 'Limulus', 'Pandorina', 'Synura', 'Arcella', 'Euplotes', 'Daphnia', 'Anabaena', 'Navicula', 'Marrella', 'Spirogyra', 'Nautilus', 'Ceratium', 'Dileptus'];
+
 export function lobby(o: { name: string; code: string; open: (name: string) => void; join: (name: string, code: string) => void; back: () => void }): HTMLElement {
-  const name = h('input', { class: 'field', type: 'text', maxlength: 16, value: o.name, placeholder: say('Player'), autocomplete: 'off', spellcheck: 'false' });
+  const called = CALLED[Math.floor(Math.random() * CALLED.length)]!, name = h('input', { class: 'field', type: 'text', maxlength: 16, value: o.name, placeholder: called, autocomplete: 'off', spellcheck: 'false' }), me = () => name.value.trim() || called;
   const code = h('input', { class: 'field code', type: 'text', maxlength: 200, value: o.code && showCode(o.code), placeholder: 'ABCD-EFGH', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': say('Code of the room') });
   const wrong = h('p', { class: 'cost', role: 'status' });
   const join = (e: Event) => {
     e.preventDefault();
     const c = readCode(code.value);
-    if (c) return o.join(name.value, c);
+    if (c) return o.join(me(), c);
     wrong.textContent = say(code.value.trim() ? 'That is not a code. It has eight letters or digits, for example K7QM-3XRT.' : 'Type in the code that you were given, or paste the link.');
     code.focus();
   };
-  const open = h('section', {}, h('h2', {}, say('Open a room')), h('p', { class: 'dim' }, say('You get a link for the others and choose how to play.')), button(say('Open a room'), () => o.open(name.value), o.code ? 'quiet' : 'go'));
+  const open = h('section', {}, h('h2', {}, say('Open a room')), h('p', { class: 'dim' }, say('You get a link for the others and choose how to play.')), button(say('Open a room'), () => o.open(me()), o.code ? 'quiet' : 'go'));
   const enter = h('form', { class: 'joinrow', onsubmit: join }, h('h2', {}, say('Join a room')), h('p', { class: 'dim' }, say('With the code or the link that you were given.')), h('div', { class: 'choices' }, code, h('button', { type: 'submit', class: o.code ? 'go' : 'quiet' }, say('Join'))), wrong);
   return h('div', { class: 'sheetpage' }, h('div', { class: 'card party' },
     h('h1', {}, say('Play together')),
     h('p', {}, say('Up to four players on one map, each with a colony, genes and powers of their own. Whoever takes the great step first gets the most points. Then everybody moves on to the next habitat.')),
-    h('label', { class: 'named' }, h('span', {}, say('Your name')), name),
-    h('div', { class: 'ways2' }, o.code ? [enter, open] : [open, enter]),
+    connects() ? [h('label', { class: 'named' }, h('span', {}, say('Your name')), name), h('div', { class: 'ways2' }, o.code ? [enter, open] : [open, enter])]
+      : h('p', { class: 'cost' }, say('Your program is too old to connect to other players. Download the new one and install it over the old one. Everything you have saved stays: '), h('a', { href: PC_PAGE, target: '_blank', rel: 'noopener' }, say('to the download')), '.'),
     h('details', {}, h('summary', {}, say('How the computers find each other')), h('p', { class: 'dim' }, say('There is no server for this game, so it stays free. The computers of the players are connected directly, as in a call over the internet: whoever opens the room and whoever joins it learn each other\'s IP address. A few public relays help them to find each other. Like any website they see your IP address, but what passes through them is encrypted, and once the players are connected they are not needed any more.'))),
     h('div', { class: 'choices' }, button(say('Back'), o.back))));
 }
@@ -111,23 +115,30 @@ export function room(o: { host: boolean; code: string; link: string; arrange: (s
     rules.append(h('p', { class: 'dim' }, say('A habitat takes {n} minutes at most.', { n: Math.ceil((LIMIT + GRACE) / 60) })));
     if (at >= 0) rules.querySelectorAll('button')[at]?.focus();
   };
-  return {
+  // Relays answer within a second or two. If none does, there is something in the way.
+  let late = false, last: InRoom | null = null;
+  setTimeout(() => {
+    late = true;
+    if (last) page.update(last);
+  }, 10000);
+  const page: Live<InRoom> = {
     el: h('div', { class: 'sheetpage' }, h('div', { class: 'card party' }, title,
       o.host ? h('p', {}, say('Send the others the link, or read them the code. They can play in the browser or with the PC version.')) : null,
       h('div', { class: 'invite' }, shown, o.host ? h('div', { class: 'choices' }, link, bare) : null),
       cells, state, rules, h('div', { class: 'choices' }, o.host ? start : null, button(say(o.host ? 'Close the room' : 'Leave the room'), o.leave)))),
-    update({ room: r, me, relays }) {
-      const n = r.players.length;
+    update(now) {
+      const { room: r, me, relays } = (last = now), n = r.players.length;
       title.textContent = o.host ? say('Your room') : say('The room of {name}', { name: r.players[0] ?? '' });
       fill(cells, Array.from({ length: SEATS }, (_, i) => {
         const name = r.players[i], bot = !name && (r.fill || (i === 1 && n < 2));
         return h('li', { class: name ? 'cell in' : bot ? 'cell bot' : 'cell', style: { '--f': inkOf(i) } }, h('i', {}), h('span', {}, h('b', {}, name ?? say(bot ? 'Computer' : 'Free')), i === me ? h('small', {}, say('You')) : i === 0 ? h('small', {}, say('opened the room')) : null));
       }));
       draw(r);
-      state.textContent = o.host ? (relays ? say(n > 1 ? 'Everybody here? Then start.' : 'The room is open. Nobody else is here yet.') : say('Opening the room. It takes a connection to the internet.')) : say('It begins as soon as {name} starts.', { name: r.players[0] ?? '' });
+      state.textContent = o.host ? (relays ? say(n > 1 ? 'Everybody here? Then start.' : 'The room is open. Nobody else is here yet.') : say(late ? REFUSED.offline : 'Opening the room. It takes a connection to the internet.')) : say('It begins as soon as {name} starts.', { name: r.players[0] ?? '' });
       start.textContent = say(n > 1 ? 'Start' : 'Start against the computer');
     },
   };
+  return page;
 }
 
 /** While the first map is being made, or the next one if there was no time for it before. */
@@ -206,14 +217,14 @@ const counting = () => h('details', {}, h('summary', {}, say('How points are cou
   h('dl', { class: 'worth' }, h('dt', {}, WORTH.first), h('dd', {}, say('for whoever takes the great step first')), h('dt', {}, WORTH.time), h('dd', {}, say('for everybody who takes it within the next {n} seconds', { n: GRACE })), h('dt', {}, WORTH.late), h('dd', {}, say('for those who are carried along')), h('dt', {}, '−1'), h('dd', {}, say('each time that your colony dies out'))),
   h('p', { class: 'dim' }, say('With the same points, more mutations win.')));
 
-export function menu(o: { settings: () => void; resume: () => void; genome: () => void; tree: () => void; leave: () => void; code: string; host: boolean }): HTMLElement {
+export function menu(o: { settings: () => void; resume: () => void; genome: () => void; tree: () => void; leave: () => void; code: string; host: boolean; alone: boolean }): HTMLElement {
   return h('div', { class: 'sheetpage' }, h('div', { class: 'card party' },
     h('h1', {}, say('The match goes on')),
-    h('p', {}, say('Reading this does not stop the time. The space bar does, for everybody.')),
+    h('p', {}, say(o.alone ? 'Reading this does not stop the time. The space bar does.' : 'Reading this does not stop the time. The space bar does, for everybody.')),
     h('div', { class: 'choices' }, button(say('Back to the map'), o.resume, 'go'), button(say('Open the web of DNA'), o.genome), button(say('Your tree of life'), o.tree), button(say('Settings'), o.settings), fullScreen()),
     counting(), controlList(),
     o.code ? h('p', { class: 'dim' }, say('Code of the room: {code}. With it somebody can take over a colony that the computer plays, or come back after losing the connection.', { code: showCode(o.code) })) : null,
-    h('details', {}, h('summary', {}, say('Leave the match')), h('p', {}, say(o.host ? 'You opened the room, so it ends for the others as well. Each of them can go on alone against the computer.' : 'The computer plays on for you.')), button(say('Leave the match'), o.leave))));
+    h('details', {}, h('summary', {}, say('Leave the match')), h('p', {}, say(o.alone ? 'The match ends there. It is not saved.' : o.host ? 'You opened the room, so it ends for the others as well. Each of them can go on alone against the computer.' : 'The computer plays on for you.')), button(say('Leave the match'), o.leave))));
 }
 
 /** The connection to whoever opened the room is gone. */

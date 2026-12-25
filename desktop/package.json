@@ -1,7 +1,7 @@
 {
   "name": "evolve-desktop",
   "productName": "Evolve",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Evolve in a window of its own, with the strong graphics card and larger scans.",
   "main": "main.cjs"

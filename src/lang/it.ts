@@ -3187,5 +3187,8 @@ const it: Record<string, string> = {
   "{name} was here when you last looked": "Quando hai guardato l'ultima volta, qui c'era {name}",
   "ready for the great step": "pronta al salto",
   "This part of the game could not be loaded. Check your connection, then try again.": "Impossibile caricare questa parte del gioco. Controlla la connessione e riprova.",
+  "Reading this does not stop the time. The space bar does.": "Questo menu non ferma il tempo. La barra spaziatrice sì.",
+  "The match ends there. It is not saved.": "La partita finisce lì e non viene salvata.",
+  "Your program is too old to connect to other players. Download the new one and install it over the old one. Everything you have saved stays: ": "Questa versione del programma è troppo vecchia per collegarsi ad altri giocatori. Scarica quella nuova e installala sopra la vecchia. I tuoi salvataggi restano: ",
 };
 export default it;
