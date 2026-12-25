@@ -127,6 +127,8 @@ export function keepGlyphs(): SVGSVGElement {
   return el;
 }
 export const glyph = (lineage: LineageId, id: string): SVGSVGElement => draw(GLYPHS[lineage][id] ?? 'dna1');
+/** One out of the sheet by its own name. */
+export const picture = (name: string): SVGSVGElement => draw(name);
 export const strandGlyph = (f: Family): SVGSVGElement => draw(STRANDS[f]);
 export const endGlyph = (id: EndingId): SVGSVGElement => draw(ENDS[id]);
 export { STRANDS, sheet as GLYPH_SHEET };

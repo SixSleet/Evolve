@@ -171,7 +171,7 @@ export class Terrain {
         if (nearK > 0.01) {
           vec2 uvc = mat2(0.62, 0.785, -0.785, 0.62) * vWPos.xz * uRepeat * 5.7 + 0.3;
           vec4 cc = texture2D(tCol, uvc), cd = texture2D(tDet, uvc);
-          grain = mix(grain, clamp(cc.rgb / max(textureLod(tCol, uvc, 9.0).rgb, 0.05), 0.4, 1.7), nearK);
+          grain = mix(grain, clamp(cc.rgb / max(textureLod(tCol, uvc, log2(float(textureSize(tCol, 0).x)) - 1.0).rgb, 0.05), 0.4, 1.7), nearK);
           pert.xz += (cd.xy * 2.0 - 1.0) * 0.75 * nearK;
           gDet.zw = mix(gDet.zw, gDet.zw * 0.5 + cd.zw * 0.5, nearK);
         }

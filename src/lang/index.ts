@@ -57,6 +57,9 @@ function joined(how: string, name: string): string {
 }
 const WHERE = new Map<string, string>();
 
+/** What an Italian name stands after in a sentence: "la stirpe rossa", and not "la Stirpe rossa". */
+const INSIDE = LANG === 'it' ? /(?:^|\s)(?:la|della|dalla|tua) $/i : /(?!)/;
+
 type Values = Record<string, string | number>;
 /**
  * A text in the language of the game. `{name}` stands for a value. Where a language melts prepositions and articles into
@@ -69,9 +72,10 @@ export function say(text: string, values?: Values): string {
     if (there === undefined) missing.add(text);
     else out = there;
   }
-  return values ? out.replace(/\{(?:(\w+):)?(\w+)\}/g, (all, how: string | undefined, key: string) => {
+  return values ? out.replace(/\{(?:(\w+):)?(\w+)\}/g, (all, how: string | undefined, key: string, at: number) => {
     const v = values[key];
-    return v === undefined ? all : how ? joined(how, String(v)) : String(v);
+    if (v === undefined) return all;
+    return how ? joined(how, String(v)) : INSIDE.test(out.slice(0, at)) ? small(String(v)) : String(v);
   }) : out;
 }
 /** Marks text in a table that is only translated when it is shown. */

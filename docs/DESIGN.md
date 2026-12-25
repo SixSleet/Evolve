@@ -177,7 +177,7 @@ genes as you, get mutations the same way and choose from the same web (`clade.ts
 - `mind.ts` thinks for them every few seconds: help where it is needed, leave before a disaster, send those who can be
   spared to whatever is worth most for the least. They go for whoever is weakest, not for you in particular. One
   spreads, one raids, one hoards.
-- Calm, normal and hard change how often they think, how many mutations they get and how fast they multiply. In the first
+- Calm, normal and hard, chosen on the title page or in the settings, change how often they think, how many mutations they get and how fast they multiply. In the first
   110, 70 or 35 seconds they leave your places alone.
 - **Whoever wins too much falls apart.** A rival that holds 60% of the map for 28 seconds splits in two, if there is room for
   another species. Far-flung populations do that, and it ends the slow defeats.
@@ -212,6 +212,16 @@ lampshells](https://pmc.ncbi.nlm.nih.gov/articles/PMC7266813) and [on armoured f
 43 genes each let a species do something at a moment of its choice (`powers.ts`): fire harpoons, roll up, release poison, sit and
 strain, dash, listen in. There are seven kinds: hurry, poison, strike, shut in, feed, see everything, close ranks. Two genes
 of the same kind make it ready sooner. Each one follows something a living or fossil relative does. Rivals use them too.
+
+### How evolution works
+
+Goals beyond the next great step, made of what really happens to species (`laws.ts`). There are 17, from the founder effect to the living
+fossil. Each has something to do ("Hold twelve places at once"), and a short true story from outside of the game that is told when it has been
+done. The first time in a line pays one mutation. All species of yours share the list, it is kept with the line, and everything ever seen on
+this computer is listed on the title page.
+
+`Watch` finds them in the news of the map and in a look at it three times a second. It changes nothing: the rules of the map do not know about it.
+None of them is a prize for playing well only. Overshoot and extinction are on the list too, so that a mistake teaches something.
 
 ## Heritage: one line of DNA
 
@@ -285,12 +295,16 @@ recent integrated one at medium. The game never lowers anything by itself: it st
 every pixel of the screen, and the player decides what to give up for speed.
 
 **Settings:** four presets, and below them resolution (50 to 150% of the screen's own), edge
-smoothing, shadows, rays of light, detail of cells, frame rate limit, lens blur, sharpness, film
-grain, brightness, text size, sound and camera. The world stays visible beside the page and every
+smoothing, shadows, rays of light, detail of cells and of the ground, frame rate limit, lens blur,
+sharpness, film grain, brightness, text size, sound and camera. The world stays visible beside the page and every
 change shows at once. The canvas always has as many pixels as the screen. When fewer are drawn,
 the last pass enlarges and sharpens them, so text stays crisp at any setting. One exception to
 "never by itself": if the graphics card gives up within a minute of a change, the page would
 crash again after every reload, so the picture is lowered one step and the title page says so.
+
+**Detail of the ground:** the scans of the ground come in two sizes, 1024 and 2048 pixels. The small
+ones are always loaded first, so nobody waits; at high and ultra the large ones take their place as
+soon as they have arrived. Only the habitat you are in and the next one keep the large size.
 
 **Ultrawide:** the vertical field of view is fixed, so 21:9 and 32:9 show more world at the sides
 instead of cutting the top and bottom. Lens effects count from a 16:9 frame, which keeps the

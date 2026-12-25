@@ -42,6 +42,8 @@ export interface Run {
   ending: EndingId | 'stayed' | null;
   /** Landmarks it has settled, in every habitat. */
   places: string[];
+  /** What it has lived through so far of how evolution works (`realm/laws.ts`). */
+  laws: string[];
   /** Every species that has grown out of the first cell, and which of them this is. */
   tree: Twig[];
   twig: number;
@@ -53,7 +55,7 @@ export const FIND = 2;
 export const SPOILS = 2;
 
 export function newRun(seed: number): Run {
-  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, letters: [], points: 0, aim: null, deaths: 0, path: [], ending: null, places: [], tree: [root()], twig: 0 };
+  return { v: 1, seed, lineage: 'luca', genome: [], born: 0, letters: [], points: 0, aim: null, deaths: 0, path: [], ending: null, places: [], laws: [], tree: [root()], twig: 0 };
 }
 
 export const nodesOf = (id: LineageId): Mutation[] => TREES[id].nodes;
@@ -261,6 +263,7 @@ export function parse(raw: string): Run | null {
     return {
       v: 1, seed: Number(r.seed) || 1, lineage: r.lineage, genome: kept, born, letters, points: points + had - letters.length, aim: typeof r.aim === 'string' && WEB.spots.has(r.aim) ? r.aim : null,
       deaths: count(r.deaths), path: r.path.map((c) => ({ ...c, letters: known(c.lineage, c.letters) })), ending: r.ending ?? null, places: Array.isArray(r.places) ? r.places.filter((id) => !!placeOf(id)) : [],
+      laws: Array.isArray(r.laws) ? r.laws.filter((id) => typeof id === 'string') : [],
       tree, twig: me,
     };
   } catch {

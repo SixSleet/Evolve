@@ -588,7 +588,7 @@ const JOBS = {
     };
     say(await get(() => document.documentElement.lang === 'it'), 'the chosen language is used');
     await clean('the title');
-    await press('button', 'Comincia');
+    await press('button', 'Inizia');
     say(await until(() => window.__game.mode === 'play'), 'a new life begins');
     await until(() => document.querySelector('.m-coachline').textContent.length > 10);
     await clean('the first habitat');
@@ -645,6 +645,36 @@ const JOBS = {
     await p.end();
   },
 
+  /** What biologists have a name for is explained when it happens, pays once, and stays in a list. */
+  async laws() {
+    const p = await open('laws'), { page, get, until, press } = p;
+    await begin(p);
+    await get(() => { window.__game.realm.you.run.points = 20; window.__game.hud.others(); });
+    say(await until(() => !!document.querySelector('.m-gene.can[data-gene="etherLipids"], .m-gene.can[data-gene="esterLipids"]')), 'a gene that decides the class is on offer');
+    await press('.m-gene.can[data-gene="etherLipids"], .m-gene.can[data-gene="esterLipids"]');
+    say(await until(() => /Trade-off/.test(document.querySelector('.m-law')?.textContent)), 'it is explained what just happened');
+    await p.shot('card');
+    const seen = await get(() => [window.__game.realm.you.run.laws.slice(), window.__game.realm.you.run.points]);
+    const again = await get(() => { window.__game.learn(['tradeoff']); return window.__game.realm.you.run.points; });
+    say(seen[0].includes('tradeoff') && again === seen[1], 'it pays once');
+    await press('.m-law button');
+    say(await until(() => !/Trade-off/.test(document.querySelector('.m-law').textContent)), 'a click puts it away');
+    await page.keyboard.press('Escape');
+    await until(() => !!document.querySelector('.overlay .laws'));
+    await press('.overlay .laws summary');
+    const list = await get(() => [document.querySelectorAll('.laws li').length, document.querySelectorAll('.laws li.seen').length, document.querySelector('.laws summary').textContent]);
+    say(list[0] === 17 && list[1] === seen[0].length && list[2].includes(`${seen[0].length} of 17`), 'the menu lists all of them, and marks those that have been seen', list.join(', '));
+    await p.shot('list');
+    await press('.overlay .laws summary');
+    await press('button', 'Save and go to the title');
+    say(await until(() => /you have seen \d+ of 17/.test(document.querySelector('.title')?.textContent)), 'the title page has the list too');
+    await p.reload();
+    await press('.title .go');
+    await until(() => window.__game.mode === 'play');
+    say(await get(() => window.__game.realm.you.run.laws.includes('tradeoff')), 'it is still there the next day');
+    await p.end();
+  },
+
   /** Panels never lie on top of each other, whatever the window. */
   async sizes() {
     for (const l of ['en', 'it']) for (const [w, h] of [[1100, 620], [1280, 720], [1920, 1080], [2560, 1080]]) {
@@ -652,9 +682,12 @@ const JOBS = {
       await press('.title .go');
       await until(() => window.__game.mode === 'play');
       await p.pass(4);
+      // One of the longest things there is to say.
+      await get(() => window.__game.learn(['radiation']));
+      await until(() => !!document.querySelector('.m-law button'));
       await p.wait(700);
       const hit = await get(() => {
-        const all = ['.m-quest', '.m-chron', '.m-deck', '.m-mini', '.m-tools', '.m-clock'].map((q) => [q, document.querySelector(q)?.getBoundingClientRect()]).filter(([, r]) => r?.width), bad = [];
+        const all = ['.m-quest', '.m-law button', '.m-chron', '.m-deck', '.m-mini', '.m-tools', '.m-clock'].map((q) => [q, document.querySelector(q)?.getBoundingClientRect()]).filter(([, r]) => r?.width), bad = [];
         for (const [q, r] of all) if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) bad.push(`${q} sticks out`);
         all.forEach(([q, a], i) => all.slice(i + 1).forEach(([s, b]) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1 && bad.push(`${q} on ${s}`)));
         return bad;

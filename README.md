@@ -30,6 +30,10 @@ Everything that ever split off from your line grows a branch in one tree, from t
 
 T opens the tree. Your own line is drawn as DNA, with a pair of bases for every gene you took, in the colour of its family. Point at a species to read what became of it. Any species of yours that you left behind can be led on from where you left it, and the tree keeps growing from there.
 
+## How evolution works
+
+17 things that biologists have a name for can happen to you, and each of them is explained the moment it does. Settle an empty place with four of you or fewer, and you have seen the **founder effect**, the reason why nearly all golden hamsters kept as pets go back to one litter found in 1930. Get everybody out before disaster strikes, drive another species out, outlive a virus, bring down a hunter together, come back from five. The first time in a line pays a mutation. The menu lists what your line has seen, and says how to see the others.
+
 ## Where and when
 
 There is no menu of levels. When your line has what it takes, the years run, and you go on in the next body somewhere else.
@@ -147,7 +151,7 @@ A class without "goes on as" ends your story with what became of that line. From
 
 Nothing is guessed for you. The game starts at high, with every pixel your screen has, and changes nothing by itself. Open Settings on the title page, in the menu, or with O:
 
-- Low, medium, high or ultra, or each thing on its own: resolution (50 to 150%), smooth edges, shadows, rays of light, detail of cells, frame rate limit, lens blur, sharpness, film grain, brightness
+- Low, medium, high or ultra, or each thing on its own: resolution (50 to 150%), smooth edges, shadows, rays of light, detail of cells and of the ground, frame rate limit, lens blur, sharpness, film grain, brightness
 - How the other species play: calm, normal or hard
 - Language, size of text and buttons, sound, how fast the map moves
 

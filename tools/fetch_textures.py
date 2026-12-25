@@ -4,14 +4,19 @@
 For each texture we ship two WebP files:
   <name>_c.webp  colour in RGB, height in A
   <name>_n.webp  normal.xy in RG (OpenGL convention), roughness in B, occlusion in A
-Run: python3 tools/fetch_textures.py
+Run: python3 tools/fetch_textures.py [size [names...]]
+Size 1024 (the default) goes to assets/tex: these are there first. 2048 goes to assets/tex2 and 4096 to assets/tex4, for
+"Detail of the ground". Both are made from the 4K originals.
 """
 import io, json, os, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
-OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'assets', 'tex')
-SIZE = 1024
+args = sys.argv[1:]
+SIZE = int(args.pop(0)) if args and args[0].isdigit() else 1024
+FROM = '1k' if SIZE == 1024 else '4k'
+OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'assets', {1024: 'tex', 2048: 'tex2', 4096: 'tex4'}[SIZE])
+Image.MAX_IMAGE_PIXELS = None
 TEXTURES = {
     # id on polyhaven.com       -> what it is used for
     'coral_mud_01': 'vent mineral crust, reef rubble',
@@ -25,14 +30,14 @@ TEXTURES = {
 
 def get(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'asset-fetch/1.0'})
-    with urllib.request.urlopen(req, timeout=90) as r:
+    with urllib.request.urlopen(req, timeout=120) as r:
         return r.read()
 
 def pick(files, *names):
     for n in names:
         for key, val in files.items():
-            if key.lower() == n and '1k' in val:
-                f = val['1k']
+            if key.lower() == n and FROM in val:
+                f = val[FROM]
                 return f.get('jpg') or f.get('png')
     return None
 
@@ -64,6 +69,6 @@ def pack(name):
     return name, *(os.path.getsize(f'{OUT}/{name}_{s}.webp') // 1024 for s in 'cn')
 
 os.makedirs(OUT, exist_ok=True)
-with ThreadPoolExecutor(4) as pool:
-    for row in pool.map(pack, sys.argv[1:] or TEXTURES):
+with ThreadPoolExecutor(4 if SIZE == 1024 else 1) as pool:
+    for row in pool.map(pack, args or TEXTURES):
         print(*row, 'KB')

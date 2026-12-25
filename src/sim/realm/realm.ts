@@ -76,7 +76,7 @@ export type News =
   | { t: 'took'; place: number; by: number; from: number }
   | { t: 'found'; place: number }
   | { t: 'mutated'; c: number; ids: string[] }
-  | { t: 'point'; c: number; n: number; why: 'births' | 'landmark' | 'dna' | 'rival' | 'hunter' | 'turn'; place?: number }
+  | { t: 'point'; c: number; n: number; why: 'births' | 'landmark' | 'dna' | 'rival' | 'hunter' | 'turn' | 'law'; place?: number }
   /** `lead`: the species that you go on with, if it was the one you were guiding. */
   | { t: 'gone'; c: number; lead?: number }
   /** Some of yours have become a species of their own. */
@@ -407,7 +407,7 @@ export class Realm {
     const from = whose(this, place);
     if (!from || whyNot(this, place) || s.steps.length > from.run.points) return null;
     from.run.points -= s.steps.length;
-    const { run: mother } = from, { year } = this, name = called(mother, s.id), run: Run = { ...s.run, points: 0, aim: null, path: [...mother.path], places: mother.places, tree: mother.tree };
+    const { run: mother } = from, { year } = this, name = called(mother, s.id), run: Run = { ...s.run, points: 0, aim: null, path: [...mother.path], places: mother.places, laws: mother.laws, tree: mother.tree };
     run.twig = sprout(run.tree, { from: mother.twig, own: true, name, at: run.path.length, lineage: run.lineage, gene: s.id, since: year }).id;
     // One that has died out makes room for it.
     const old = this.clades.find((c) => c.side === 'you' && c.gone), look = LOOKS.find((l) => !this.line.some((c) => c.look === l))!, fresh = clade(old?.i ?? this.clades.length, 'you', name, run);

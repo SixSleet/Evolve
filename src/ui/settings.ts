@@ -1,4 +1,5 @@
 import { LANG, LANGS, later, say, type Lang } from '../lang';
+import { DESKTOP } from '../desktop';
 import type { Quality } from '../gfx/pipeline';
 import { LEVELS as MODES, type Mode } from '../sim/realm/realm';
 import { h } from './dom';
@@ -15,6 +16,8 @@ export interface Settings {
   rays: number;
   /** Steps through a cell. */
   detail: number;
+  /** Width of the scans on the ground, in pixels. */
+  ground: number;
   /** Blur of what is out of focus, 0 for none. */
   blur: number;
   sharp: number;
@@ -34,12 +37,12 @@ export interface Settings {
   rivals: Mode;
 }
 
-type Picture = Pick<Settings, 'resolution' | 'smoothing' | 'shadows' | 'rays' | 'detail'>;
+type Picture = Pick<Settings, 'resolution' | 'smoothing' | 'shadows' | 'rays' | 'detail' | 'ground'>;
 export const PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Picture> = {
-  low: { resolution: 0.75, smoothing: 0, shadows: 1024, rays: 8, detail: 12 },
-  medium: { resolution: 1, smoothing: 2, shadows: 1536, rays: 14, detail: 18 },
-  high: { resolution: 1, smoothing: 4, shadows: 2048, rays: 20, detail: 26 },
-  ultra: { resolution: 1.25, smoothing: 4, shadows: 4096, rays: 28, detail: 34 },
+  low: { resolution: 0.75, smoothing: 0, shadows: 1024, rays: 8, detail: 12, ground: 1024 },
+  medium: { resolution: 1, smoothing: 2, shadows: 1536, rays: 14, detail: 18, ground: 1024 },
+  high: { resolution: 1, smoothing: 4, shadows: 2048, rays: 20, detail: 26, ground: 2048 },
+  ultra: { resolution: 1.25, smoothing: 4, shadows: 4096, rays: 28, detail: 34, ground: DESKTOP ? 4096 : 2048 },
 };
 export const DEFAULTS: Settings = {
   ...PRESETS.high, blur: 0.5, sharp: 0.5, grain: 0.4, bright: 1, limit: 0, showRate: false, size: 1, middle: true,
@@ -67,11 +70,12 @@ export const builtIn = (s: Settings): string => [s.shadows, s.rays, s.detail].jo
 
 const STEPS = later(['Low', 'Medium', 'High', 'Ultra']);
 const RIVALS: [Mode, string][] = [['calm', later('Calm: they leave you time')], ['normal', later('Normal')], ['hard', later('Hard: as fast as you')]];
-const LEVELS: { key: 'smoothing' | 'shadows' | 'rays' | 'detail'; name: string; of: [number, string][] }[] = [
+const LEVELS: { key: 'smoothing' | 'shadows' | 'rays' | 'detail' | 'ground'; name: string; of: [number, string][] }[] = [
   { key: 'smoothing', name: later('Smooth edges'), of: [[0, later('Off')], [2, later('2 samples')], [4, later('4 samples')]] },
   { key: 'shadows', name: later('Shadows'), of: [1024, 1536, 2048, 4096].map((v, i) => [v, STEPS[i]!]) },
   { key: 'rays', name: later('Rays of light'), of: [[0, later('Off')], ...[8, 14, 20, 28].map((v, i): [number, string] => [v, STEPS[i]!])] },
   { key: 'detail', name: later('Detail of cells'), of: [12, 18, 26, 34].map((v, i) => [v, STEPS[i]!]) },
+  { key: 'ground', name: later('Detail of the ground'), of: (DESKTOP ? [1024, 2048, 4096] : [1024, 2048]).map((v, i) => [v, STEPS[i ? i + 1 : 0]!]) },
 ];
 
 /** `drawing` says what is on screen right now. It is asked again whenever something changes, and once a second. */

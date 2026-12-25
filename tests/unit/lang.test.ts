@@ -67,7 +67,7 @@ describe('in Italian', () => {
       for (const n of TREES[l].nodes) powerOf(l, n.id);
     }
     expect(Object.keys(LINEAGES)).toEqual(lines);
-    await Promise.all([import('../../src/sim/realm/turns'), import('../../src/sim/realm/hunters'), import('../../src/sim/realm/stats'), import('../../src/ui/time')]);
+    await Promise.all([import('../../src/sim/realm/laws'), import('../../src/sim/realm/turns'), import('../../src/sim/realm/hunters'), import('../../src/sim/realm/stats'), import('../../src/ui/time')]);
     asked = [...lang.missing];
     // KEYS=file writes down what is still to be translated.
     const out = process.env.KEYS;
@@ -84,6 +84,10 @@ describe('in Italian', () => {
   });
   it('knows a word for everything the interface says', () => {
     expect([...code.keys()].filter((k) => !(k in table))).toEqual([]);
+  });
+  it('writes the name of a species small inside a sentence, and only there', () => {
+    expect(lang.say('The {name} has died out', { name: 'Stirpe rossa' })).toBe('La stirpe rossa si è estinta');
+    expect(lang.say('{name} line', { name: 'Termofilo' })).toBe('Stirpe «Termofilo»');
   });
   it('leaves the gaps for numbers and names where they belong', () => {
     for (const [en, it_] of Object.entries(table)) expect(gaps(it_), en).toEqual(gaps(en));

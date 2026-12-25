@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sound } from '../audio/sound';
 import { setHaste } from '../core/breath';
+import { groundSize } from '../gfx/assets';
 import { globals } from '../gfx/globals';
 import { Pipeline, type FrameInput } from '../gfx/pipeline';
 import { many, say, small, speak, the } from '../lang';
@@ -12,6 +13,7 @@ import { LINEAGES, type Transition } from '../sim/lineages';
 import { goalAhead, offers, type Offer } from '../sim/offers';
 import { bot, play, type Bot } from '../sim/realm/bot';
 import { bodyOf } from '../sim/realm/clade';
+import { keepLaw, lawOf, seenLaws, Watch, type LawId } from '../sim/realm/laws';
 import { part, settle, type Fate } from '../sim/realm/legacy';
 import { powerOf, type Power } from '../sim/realm/powers';
 import { Realm, type News } from '../sim/realm/realm';
@@ -184,6 +186,7 @@ export class Game implements Hands {
     if ((Object.keys(q) as (keyof typeof q)[]).some((k) => q[k] !== pipeline.quality[k])) pipeline.setQuality(q);
     Object.assign(pipeline.taste, { bright: s.bright, sharp: s.sharp, grain: s.grain });
     if (this.view) this.view.lens = s.blur;
+    groundSize(s.ground);
     this.root.style.setProperty('--ui', String(s.size));
     this.root.classList.toggle('middle', s.middle);
     this.speed.hidden = !s.showRate;
@@ -262,6 +265,9 @@ export class Game implements Hands {
       this.hud.note(say('This runs slowly here. A lower resolution or simpler shadows help most.'), 'var(--bad)', 14, { label: say('Settings'), run: () => this.pause('settings') });
     }
   }
+  /** Looks out for how evolution works, and what it has seen and not told yet. */
+  private laws!: Watch;
+  private readonly untold: LawId[] = [];
   private hinted = false;
 
   // ── Habitats ───────────────────────────────────────────────────────────
@@ -274,6 +280,7 @@ export class Game implements Hands {
     this.realm = r;
     this.built = built;
     this.site = siteOf(r);
+    this.laws = new Watch(r);
     view.lens = this.settings.blur;
     view.adopt(r);
     this.meter.settle();
@@ -354,9 +361,10 @@ export class Game implements Hands {
   private titlePage = (): void => {
     const saved = load(store);
     this.resume = null;
-    this.show(screens.title({ saved, found: found(store), warning: this.warning(), settings: () => this.openSettings(this.titlePage), play: () => void this.begin(saved!), fresh: () => this.fresh(), tree: () => this.showTree(saved!, this.titlePage) }), false);
+    this.show(screens.title({ saved, found: found(store), laws: seenLaws(store), warning: this.warning(), rivals: this.settings.rivals, rival: (m) => { this.settings.rivals = m; this.applySettings(); }, settings: () => this.openSettings(this.titlePage), play: () => void this.begin(saved!), fresh: () => this.fresh(), tree: () => this.showTree(saved!, this.titlePage) }), false);
   };
   private fresh(): void {
+    this.untold.length = 0;
     forget(store);
     dropRealm(store);
     void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1));
@@ -940,7 +948,7 @@ export class Game implements Hands {
         if (n.c !== r.lead) return;
         hud.bump();
         if (n.why === 'births' || n.why === 'dna') return sound.ready();
-        if (n.why === 'landmark') sound.discover();
+        if (n.why === 'landmark' || n.why === 'law') sound.discover();
         return;
       case 'gone': {
         hud.chronicle.mark(r, n.c, sideOf(r, n.c).css, true);
@@ -982,6 +990,17 @@ export class Game implements Hands {
       }
       case 'leap': return this.crossOver(n.road);
       case 'over': return this.lose();
+    }
+  }
+  /** What biologists have a name for pays a mutation the first time that it happens to a line. */
+  private learn(ids: readonly LawId[]): void {
+    const { you } = this.realm;
+    for (const id of ids) {
+      if (you.run.laws.includes(id)) continue;
+      you.run.laws.push(id);
+      keepLaw(store, id);
+      this.realm.earn(you, 1, 'law');
+      this.untold.push(id);
     }
   }
   /** Close enough to the middle of the picture to be heard. */
@@ -1039,7 +1058,8 @@ export class Game implements Hands {
     if (!this.view) return;
     const { mode, cam, orders, controls } = this, pace = mode === 'play' ? this.rate : mode === 'title' ? 1 : mode === 'leap' ? 0.7 : 0, dt = real * pace;
     this.time += dt;
-    if (dt > 0) this.advance(dt);
+    // While time stands still there is news as well: of a gene that was taken, or a species that split off.
+    if (dt > 0 || (this.mode === 'play' && this.realm.news.length)) this.advance(dt);
     // Something that has just happened may have changed all of it.
     const { view, realm: r } = this;
     if (mode === 'title') cam.yaw += real * 0.03;
@@ -1059,12 +1079,13 @@ export class Game implements Hands {
       controls.cursor(orders.aiming ? 'crosshair' : orders.drag ? 'grabbing' : orders.mine(orders.over.place) || orders.over.band >= 0 ? 'grab' : orders.any && orders.over.place >= 0 ? 'pointer' : '');
     }
     const picked = this.lit.length ? new Set([...orders.places, ...this.lit]) : orders.places;
-    view.update(r, cam, { time: this.time, dt, real, at: { over: this.mode === 'play' ? orders.over.place : -1, picked } });
+    view.update(r, cam, { time: this.time, dt, real, at: { over: this.mode === 'play' ? orders.over.place : -1, picked, plain: mode === 'title' } });
     this.web.paint(real);
     if (this.mode === 'play') {
       const can = this.hud.cards.some((c) => c.o.steps <= r.you.run.points);
       const say = this.coach.step({ r, d: this.deeds, can }, real);
       this.hud.teach(say);
+      if (this.untold.length && !this.hud.explaining) this.hud.explain(lawOf(this.untold.shift()!), r.you.run.laws.length - this.untold.length);
       this.marks.draw(r, cam, view.ground, orders, this.time, real, this.coach.hint && say ? this.whither() : null);
       this.hud.update(orders, cam, this.time, real, { rate: this.rate, share: orders.share });
     }
@@ -1075,7 +1096,7 @@ export class Game implements Hands {
   }
   /** Lets the world run on for so many seconds, in steps small enough for it. */
   private advance(dt: number): void {
-    const r = this.realm, n = Math.ceil(dt / STEP), h = dt / n;
+    const r = this.realm, n = Math.ceil(dt / STEP), h = dt / Math.max(n, 1);
     for (let i = 0; i < n; i++) {
       if (this.mode === 'title' || this.auto) play(r, this.bot, h);
       r.step(h);
@@ -1085,6 +1106,7 @@ export class Game implements Hands {
       this.view!.tell(e, r, this.cam);
       if (this.mode !== 'play') continue;
       this.marks.tell(e, r, this.view!.ground);
+      this.learn(this.laws.tell(e));
       this.on(e);
       if (this.realm !== r) return;
     }
@@ -1093,6 +1115,7 @@ export class Game implements Hands {
     if ((this.look -= dt) <= 0) {
       this.look = 0.3;
       this.watch();
+      this.learn(this.laws.look());
       const { parting } = this.hud, no = parting && whyNot(r, parting.place);
       if (no) {
         this.hud.stay();

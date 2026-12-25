@@ -4,11 +4,13 @@ import { kinById, named } from '../sim/branches';
 import { ALL_KIN, type Kin } from '../sim/kin';
 import { ENDINGS, LINEAGES } from '../sim/lineages';
 import { mutation, stayedAs, yearOf, type Run } from '../sim/run';
+import { LAWS } from '../sim/realm/laws';
 import type { Fate } from '../sim/realm/legacy';
+import type { Mode } from '../sim/realm/realm';
 import { STAGES } from '../sim/stages';
 import { SIDES } from '../view/realm/sides';
 import { h } from './dom';
-import { endGlyph } from './glyphs';
+import { endGlyph, picture } from './glyphs';
 import { changesOf, chip, DnaLine, oldest } from './line';
 import { ago, eraAt, heightOf } from './time';
 
@@ -39,7 +41,26 @@ const languages = () => h('div', { class: 'langs', role: 'group', 'aria-label': 
 const collection = (ids: readonly string[]) => (!ids.length ? null : h('details', {}, h('summary', {}, say('Species you became: {n} of {all}', { n: ids.length, all: ALL_KIN.length })),
   h('dl', {}, ALL_KIN.filter((x) => ids.includes(x.kin.id)).map(({ kin }) => [h('dt', {}, kin.name), h('dd', {}, kin.text)]))));
 
-export function title(o: { saved: Run | null; found: readonly string[]; settings: () => void; play: () => void; fresh: () => void; tree: () => void; warning: string | null }): HTMLElement {
+const RIVALS: [Mode, string, string][] = [
+  ['calm', later('Calm'), later('They take their time, and leave you yours.')], ['normal', later('Normal'), later('They spread, evolve and fight back.')], ['hard', later('Hard'), later('They come early, and decide as fast as you do.')],
+];
+/** How the other species play. It can be changed at any time. */
+function rivalry(now: Mode, set: (m: Mode) => void): HTMLElement {
+  const note = h('p', { class: 'dim' }), row = h('div', { class: 'seg', role: 'group', 'aria-label': say('Other species') });
+  const show = (m: Mode) => {
+    row.replaceChildren(...RIVALS.map(([k, name]) => h('button', { type: 'button', 'data-rivals': k, 'aria-pressed': String(k === m), onclick: () => { set(k); show(k); row.querySelector<HTMLElement>(`[data-rivals="${k}"]`)!.focus(); } }, say(name))));
+    note.textContent = say(RIVALS.find(([k]) => k === m)![2]);
+  };
+  show(now);
+  return h('div', { class: 'rivalry' }, h('span', {}, say('Other species')), row, note);
+}
+
+/** How evolution works: what has been lived through, and what to do to see the others. */
+const lawList = (seen: readonly string[], own: boolean) => h('details', { class: 'laws' }, h('summary', {}, say(own ? 'How evolution works: your line has seen {n} of {all}' : 'How evolution works: you have seen {n} of {all}', { n: seen.length, all: LAWS.length })),
+  h('p', { class: 'dim' }, say('All of this happens to living things, over and over. The first time that it happens to your line, you get a mutation for it.')),
+  h('ul', {}, LAWS.map((l) => h('li', { class: seen.includes(l.id) ? 'seen' : '' }, h('i', {}, picture(l.sign)), h('span', {}, h('b', {}, l.name), h('small', {}, seen.includes(l.id) ? l.text : l.how))))));
+
+export function title(o: { saved: Run | null; found: readonly string[]; laws: readonly string[]; settings: () => void; play: () => void; fresh: () => void; tree: () => void; warning: string | null; rivals: Mode; rival: (m: Mode) => void }): HTMLElement {
   const s = o.saved;
   return h('div', { class: 'title' }, languages(),
     h('div', { class: 'lead' },
@@ -49,8 +70,9 @@ export function title(o: { saved: Run | null; found: readonly string[]; settings
         s ? button(s.ending ? say('See where your line ended') : say('Continue as {name}', { name: LINEAGES[s.lineage].name }), o.play, 'go') : button(say('Begin'), o.fresh, 'go'),
         s ? button(say('Start a new life'), o.fresh, 'quiet') : null, s && s.tree.length > 1 ? button(say('Your tree of life'), o.tree, 'quiet') : null, button(say('Settings'), o.settings, 'quiet'), fullScreen()),
       s && !s.ending ? h('p', { class: 'dim' }, say('{when}, {mutations} since the first cell', { when: ago(yearOf(s)), mutations: many(changesOf(s), 'mutation') })) : null,
+      s?.ending ? null : rivalry(o.rivals, o.rival),
       o.warning ? h('p', { class: 'cost' }, o.warning) : null,
-      collection(o.found), controlList(),
+      collection(o.found), o.laws.length ? lawList(o.laws, false) : null, controlList(),
       h('details', {}, h('summary', {}, say('Credits')), h('p', { class: 'dim' }, say('Pictures of the mutations: Lorc, Delapouite and others at '), link('game-icons.net', 'https://game-icons.net'), ', ', link('CC BY 3.0', 'https://creativecommons.org/licenses/by/3.0/'),
         say('. Surface scans and rocks: '), link('Poly Haven', 'https://polyhaven.com'), say('. Typeface: '), link('Archivo', 'https://github.com/Omnibus-Type/Archivo'), say('. Rendering: '), link('Three.js', 'https://threejs.org'), '.'))));
 }
@@ -62,7 +84,7 @@ export function paused(o: { run: Run; settings: () => void; resume: () => void; 
       h('h1', {}, say('Paused')),
       h('p', {}, L.what), h('p', { class: 'dim' }, `${st.place}, ${ago(yearOf(o.run))}. ${st.crisis}`),
       h('div', { class: 'choices' }, button(say('Resume'), o.resume, 'go'), button(say('Open the web of DNA'), o.genome, 'quiet'), button(say('Your tree of life'), o.tree, 'quiet'), button(say('Settings'), o.settings, 'quiet'), fullScreen()),
-      controlList(),
+      lawList(o.run.laws, true), controlList(),
       h('details', {}, h('summary', {}, say('Begin this habitat again')), h('p', {}, say('Your genes stay as they are. The map and the other species start over.')), button(say('Begin it again'), o.again, 'quiet')),
       h('details', {}, h('summary', {}, say('Stop evolving here')), h('p', {}, say('Your line stays as it is, for good, and you see what became of it.')), button(say('Stay as you are'), o.stay, 'quiet')),
       h('div', { class: 'choices' }, button(say('Save and go to the title'), o.quit, 'quiet'))));
@@ -125,7 +147,7 @@ export function ending(run: Run, o: { kin: Kin | null; first: boolean; found: re
       h('div', { class: 'choices' }, button(say('See your tree of life'), o.tree, 'go'), h('p', { class: 'dim' }, say('{species} grew out of your first cell, and {n} of them live today.', { species: many(run.tree.length, 'species', 'species'), n: run.tree.filter((t) => t.till === 0).length }))),
       e ? [h('h2', {}, e.title), h('p', {}, e.text), h('p', { class: 'dim' }, h('b', {}, say('Alive today: ')), e.living.replace(/^None\. But/, 'none, but').replace(/^None\./, 'none.'))] : null,
       kin ? h('p', {}, `${say(o.first ? 'New to your collection.' : 'You have been here before.')} ${say('You have found {n} of {all} species. Another gene at the very beginning leads to another one at the end.', { n: o.found.length, all: ALL_KIN.length })}`) : null,
-      h('details', {}, h('summary', {}, say('Every mutation you took')), lineageTrail(run)), collection(o.found),
+      h('details', {}, h('summary', {}, say('Every mutation you took')), lineageTrail(run)), lawList(run.laws, true), collection(o.found),
       h('h2', {}, say('Take another road')),
       h('div', { class: 'choices' }, run.path.map((c, i) => button(say('From {name}', { name: LINEAGES[c.lineage].name }), () => o.rewind(i), 'quiet')), button(say('Start a new life'), o.fresh, 'quiet'))));
 }

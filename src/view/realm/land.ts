@@ -13,6 +13,8 @@ const cl = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 export interface Pointing {
   over: number;
   picked: ReadonlySet<number>;
+  /** Just the world, without borders and without what cannot be seen from here: for the title page. */
+  plain?: boolean;
 }
 
 export class Land {
@@ -32,7 +34,8 @@ export class Land {
   update(r: Realm, cam: MapCamera, at: Pointing, real: number, first = false): void {
     if ((this.wait -= real) <= 0 || first) {
       this.wait = 0.2;
-      this.look(r);
+      if (at.plain) this.want.fill(1);
+      else this.look(r);
       if (first) this.now.set(this.want);
     }
     const d = this.tex.image.data as Uint8Array, k = 1 - Math.exp(-real * 5), { now, want } = this;
@@ -42,7 +45,7 @@ export class Land {
     globals.uLandLine.value = 0.16 + 0.0034 * cam.dist;
     for (let i = 0; i < LANDS; i++) {
       const p = r.places[i], land = globals.uLand.value[i]!, has = globals.uLandHas.value[i]!, gets = globals.uLandGets.value[i]!;
-      if (!p || !r.known[i]) {
+      if (!p || !r.known[i] || at.plain) {
         land.set(0, 0, 0, 0);
         continue;
       }

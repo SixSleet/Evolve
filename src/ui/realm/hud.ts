@@ -7,6 +7,7 @@ import { familyOf } from '../../sim/heritage';
 import type { Transition } from '../../sim/lineages';
 import { goalAhead, offers, type Offer } from '../../sim/offers';
 import { aimOf, mutation, openRoads, readyRoads, type Run } from '../../sim/run';
+import { LAWS, type Law } from '../../sim/realm/laws';
 import { PERK } from '../../sim/realm/places';
 import { GATE, type Realm } from '../../sim/realm/realm';
 import { SPECIES, sprouts, whose, whyNot, type Sprout } from '../../sim/realm/split';
@@ -16,7 +17,7 @@ import { TREES } from '../../sim/trees';
 import type { MapCamera } from '../../view/realm/map-camera';
 import { sideOf } from '../../view/realm/sides';
 import { fill, h, type Child } from '../dom';
-import { glyph } from '../glyphs';
+import { glyph, picture } from '../glyphs';
 import { icon, type Sign } from '../icons';
 import { HUE } from '../line';
 import { Column, eraAt, tintEra } from '../time';
@@ -73,6 +74,7 @@ export class RealmHud {
   private readonly purseText = h('span');
   private readonly deck = h('div', { class: 'm-cards' });
   private readonly quest = h('section', { class: 'm-quest' });
+  private readonly law = h('div', { class: 'm-law', role: 'status' });
   private readonly spot = h('section', { class: 'm-spotcard' });
   private readonly powers = h('div', { class: 'm-powers', role: 'toolbar', 'aria-label': say('Powers') });
   private readonly shares = h('div', { class: 'm-shares', role: 'group', 'aria-label': say('How many go') });
@@ -84,6 +86,7 @@ export class RealmHud {
   private readonly keys = new Map<string, string>();
   private wait = 0;
   private cheerLeft = 0;
+  private lawLeft = 0;
   private lines: { el: HTMLElement; left: number; alarm?: true }[] = [];
   private r!: Realm;
 
@@ -96,7 +99,7 @@ export class RealmHud {
     for (const [n, sign, text] of RATES) this.clock.append(h('button', { type: 'button', 'data-rate': n, 'aria-label': text, title: n ? text : say('{text} (Space). You can still give orders.', { text }), onclick: () => hooks.rate(n) }, icon(sign)));
     this.clock.append(h('button', { type: 'button', 'aria-label': say('Menu'), title: say('Menu (Esc)'), onclick: () => hooks.menu() }, icon('menu')));
     this.el = h('div', { class: 'rh' },
-      h('div', { class: 'm-left' }, this.quest),
+      h('div', { class: 'm-left' }, this.quest, this.law),
       h('div', { class: 'm-mid' }, h('div', { class: 'm-top' }, this.chronicle.el, this.alarms, this.wire)),
       h('section', { class: 'm-deck' }, this.kinds, this.purse, this.deck,
         h('div', { class: 'm-row m-more' }, h('button', { type: 'button', class: 'plainlink', onclick: () => this.others() }, say('Other genes')), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.web() }, say('Web'), kbd('G')), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.tree() }, say('Tree'), kbd('T')))),
@@ -300,6 +303,21 @@ export class RealmHud {
     this.cheer.classList.add('on');
     this.cheerLeft = secs;
   }
+  /** Puts the card away. While the pointer rests on it, it would wait for ever otherwise. */
+  private dismiss(): void {
+    this.lawLeft = 0;
+    this.law.replaceChildren();
+  }
+  /** Something has just happened to you that biologists have a name for. `n`: how many of them this line has seen. */
+  explain(l: Law, n: number): void {
+    fill(this.law, h('button', { type: 'button', title: say('Close'), onclick: () => this.dismiss() },
+      h('i', {}, picture(l.sign)), h('span', {}, h('b', {}, l.name), h('em', {}, l.how)), h('p', {}, l.text), h('small', {}, say('One mutation for you. You have seen {n} of {all}, and the menu lists the others.', { n, all: LAWS.length }))));
+    this.lawLeft = 9 + l.text.length / 16;
+  }
+  /** Still something to read there. */
+  get explaining(): boolean {
+    return this.lawLeft > 0;
+  }
   hush(): void {
     this.cheerLeft = 0;
     this.cheer.classList.remove('on');
@@ -319,6 +337,7 @@ export class RealmHud {
       return false;
     });
     if (this.cheerLeft > 0 && (this.cheerLeft -= real) <= 0) this.cheer.classList.remove('on');
+    if (this.lawLeft > 0 && !this.law.matches(':hover') && (this.lawLeft -= real) <= 0) this.law.replaceChildren();
     this.ring.style.setProperty('--k', Math.min(1, c.due).toFixed(3));
     if ((this.wait -= real) > 0) return;
     this.wait = 0.08;
@@ -346,9 +365,11 @@ export class RealmHud {
     }
     this.once('rate', String(s.rate), () => this.clock.querySelectorAll<HTMLElement>('[data-rate]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.rate) === s.rate))));
     this.once('share', String(s.share), () => this.shares.querySelectorAll<HTMLElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.share) === s.share))));
-    this.once('split', `${r.ours > 1 && r.line.length < SPECIES}:${r.places.some((p) => !whyNot(r, p.i))}:${o.aiming?.id === 'split'}`, () => {
-      this.split.hidden = r.ours < 2 || r.line.length >= SPECIES;
-      this.split.classList.toggle('some', r.places.some((p) => !whyNot(r, p.i)));
+    // Some may live in a second place long before it is yours.
+    const some = r.places.some((p) => !whyNot(r, p.i)), offer = some || (r.ours > 1 && r.line.length < SPECIES);
+    this.once('split', `${offer}:${some}:${o.aiming?.id === 'split'}`, () => {
+      this.split.hidden = !offer;
+      this.split.classList.toggle('some', some);
       this.split.classList.toggle('aiming', o.aiming?.id === 'split');
     });
     this.once('powers', c.powers.map((p) => p.id).join(), () => fill(this.powers, c.powers.slice(0, 4).map((p, i) =>
