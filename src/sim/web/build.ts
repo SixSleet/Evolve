@@ -6,6 +6,7 @@
  * Every body plan sits in a flower of rings. A ring is a circuit of six letters with genes around it. Between the
  * rings three arms lead away, one for each class: to the next body plan, or to something alive today.
  */
+import { atan2, cos, hypot, pow, sin } from '../../core/exact';
 import { say } from '../../lang';
 import { CLASSES, type Class } from '../classes';
 import { familyOf, ROOTS, type Family } from '../families';
@@ -93,21 +94,21 @@ export const keyOf = (lineage: LineageId, id: string): string => `${lineage}/${i
 export const formOf = (lineage: LineageId): string => keyOf(lineage, '');
 
 type Point = [number, number];
-const polar = (p: Point, a: number, d: number): Point => [p[0] + Math.cos(a) * d, p[1] + Math.sin(a) * d];
-const angle = (a: Point, b: Point): number => Math.atan2(b[1] - a[1], b[0] - a[0]);
+const polar = (p: Point, a: number, d: number): Point => [p[0] + cos(a) * d, p[1] + sin(a) * d];
+const angle = (a: Point, b: Point): number => atan2(b[1] - a[1], b[0] - a[0]);
 const cellOf = (l: LineageId): Point => {
   const [q, r] = PLOTS[l].cell;
-  return [(q + r / 2) * CELL, r * CELL * Math.sin(SIXTH)];
+  return [(q + r / 2) * CELL, r * CELL * sin(SIXTH)];
 };
 /** The honeycomb is only the plan. The web itself turns around the first cell like an arm of a galaxy. */
 const swirl = ([x, y]: Point): Point => {
-  const a = TILT + Math.hypot(x, y) * SWIRL;
-  return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+  const a = TILT + hypot(x, y) * SWIRL;
+  return [x * cos(a) - y * sin(a), x * sin(a) + y * cos(a)];
 };
 /** A path through the plan as it runs in the web: where it is after a given length, and where it leads. */
 function track(plan: (t: number) => Point): { length: number; at(s: number): { p: Point; dir: number } } {
   const N = 80, pts = Array.from({ length: N + 1 }, (_, i) => swirl(plan(i / N))), far = [0];
-  for (let i = 1; i <= N; i++) far.push(far[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
+  for (let i = 1; i <= N; i++) far.push(far[i - 1]! + hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
   return {
     length: far[N]!,
     at(s) {
@@ -160,11 +161,11 @@ function add(web: Web, s: Spot): Spot {
   return s;
 }
 function join(web: Web, a: Spot, b: Spot, curve?: { out: number; into: number }): void {
-  const d = Math.hypot(b.x - a.x, b.y - a.y) * 0.36, straight = Math.atan2(b.y - a.y, b.x - a.x), out = curve?.out ?? straight, into = curve?.into ?? straight;
+  const d = hypot(b.x - a.x, b.y - a.y) * 0.36, straight = atan2(b.y - a.y, b.x - a.x), out = curve?.out ?? straight, into = curve?.into ?? straight;
   web.bonds.push({ a: a.key, b: b.key, curve: [a.x, a.y, ...polar([a.x, a.y], out, d), ...polar([b.x, b.y], into + Math.PI, d), b.x, b.y] });
   for (const [p, q] of [[a, b], [b, a]] as const) web.near.set(p.key, [...(web.near.get(p.key) ?? []), q.key]);
 }
-const closest = (list: readonly Spot[], to: Spot): Spot => list.reduce((a, b) => (Math.hypot(b.x - to.x, b.y - to.y) < Math.hypot(a.x - to.x, a.y - to.y) ? b : a));
+const closest = (list: readonly Spot[], to: Spot): Spot => list.reduce((a, b) => (hypot(b.x - to.x, b.y - to.y) < hypot(a.x - to.x, a.y - to.y) ? b : a));
 
 /** The part of the web that belongs to one body plan. */
 interface Bed {
@@ -258,7 +259,7 @@ function arms(web: Web, bed: Bed): void {
     }
     // Straight on, or from the shared gene in a bend towards its own way.
     const own = d === bed.gap ? -0.2 : 0.2, B = [bed.plan(bed.gap + 0.5, STEM), bed.plan(bed.gap + 0.5 + own, STEM + 120), bed.plan(d, CELL * 0.5), bed.plan(d, CELL)] as const;
-    const path = track((t) => (from === hub ? bed.plan(d, CELL * t) : ([0, 1].map((i) => (1 - t) ** 3 * B[0][i]! + 3 * (1 - t) ** 2 * t * B[1][i]! + 3 * (1 - t) * t * t * B[2][i]! + t ** 3 * B[3][i]!) as Point)));
+    const path = track((t) => (from === hub ? bed.plan(d, CELL * t) : ([0, 1].map((i) => pow(1 - t, 3) * B[0][i]! + 3 * pow(1 - t, 2) * t * B[1][i]! + 3 * (1 - t) * t * t * B[2][i]! + t * t * t * B[3][i]!) as Point)));
     const solid = () => row.reduce((sum, s) => sum + 2 * size(s), from.r + (next ? SIZE.form : SIZE.end)), least = solid() + (row.length + 1) * GAP;
     // Letters lead on from the last gene to the next body plan, as many as it takes.
     const genes = row.length;
@@ -282,7 +283,7 @@ function arms(web: Web, bed: Bed): void {
         list?.forEach((id, j) => {
           const q = bed.gene(id, room(web, at, turn, side, j > 0), cls.road);
           join(web, at, q);
-          turn = Math.atan2(q.y - at.y, q.x - at.x);
+          turn = atan2(q.y - at.y, q.x - at.x);
           at = q;
         });
         if (list) side = -side;
@@ -297,7 +298,7 @@ function arms(web: Web, bed: Bed): void {
 function room(web: Web, from: Spot, dir: number, side: number, further: boolean): Point {
   const spots = [...web.spots.values()], tries: Point[] = [];
   for (const far of [44, 58]) for (const a of further ? [0, 0.6, -0.6] : [1.15, 0.8, 1.45]) for (const way of further ? [1] : [side, -side]) tries.push(polar([from.x, from.y], dir + way * a, from.r + far + SIZE.gene));
-  const free = (p: Point) => Math.min(...spots.map((s) => (s === from ? 99 : Math.hypot(s.x - p[0], s.y - p[1]) - s.r - SIZE.gene)));
+  const free = (p: Point) => Math.min(...spots.map((s) => (s === from ? 99 : hypot(s.x - p[0], s.y - p[1]) - s.r - SIZE.gene)));
   return tries.find((p) => free(p) >= 24) ?? tries.reduce((a, b) => (free(b) > free(a) ? b : a));
 }
 

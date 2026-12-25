@@ -1,4 +1,4 @@
-/** Plays your side, for tests: how long a habitat takes, how often it is lost, how much there is to decide. */
+/** Plays a player's side: in tests, behind the title, and where somebody is missing. */
 import { offers } from '../offers';
 import { aimOf, readyRoads } from '../run';
 import type { Clade } from './clade';
@@ -10,9 +10,9 @@ export interface Bot { m: Memory[]; wits: number; turn: number; cards: number; o
 export const bot = (wits = 3, kinds = 1): Bot => ({ m: [], wits, turn: 0, cards: 0, orders: 0, kinds, parted: 0 });
 
 /** One moment of its attention. It looks at the map every `wits` seconds, once for each of its species. */
-export function play(r: Realm, b: Bot, dt: number): void {
-  if (r.over) return;
-  for (const c of r.line) {
+export function play(r: Realm, b: Bot, dt: number, seat = r.me): void {
+  if (r.over || r.seats[seat]!.done) return;
+  for (const c of r.lineOf(seat)) {
     const m = (b.m[c.i] ??= { wait: 1, wish: null });
     if ((m.wait -= dt) > 0) continue;
     m.wait = b.wits;
@@ -26,10 +26,8 @@ function lead(r: Realm, b: Bot, c: Clade, m: Memory): void {
   if (going() > before) b.orders++;
   // A card towards the way on when there is one, otherwise the cheapest.
   const road = aimOf(c.run).road, ready = readyRoads(c.run).find((t) => t.to) ?? readyRoads(c.run)[0], gate = r.gates.get(i);
-  if (ready && !gate && r.held(i) >= 5 && r.total(i) >= 60) {
-    r.follow(i);
-    r.open(ready);
-  }
+  // Alone there is more ground to gather a crowd on.
+  if (ready && !gate && r.held(i) >= (r.alone ? 5 : 2) && r.total(i) >= (r.alone ? 60 : 34)) r.open(ready, i);
   const list = offers(c.run, b.turn), want = list.find((o) => o.to && (o.to.to || road)) ?? list[0];
   const pick = want && want.steps <= c.run.points ? want : want && want.steps > 5 ? list.find((o) => o.steps <= c.run.points && o.steps <= 2) : null;
   if (pick && r.mutate(c, pick.id)) {
@@ -41,9 +39,9 @@ function lead(r: Realm, b: Bot, c: Clade, m: Memory): void {
     const one = r.might(i, 1), g = r.places[gate.place]!, near = r.places.filter((p) => p !== g && r.n[i]![p.i]! > 7 + (1.3 * threat(r, i, p.i)) / one).sort((x, y) => r.apart(x, g) - r.apart(y, g)).slice(0, 2);
     if (near.reduce((n, p) => n + r.n[i]![p.i]! * 0.55, 0) > (1.3 * threat(r, i, g.i)) / one) for (const p of near) r.send(i, { places: [p.i] }, g.i, 0.55);
   }
-  if (r.line.length < Math.min(SPECIES, b.kinds) && r.held(i) >= 4) {
+  if (r.lineOf(c.seat).length < Math.min(SPECIES, b.kinds) && r.held(i) >= 4) {
     // Those furthest from the rest go their own way.
-    const at = r.places.filter((p) => r.n[i]![p.i] && !whyNot(r, p.i)).sort((x, y) => r.n[i]![y.i]! - r.n[i]![x.i]!)[1] ?? null, s = at && sprouts(r, at.i).find((q) => q.steps.length <= c.run.points);
-    if (at && s && r.branch(at.i, s)) b.parted++;
+    const at = r.places.filter((p) => r.n[i]![p.i] && !whyNot(r, p.i, c.seat)).sort((x, y) => r.n[i]![y.i]! - r.n[i]![x.i]!)[1] ?? null, s = at && sprouts(r, at.i, 3, c.seat).find((q) => q.steps.length <= c.run.points);
+    if (at && s && r.branch(at.i, s, c.seat)) b.parted++;
   }
 }

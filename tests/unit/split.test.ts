@@ -34,7 +34,7 @@ function parted(lineage: (typeof IDS)[number] = 'luca') {
 describe('splitting off', () => {
   it('turns those in one place into a species of their own, for the price of the genes', () => {
     const { r, a, b } = pair(), s = sprouts(r, b)[0]!, before = r.you.run.points, c = r.branch(b, s)!;
-    expect(c.side).toBe('you');
+    expect(c.side).toBe('player');
     expect(r.you.i).toBe(0);
     expect(r.you.run.points).toBe(before - s.steps.length);
     expect(c.run.points).toBe(0);

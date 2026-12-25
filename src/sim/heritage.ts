@@ -3,6 +3,7 @@
  * line has collected in each of them decides, in every later stage, what it is born with, which class comes easily,
  * which one is out of reach, and at the very end which living thing it turns into.
  */
+import { pow } from '../core/exact';
 import { CLASSES, classOf, type Class } from './classes';
 import { blockedBy, pathTo, type Tree } from './genome';
 import { KIN, type Kin } from './kin';
@@ -68,7 +69,7 @@ function usual(l: LineageId, road: string | null, born: readonly string[], n: nu
     // Of two that rule each other out only one can be taken.
     rest.forEach((m) => {
       const same = 1 + rest.filter((x) => m.excludes?.includes(x.id) || x.excludes?.includes(m.id)).length;
-      add(m.id, (1 - (1 - chance) ** same) / same);
+      add(m.id, (1 - pow(1 - chance, same)) / same);
     });
   }
   tallies.set(key, out);
@@ -119,7 +120,7 @@ export function strands(spells: readonly Spell[], stage: number): Strand[] {
       const q = mixOf(s.lineage, classOf(s.lineage, s.genome)?.road ?? null)[family];
       small += letters.filter((id) => WEB.spots.get(`${s.lineage}/${id}`)?.letter?.family === family).length * LETTER * k;
       mean += letters.length * q * LETTER * k;
-      spread += letters.length * q * (1 - q) * (LETTER * k) ** 2;
+      spread += letters.length * q * (1 - q) * (LETTER * k * LETTER * k);
     }
     const strength = small + mine.reduce((sum, g) => sum + worthOf(g.lineage, g.family) * age(g.stage, stage), 0);
     return { strand: { family, strength, usual: mean, lead: (strength - mean) / Math.sqrt(spread + 0.15), genes: mine }, since: mine.length ? genes.indexOf(mine[0]!) : 1e9 };

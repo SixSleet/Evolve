@@ -1027,12 +1027,12 @@ export class Game implements Hands {
       else this.sound.warn();
       this.hud.alarm(t);
     } else if (state === 'on' && k.id === 'eruption') this.sound.jet(true, Math.max(0, 1 - r.apart(t, { x: this.cam.at.x, z: this.cam.at.z }) / 90));
-    else if (state === 'over' && t.felt && k.omen === 'bad' && t.places.some((p) => r.our[p]! > 0)) this.hud.note(say('You have come through: {what}.', { what: small(k.name) }), 'var(--good)', 4);
+    else if (state === 'over' && t.felt.includes(r.me) && k.omen === 'bad' && t.places.some((p) => r.our[p]! > 0)) this.hud.note(say('You have come through: {what}.', { what: small(k.name) }), 'var(--good)', 4);
   }
   /** Others on their way to one of your places. */
   private watch(): void {
     const r = this.realm;
-    for (const b of bandsOf(r, (c) => r.clades[c]!.side === 'rival')) {
+    for (const b of bandsOf(r, (c) => r.other(c))) {
       if (this.warned.has(b.id) || b.n < 4 || b.to < 0 || !r.sees(b.x, b.z) || !(r.mine(r.owner[b.to]!) || r.our[b.to]! > 0)) continue;
       this.warned.add(b.id);
       this.sound.warn();
@@ -1139,7 +1139,7 @@ export class Game implements Hands {
   }
   /** Where a newcomer should send the first ones: the nearest place that would feed them. */
   private whither(): { from: number; to: number } | null {
-    const r = this.realm, from = most(r), home = r.places[from]!, others = (p: number) => r.clades.reduce((s, c) => s + (c.side !== 'you' ? r.n[c.i]![p]! * (c.side === 'rival' ? 15 : 6) : 0), 0), far = (p: { i: number; x: number; z: number }) => others(p.i) + r.apart(p, home);
+    const r = this.realm, from = most(r), home = r.places[from]!, others = (p: number) => r.clades.reduce((s, c) => s + (r.mine(c.i) ? 0 : r.n[c.i]![p]! * (c.side === 'wild' ? 6 : 15)), 0), far = (p: { i: number; x: number; z: number }) => others(p.i) + r.apart(p, home);
     const all = r.places.filter((p) => p.i !== from && r.seen[p.i] && r.fits[r.lead]![p.i]! > 0.8 && !r.mine(r.owner[p.i]!)).sort((a, b) => far(a) - far(b));
     return all[0] ? { from, to: all[0].i } : null;
   }

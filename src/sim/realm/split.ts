@@ -31,17 +31,17 @@ export interface Sprout {
   run: Run;
 }
 
-/** The species of yours that a place belongs to when you pick it: whoever is there in the largest number. */
-export function whose(r: Realm, place: number): Clade | null {
+/** The species of a player that a place belongs to when they pick it: whoever is there in the largest number. */
+export function whose(r: Realm, place: number, seat = r.me): Clade | null {
   let best: Clade | null = null;
-  for (const c of r.line) if (r.n[c.i]![place]! > (best ? r.n[best.i]![place]! : 0)) best = c;
+  for (const c of r.lineOf(seat)) if (r.n[c.i]![place]! > (best ? r.n[best.i]![place]! : 0)) best = c;
   return best;
 }
 /** Why nobody can split off there right now. Null: they can. */
-export function whyNot(r: Realm, place: number): string | null {
-  const c = whose(r, place);
+export function whyNot(r: Realm, place: number, seat = r.me): string | null {
+  const c = whose(r, place, seat);
   if (!c) return say('None of you live there.');
-  if (r.line.length >= SPECIES) return say('You lead {n} species already. That is as many as you can keep an eye on.', { n: SPECIES });
+  if (r.lineOf(seat).length >= SPECIES) return say('You lead {n} species already. That is as many as you can keep an eye on.', { n: SPECIES });
   if (r.n[c.i]![place]! < SPLITTERS) return say('It takes {n} of you in one place to begin a new species.', { n: SPLITTERS });
   if (!r.places.some((p) => p.i !== place && r.n[c.i]![p.i]! >= 4)) return say('Settle in a second place first. Otherwise nobody would be left of the old species.');
   return null;
@@ -61,7 +61,8 @@ export function without(run: Run, id: string): { run: Run; drops: string[] } | n
   if (want.some((g) => !genome.includes(g) && isClosed(tree, genome, node(g)))) return null;
   return { run: { ...base, letters: joined(base) }, drops: [...drops] };
 }
-function sprout(run: Run, id: string): Sprout | null {
+/** What a species would be with one gene of its own. */
+export function sprout(run: Run, id: string): Sprout | null {
   if (run.genome.includes(id)) return null;
   const from = without(run, id), steps = from && route(from.run, id);
   if (!steps?.length) return null;
@@ -72,15 +73,15 @@ function sprout(run: Run, id: string): Sprout | null {
 }
 
 /** What could set those in one place apart: ways that your line itself did not take, and genes that suit the place. */
-export function sprouts(r: Realm, place: number, most = 3): Sprout[] {
-  const c = whose(r, place);
+export function sprouts(r: Realm, place: number, most = 3, seat = r.me): Sprout[] {
+  const c = whose(r, place, seat), { known } = r.seats[seat]!;
   if (!c) return [];
-  const { run } = c, mine = classOf(run.lineage, run.genome)?.road, had = new Set(r.line.map((o) => classOf(o.lineage, o.run.genome)?.road));
+  const { run } = c, mine = classOf(run.lineage, run.genome)?.road, had = new Set(r.lineOf(seat).map((o) => classOf(o.lineage, o.run.genome)?.road));
   const signs = CLASSES[run.lineage]!.filter((k) => k.road !== mine).sort((a, b) => Number(had.has(a.road)) - Number(had.has(b.road))).flatMap((k) => sprout(run, k.sign) ?? []);
   // Of the others, those that open up most ground, here and around.
   const now = r.places.map((p) => Math.max(0, r.fits[c.i]![p.i]!));
   const rest = treeOf(run).nodes.filter((m) => m.branch === 'every' && !run.genome.includes(m.id)).flatMap((m) => sprout(run, m.id) ?? []).map((s) => {
-    const body = bodyOf(s.run), gain = r.places.reduce((sum, p) => sum + (r.known[p.i] ? Math.max(0, fit(r.asks(p), body)) - now[p.i]! : 0) * (p.i === place ? 3 : 1), 0);
+    const body = bodyOf(s.run), gain = r.places.reduce((sum, p) => sum + (known[p.i] ? Math.max(0, fit(r.asks(p), body)) - now[p.i]! : 0) * (p.i === place ? 3 : 1), 0);
     const fork = blockedBy(treeOf(run), run.genome, mutation(run.lineage, s.id)) ? 0.6 : 0;
     return { s, at: (gain + fork + 0.6) / (2 + s.steps.length) };
   }).sort((a, b) => b.at - a.at).map((x) => x.s);

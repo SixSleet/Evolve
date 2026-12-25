@@ -257,11 +257,11 @@ export class RealmHud {
     const me = whose(r, i) ?? r.you, n = r.clades.map((c) => r.n[c.i]![i]!), ours = r.our[i]!, load = Math.round(r.load(me.i, i)), room = Math.round(r.room[me.i]![i]!), several = r.line.length > 1, asks = Object.entries(r.asks(p)) as [Need, number][], turns = r.turns.list.filter((t) => t.places.includes(i) && t.state !== 'over');
     const key = [i, me.i, several, r.seen[i], r.told[i], ...n.map((k, c) => (r.seen[i] || r.mine(c) ? k : 0)), room, load, ...asks.map(([k, v]) => `${k}${v.toFixed(2)}${has(me.traits, k).toFixed(2)}`), ...turns.map((t) => t.id + t.state), r.you.run.places.length].join();
     this.once('spot', key, () => {
-      const who: Child[] = r.clades.filter((c) => n[c.i] && (r.seen[i] || c.side === 'you')).map((c) => h('b', { style: { color: sideOf(r, c.i).css } }, `${c.side === 'you' && !several ? say('You') : c.name} ${n[c.i]}`));
+      const who: Child[] = r.clades.filter((c) => n[c.i] && (r.seen[i] || r.mine(c.i))).map((c) => h('b', { style: { color: sideOf(r, c.i).css } }, `${r.mine(c.i) && !several ? say('You') : c.name} ${n[c.i]}`));
       const full = say(room >= 1 ? (several ? 'Feeds {n} of the {name}' : 'Feeds {n} of you') : several ? 'Would not feed the {name}' : 'Would not feed you', { n: room, name: me.name });
       fill(this.spot,
         h('h2', {}, p.name),
-        h('p', { class: 'm-whos' }, who.length ? who : r.seen[i] ? say('Nobody lives here') : r.clades[r.told[i]!]?.side === 'rival' ? say('{name} lived here when you last looked', { name: r.clades[r.told[i]!]!.name }) : say('You cannot see it from where you are')),
+        h('p', { class: 'm-whos' }, who.length ? who : r.seen[i] ? say('Nobody lives here') : r.other(r.told[i]!) ? say('{name} lived here when you last looked', { name: r.clades[r.told[i]!]!.name }) : say('You cannot see it from where you are')),
         h('p', {}, ours && load > room + 1 ? h('span', { class: 'bad' }, say('{feeds}: {n} too many', { feeds: full, n: load - room })) : full),
         asks.filter(([k, v]) => v > 0.02 && (k !== 'heat' || v > 45)).map(([k, v]) => {
           const have = has(me.traits, k), ok = have >= v;

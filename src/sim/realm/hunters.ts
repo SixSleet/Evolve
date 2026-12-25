@@ -1,4 +1,5 @@
 /** Large hunters. They go where most animals are, take one after another, and move on. Enough of you together can bring one down. */
+import { atan2, cos, hypot, sin } from '../../core/exact';
 import { told } from '../../lang';
 import { wrap } from '../layout';
 import type { StageId } from '../stages';
@@ -83,6 +84,15 @@ export class Hunters {
     this.next = this.kinds.length ? this.r.time + this.r.rng.range(34, 46) : Infinity;
   }
 
+  /** The same to the last digit, for another computer. JSON has no word for never, which it turns into null. */
+  copy() {
+    return { next: this.next as number | null, id: this.id, list: this.list.map((h) => ({ ...h, kind: h.kind.id, prey: h.prey && !h.prey.dead ? h.prey.id : 0 })) };
+  }
+  become(d: ReturnType<Hunters['copy']>, who: ReadonlyMap<number, Unit>): void {
+    [this.next, this.id] = [d.next ?? Infinity, d.id];
+    this.list.splice(0, Infinity, ...d.list.map((h) => ({ ...h, blame: h.blame.map((v) => v ?? 0), kind: this.kinds.find((k) => k.id === h.kind)!, prey: who.get(h.prey) ?? null })));
+  }
+
   step(dt: number): void {
     const { r } = this;
     if (r.time >= this.next && this.list.length < 2) {
@@ -109,7 +119,7 @@ export class Hunters {
   }
   come(id?: string): Hunter {
     const { r } = this, kind = this.kinds.find((k) => k.id === id) ?? (r.time < 80 ? this.kinds[0]! : r.rng.pick(this.kinds));
-    const a = r.rng.range(0, 6.28), from = r.places[r.rng.int(r.places.length)]!, x = wrap(from.x + Math.cos(a) * 60, r.size), z = wrap(from.z + Math.sin(a) * 60, r.size);
+    const a = r.rng.range(0, 6.28), from = r.places[r.rng.int(r.places.length)]!, x = wrap(from.x + cos(a) * 60, r.size), z = wrap(from.z + sin(a) * 60, r.size);
     const h: Hunter = { id: this.id++, kind, x, z, vx: 0, vz: 0, h: a + Math.PI, hp: 1, at: this.feast(x, z), state: 'come', timer: 60, bite: 1, prey: null, hit: -9, blame: [0], since: r.time };
     this.list.push(h);
     r.news.push({ t: 'hunter', hunter: h, what: 'comes' });
@@ -146,13 +156,13 @@ export class Hunters {
         else [h.state, h.timer] = ['come', 60];
       }
       this.beset(h, dt);
-    } else [tx, tz] = [h.x + Math.cos(h.h) * 40, h.z + Math.sin(h.h) * 40];
-    const dx = wrap(tx - h.x, r.size), dz = wrap(tz - h.z, r.size), d = Math.hypot(dx, dz) || 1, ease = Math.min(1, dt * 1.6), go = d < reach * 0.4 ? 0 : pace;
+    } else [tx, tz] = [h.x + cos(h.h) * 40, h.z + sin(h.h) * 40];
+    const dx = wrap(tx - h.x, r.size), dz = wrap(tz - h.z, r.size), d = hypot(dx, dz) || 1, ease = Math.min(1, dt * 1.6), go = d < reach * 0.4 ? 0 : pace;
     h.vx += ((dx / d) * go - h.vx) * ease;
     h.vz += ((dz / d) * go - h.vz) * ease;
     h.x = wrap(h.x + h.vx * dt, r.size);
     h.z = wrap(h.z + h.vz * dt, r.size);
-    if (Math.hypot(h.vx, h.vz) > 0.3) h.h += wrap(Math.atan2(h.vz, h.vx) - h.h, Math.PI * 2) * Math.min(1, dt * 2.4);
+    if (hypot(h.vx, h.vz) > 0.3) h.h += wrap(atan2(h.vz, h.vx) - h.h, Math.PI * 2) * Math.min(1, dt * 2.4);
   }
   private near(h: Hunter): Unit | null {
     const { r } = this;
@@ -169,7 +179,7 @@ export class Hunters {
     const { r } = this;
     for (const c of r.clades) {
       const n = r.n[c.i]![h.at]!;
-      if (!n || (c.side === 'you' ? r.our[h.at]! : n) < BRAVE || c.side === 'wild') continue;
+      if (!n || (r.seats[c.seat]?.our[h.at] ?? n) < BRAVE || c.side === 'wild') continue;
       const harm = (Math.min(n, 26) * 0.052 * c.stats.attack * dt) / h.kind.health;
       h.hp -= harm;
       h.blame[c.i] = (h.blame[c.i] ?? 0) + harm;

@@ -1,3 +1,5 @@
+import { cos, log } from './exact';
+
 /** Small, fast, seedable PRNG (mulberry32). Deterministic simulation depends on it. */
 export class Rng {
   private s: number;
@@ -28,7 +30,7 @@ export class Rng {
   }
   /** Standard normal (Box-Muller). */
   gauss(): number {
-    return Math.sqrt(-2 * Math.log(1 - this.next())) * Math.cos(6.283185307 * this.next());
+    return Math.sqrt(-2 * log(1 - this.next())) * cos(6.283185307 * this.next());
   }
   get state(): number {
     return this.s;

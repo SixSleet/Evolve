@@ -2,6 +2,7 @@
  * A habitat seen from above. Species live in places, spread, fight over them, starve when they are too many, and
  * change. You guide one of them: whole groups at a time, never a single body. Real time, and it can be paused.
  */
+import { atan2, cos, hypot, pow, sin } from '../../core/exact';
 import { later } from '../../lang';
 import { Rng } from '../../core/rng';
 import { FIRST, named, sprout, twig } from '../branches';
@@ -12,8 +13,9 @@ import type { Traits } from '../traits';
 import { STAGES, type Stage } from '../stages';
 import { bodyOf, buy, clade, express, wild, wish, type Clade, type Temper } from './clade';
 import { Hunters, type Hunter } from './hunters';
-import { think, type Memory } from './mind';
+import { think, threat, type Memory } from './mind';
 import { chances, cleared, placesOf, STEP_AT, type Spot } from './places';
+import { ALONE, asBorn, COLOURS, fair, seat, type Eye, type Seat } from './seat';
 import { called, SPECIES, whose, whyNot, type Sprout } from './split';
 import { use, type Power } from './powers';
 import { fit, type Asks, type Need } from './stats';
@@ -74,7 +76,7 @@ export const LEVELS: Record<Mode, Level> = {
 export type News =
   | { t: 'born' | 'fell' | 'starved'; u: Unit }
   | { t: 'took'; place: number; by: number; from: number }
-  | { t: 'found'; place: number }
+  | { t: 'found'; place: number; seat: number }
   | { t: 'mutated'; c: number; ids: string[] }
   | { t: 'point'; c: number; n: number; why: 'births' | 'landmark' | 'dna' | 'rival' | 'hunter' | 'turn' | 'law'; place?: number }
   /** `lead`: the species that you go on with, if it was the one you were guiding. */
@@ -82,11 +84,14 @@ export type News =
   /** Some of yours have become a species of their own. */
   | { t: 'branched'; c: number; into: number; place: number; gene: string }
   | { t: 'split'; c: number; into: number }
-  | { t: 'gate'; place: number }
+  | { t: 'gate'; place: number; c: number }
   | { t: 'turn'; turn: Turn; state: Turn['state'] }
   | { t: 'hunter'; hunter: Hunter; what: 'comes' | 'felled'; by?: number }
   | { t: 'power'; c: number; power: Power; place: number }
   | { t: 'leap'; c: number; road: Transition; band: number }
+  /** With others: none of a player's are left, and a few of them come back out of hiding. */
+  | { t: 'out'; seat: number; c: number }
+  | { t: 'back'; seat: number; c: number; place: number }
   | { t: 'over' };
 
 export interface Gate { place: number; road: Transition; held: number }
@@ -106,8 +111,12 @@ export const GATE = { n: 16, secs: 30 };
 /** A rival that holds this share of the map for so many seconds does not stay one species. */
 export const SPLIT = { share: 0.6, secs: 28 };
 const NAMES = later(['Red clan', 'Violet clan', 'Amber clan']);
-/** Colours that species of yours can have. */
-const LOOKS = [0, 5, 6];
+/** Where several play the computer has other colours, and theirs come after those of the players. */
+const OTHERS = later(['Green clan', 'Blue clan', 'Pink clan']), OTHER_LOOKS = [5, 6, 7];
+/** Seconds until a few of a player's come back, and how many. Each time it takes longer. */
+export const REFUGE = { secs: 15, more: 10, n: 14 };
+/** What the last place, or the last two, add to the defence of a player's colony. */
+const CORNERED = [2.4, 2.4, 1.5];
 
 export interface Frozen {
   time: number;
@@ -127,9 +136,41 @@ export interface Frozen {
   gates?: { c: number; place: number; road: string; held: number }[];
   turns: { next: number; list: { kind: string; told: number; at: number; places: number[]; state: Turn['state']; felt: boolean }[] };
 }
+/** Everything that goes on in a habitat, to the last digit: with it another computer goes on exactly where this one is. */
+export interface Copy {
+  time: number;
+  look: number;
+  rng: number;
+  ids: [unit: number, band: number];
+  owner: number[];
+  taker: number[];
+  hold: number[];
+  feasts: [number, { food: number; young: number; till: number }][];
+  births: number[][];
+  minds: [number, Memory][];
+  wide: number[];
+  units: number[][];
+  clades: (Pick<Clade, (typeof KEPT)[number]> & { ready: [string, number][]; run: Omit<Run, (typeof SHARED_BY)[number]> })[];
+  /** What the species of one player share. */
+  lines: Pick<Run, (typeof SHARED_BY)[number]>[];
+  gates: { c: number; place: number; road: string; held: number }[];
+  seats: (Omit<Seat, 'done'> & { done: { c: number; road: string; at: number } | null })[];
+  turns: ReturnType<Turns['copy']>;
+  hunters: ReturnType<Hunters['copy']>;
+}
+const KEPT = ['side', 'seat', 'key', 'look', 'twig', 'temper', 'due', 'turn', 'gone', 'births', 'fallen', 'felled', 'bane', 'rush', 'tight'] as const;
+const SHARED_BY = ['places', 'laws', 'tree'] as const;
+/** What there is to know of one of them, in this order. Its enemy comes last. */
+const PARTS = ['id', 'c', 'x', 'z', 'vx', 'vz', 'h', 'lift', 'seed', 'hp', 'at', 'band', 'tx', 'tz', 'wait', 'born', 'hit', 'ill', 'shut'] as const;
+const bits = new DataView(new ArrayBuffer(8));
+
 export interface Options {
   run: Run;
   seed: number;
+  /** The lines of everybody who plays here, `run` among them. The seed then decides which map it is. */
+  runs?: readonly Run[];
+  /** Which of them is yours. Nothing on the map depends on it. */
+  me?: number;
   mode?: Mode;
   /** How many arrive. */
   start?: number;
@@ -154,34 +195,26 @@ export class Realm {
   /** How many of each species live in each place, and how many are on their way there. */
   readonly n: number[][] = [];
   readonly coming: number[][] = [];
-  /** How many of all your species together live in each place. */
-  readonly our: number[] = [];
   /** How many of a species a place feeds, and how well it suits them. */
   readonly room: number[][] = [];
   readonly fits: number[][] = [];
-  /** You have been here. */
-  readonly known: boolean[];
-  /** You see what goes on here. */
-  readonly seen: boolean[];
-  /** Who held it when you last saw it. */
-  readonly told: number[];
-  /** The species whose genes you are looking at. All of yours do what you say. */
+  readonly seats: Seat[];
+  /** Whose eyes this is seen through, and the species whose genes you are looking at. Both only matter on this screen: elsewhere others look at the same map. */
+  readonly me: number;
   lead = 0;
   readonly wild: Clade;
   news: News[] = [];
-  /** What each species of yours has to hold for its great step. */
+  /** What each species has to hold for its great step. */
   readonly gates = new Map<number, Gate>();
   over: 'leap' | 'lost' | null = null;
   time = 0;
   readonly turns: Turns;
   readonly hunters: Hunters;
-  /** You see the whole map until then. */
-  open360 = 0;
   /** Places with more food than usual: how many times as much, how much faster young are born, and until when. */
   private readonly feasts = new Map<number, { food: number; young: number; till: number }>();
   private readonly here: Unit[][];
   private readonly births: number[][] = [];
-  /** Who sticks together: the same number for all of yours. */
+  /** Who sticks together: the same number for all of one player's. */
   private readonly team: number[] = [];
   private readonly minds = new Map<number, Memory>();
   private nextUnit = 1;
@@ -189,16 +222,17 @@ export class Realm {
   private look = 0;
 
   constructor(opts: Options) {
-    const lineage = LINEAGES[opts.run.lineage];
+    const { run } = opts, lineage = LINEAGES[run.lineage], runs = opts.runs ?? [run], several = !!opts.runs, ground = several ? opts.seed : run.seed;
     this.stage = STAGES[lineage.stage];
-    const bare = layoutOf(this.stage.id, Math.abs(Math.floor(opts.run.seed)) % MAPS);
+    this.me = opts.me ?? 0;
+    const bare = layoutOf(this.stage.id, Math.abs(Math.floor(ground)) % MAPS);
     this.size = bare.field.size;
     this.rng = new Rng(opts.seed * 31 + 7);
     this.mode = opts.mode ?? 'normal';
     this.level = LEVELS[this.mode];
-    // Of a few ways to live on this ground, the first that gives you a good start. It goes by what you were born with, so that it stays the same.
-    const { run } = opts, born = bodyOf(run, run.genome.slice(0, run.born), []), ways = (k: number) => placesOf(this.stage.id, bare, run.seed + k * 977, lineage.id);
-    const easy = (l: readonly Spot[]) => Math.max(...l.map((p) => chances(p, l, born, lineage.base.light > 0, this.size)));
+    // Of a few ways to live on this ground, the first that gives everybody a good start. It goes by what they were born with, so that it stays the same.
+    const born = runs.map((r) => ({ traits: bodyOf(r, r.genome.slice(0, r.born), []), green: LINEAGES[r.lineage].base.light > 0 })), ways = (k: number) => placesOf(this.stage.id, bare, ground + k * 977, lineage.id);
+    const easy = (l: readonly Spot[]) => (several ? fair(l, born, this.size, (a, b) => this.apart(a, b)).good : Math.max(...l.map((p) => chances(p, l, born[0]!.traits, born[0]!.green, this.size))));
     let places = ways(0), best = easy(places);
     for (let k = 1; k < 24 && best < 1; k++) {
       const l = ways(k), q = easy(l);
@@ -207,16 +241,22 @@ export class Realm {
     this.places = places;
     this.layout = cleared(bare, this.places);
     const n = this.places.length, fill = <T>(v: T) => Array.from({ length: n }, () => v);
-    [this.owner, this.taker, this.told, this.hold, this.known, this.seen] = [fill(-1), fill(-1), fill(-1), fill(0), fill(false), fill(false)];
+    [this.owner, this.taker, this.hold] = [fill(-1), fill(-1), fill(0)];
+    this.seats = runs.map((_, i) => seat(i, n));
     this.here = Array.from({ length: n }, () => []);
 
-    this.join(clade(0, 'you', twig(run.tree, run.twig)?.name || FIRST, run));
+    const name = (r: Run) => twig(r.tree, r.twig)?.name || FIRST;
+    this.join(clade(0, 'player', name(runs[0]!), runs[0]!));
     this.wild = this.join(wild(1, lineage.id));
-    // Your home is where life is easy. The others begin as far from you and from each other as they can.
-    const home = this.homes(this.you, [])[0]!, starts = [home], start = opts.start ?? 14;
+    for (let k = 1; k < runs.length; k++) this.join(clade(1 + k, 'player', name(runs[k]!), runs[k]!, 'spreader', k));
+    if (several) this.seats.forEach((s) => (this.first(s.i).look = COLOURS[s.i]![0]));
+    this.lead = this.first(this.me).i;
+    // Home is where life is easy. The others begin as far from there and from each other as they can.
+    const starts = several ? fair(places, born, this.size, (a, b) => this.apart(a, b)).homes : [this.homes(this.you, [])[0]!], start = opts.start ?? 14;
     const tempers: Temper[] = ['spreader', 'raider', 'hoarder'], rivals = opts.rivals ?? (this.stage.index < 3 ? 2 : 3);
     for (let k = 0; k < rivals; k++) {
-      const c = this.join(clade(2 + k, 'rival', NAMES[k]!, { ...opts.run, seed: opts.run.seed * 13 + k * 101 + 5, genome: opts.run.genome.slice(0, opts.run.born), letters: [], points: 0, places: [], path: opts.run.path }, tempers[(k + Math.abs(Math.floor(opts.run.seed))) % 3]!));
+      const like = runs[k % runs.length]!, c = this.join(clade(this.clades.length, 'rival', (several ? OTHERS : NAMES)[k]!, { ...like, ...asBorn(like), seed: ground * 13 + k * 101 + 5 }, tempers[(k + Math.abs(Math.floor(ground))) % 3]!));
+      if (several) c.look = OTHER_LOOKS[k]!;
       starts.push(this.homes(c, starts)[0]!);
       this.minds.set(c.i, { wait: this.rng.range(2, 6), wish: null });
     }
@@ -240,32 +280,76 @@ export class Realm {
   get you(): Clade {
     return this.clades[this.lead]!;
   }
-  /** All of your species that are alive. */
+  /** All species of a player that are alive. */
+  lineOf(seat: number): Clade[] {
+    return this.clades.filter((c) => c.seat === seat && !c.gone);
+  }
+  /** The species with which a player came here. */
+  first(seat: number): Clade {
+    return this.clades[seat && seat + 1]!;
+  }
+  /** All of yours that are alive. */
   get line(): Clade[] {
-    return this.clades.filter((c) => c.side === 'you' && !c.gone);
+    return this.lineOf(this.me);
+  }
+  /** What you know of the map. */
+  get seat(): Seat {
+    return this.seats[this.me]!;
+  }
+  get our(): readonly number[] {
+    return this.seat.our;
+  }
+  get known(): boolean[] {
+    return this.seat.known;
+  }
+  get seen(): readonly boolean[] {
+    return this.seat.seen;
+  }
+  get told(): readonly number[] {
+    return this.seat.told;
+  }
+  get eyes(): readonly Eye[] {
+    return this.seat.eyes;
+  }
+  get open360(): number {
+    return this.seat.open360;
+  }
+  /** You have the map to yourself, apart from the computer. */
+  get alone(): boolean {
+    return this.seats.length < 2;
   }
   /** Its great step, once it has begun. */
   get gate(): Gate | null {
     return this.gates.get(this.lead) ?? null;
   }
   mine(c: number): boolean {
-    return this.clades[c]?.side === 'you';
+    return this.clades[c]?.seat === this.me;
+  }
+  /** Led by somebody else: by the computer, or by another player. */
+  other(c: number): boolean {
+    return c >= 0 && !this.mine(c) && this.clades[c]!.side !== 'wild';
   }
   /** Do they fight when they meet? */
   foes(a: number, b: number): boolean {
     return this.team[a] !== this.team[b];
   }
-  /** How many places are yours, whichever species of yours lives there. */
-  get ours(): number {
-    return this.owner.reduce((n, o) => n + Number(o >= 0 && this.mine(o)), 0);
+  /** How many places a player has, whichever of their species lives there. */
+  oursOf(seat: number): number {
+    return this.owner.reduce((n, o) => n + Number(o >= 0 && this.clades[o]!.seat === seat), 0);
   }
-  /** Million years ago. The furthest of your species sets the clock. */
+  get ours(): number {
+    return this.oursOf(this.me);
+  }
+  /** Million years ago. The furthest of all species that somebody leads sets the clock. */
   get year(): number {
-    return Math.min(...this.line.map((c) => yearOf(c.run)), startOf(this.you.run, this.you.run.path.length, this.you.lineage));
+    return Math.min(...this.seats.flatMap(({ i }) => {
+      const { run, lineage } = this.first(i);
+      return [startOf(run, run.path.length, lineage), ...this.lineOf(i).map((c) => yearOf(c.run))];
+    }));
   }
   private join(c: Clade): Clade {
     this.clades.push(c);
-    this.team.push(c.side === 'you' ? 0 : c.i);
+    this.team.push(c.seat < 0 ? c.i : c.seat && c.seat + 1);
     this.n.push(this.places.map(() => 0));
     this.coming.push(this.places.map(() => 0));
     this.births.push(this.places.map(() => 0));
@@ -281,7 +365,7 @@ export class Realm {
       if (!taken.length) return plain + start * 530 - this.apart(p, { x: 0, z: 0 }) * 0.4;
       // The others only have to be able to live there, away from everybody else.
       const live = Math.min(1, Math.max(0, this.fits[c.i]![p.i]!) / 0.8) * Math.min(1, room / 14), near = Math.min(...taken.map((q) => this.apart(p, this.places[q]!)));
-      return plain + live ** 2 * 140 + near * 0.8 - Math.max(0, 52 - near) * 3;
+      return plain + live * live * 140 + near * 0.8 - Math.max(0, 52 - near) * 3;
     };
     return this.places.filter((p) => !taken.includes(p.i)).sort((a, b) => score(b) - score(a)).map((p) => p.i);
   }
@@ -319,12 +403,12 @@ export class Realm {
     }
   }
   apart(a: { x: number; z: number }, b: { x: number; z: number }): number {
-    return Math.hypot(wrap(a.x - b.x, this.size), wrap(a.z - b.z, this.size));
+    return hypot(wrap(a.x - b.x, this.size), wrap(a.z - b.z, this.size));
   }
-  /** How many of a species a place has to feed, as far as that species feels it. Two of yours do not eat quite the same: they get in each other's way only by half. */
+  /** How many of a species a place has to feed, as far as that species feels it. Two of one player's do not eat quite the same: they get in each other's way only by half. */
   load(c: number, place: number): number {
-    const n = this.n[c]![place]!;
-    return this.mine(c) ? n + (this.our[place]! - n) * SHARED : n;
+    const n = this.n[c]![place]!, s = this.seats[this.clades[c]!.seat];
+    return s ? n + (s.our[place]! - n) * SHARED : n;
   }
   /** How strong so many of a species are in a fight. */
   might(c: number, n: number): number {
@@ -351,7 +435,7 @@ export class Realm {
       // The fit go, the weak stay.
       for (const u of list.sort((a, b) => b.hp - a.hp).slice(0, most)) {
         const a = this.rng.range(0, 6.28), d = Math.sqrt(this.rng.next()) * (at < 0 ? 5 : this.places[at]!.r * 0.75);
-        Object.assign(u, { at, go: true, band, foe: null, wait: 0, tx: wrap(target.x + Math.cos(a) * d, this.size), tz: wrap(target.z + Math.sin(a) * d, this.size) });
+        Object.assign(u, { at, go: true, band, foe: null, wait: 0, tx: wrap(target.x + cos(a) * d, this.size), tz: wrap(target.z + sin(a) * d, this.size) });
         went++;
       }
     };
@@ -385,15 +469,15 @@ export class Realm {
     express(c);
     this.suit(c);
   }
-  /** Shows the way on for the species you are guiding: a landmark that has to be held for a while. */
-  open(road: Transition): Gate {
-    const mine = this.places.filter((p) => this.owner[p.i] === this.lead), taken = [...this.gates.values()].map((g) => g.place), mid = (p: Spot) => Math.min(...mine.map((q) => this.apart(p, q)));
-    const all = this.places.filter((p) => p.site && this.fits[this.lead]![p.i]! > 0.5 && !taken.includes(p.i)), right = all.filter((p) => STEP_AT[road.id]?.includes(p.id));
+  /** Shows the way on for a species: a landmark that has to be held for a while. Everybody gets to know of it. */
+  open(road: Transition, c = this.lead): Gate {
+    const mine = this.places.filter((p) => this.owner[p.i] === c), taken = [...this.gates.values()].map((g) => g.place), mid = (p: Spot) => Math.min(...mine.map((q) => this.apart(p, q)));
+    const all = this.places.filter((p) => p.site && this.fits[c]![p.i]! > 0.5 && !taken.includes(p.i)), right = all.filter((p) => STEP_AT[road.id]?.includes(p.id));
     const pick = [...(right.length ? right : all.length ? all : this.places)].sort((a, b) => Math.abs(mid(a) - 55) - Math.abs(mid(b) - 55))[0]!;
     const gate: Gate = { place: pick.i, road, held: 0 };
-    this.gates.set(this.lead, gate);
-    this.known[pick.i] = true;
-    this.news.push({ t: 'gate', place: pick.i });
+    this.gates.set(c, gate);
+    for (const s of this.seats) s.known[pick.i] = true;
+    this.news.push({ t: 'gate', place: pick.i, c });
     return gate;
   }
   /** You look at the genes of another species of yours. */
@@ -403,14 +487,14 @@ export class Realm {
     return true;
   }
   /** Those who live in one place become a species of their own. The one they leave pays for the genes. */
-  branch(place: number, s: Sprout): Clade | null {
-    const from = whose(this, place);
-    if (!from || whyNot(this, place) || s.steps.length > from.run.points) return null;
+  branch(place: number, s: Sprout, seat = this.me): Clade | null {
+    const from = whose(this, place, seat);
+    if (!from || whyNot(this, place, seat) || s.steps.length > from.run.points) return null;
     from.run.points -= s.steps.length;
     const { run: mother } = from, { year } = this, name = called(mother, s.id), run: Run = { ...s.run, points: 0, aim: null, path: [...mother.path], places: mother.places, laws: mother.laws, tree: mother.tree };
     run.twig = sprout(run.tree, { from: mother.twig, own: true, name, at: run.path.length, lineage: run.lineage, gene: s.id, since: year }).id;
     // One that has died out makes room for it.
-    const old = this.clades.find((c) => c.side === 'you' && c.gone), look = LOOKS.find((l) => !this.line.some((c) => c.look === l))!, fresh = clade(old?.i ?? this.clades.length, 'you', name, run);
+    const old = this.clades.find((c) => c.seat === seat && c.gone), look = (this.alone ? ALONE : COLOURS[seat]!).find((l) => !this.lineOf(seat).some((c) => c.look === l))!, fresh = clade(old?.i ?? this.clades.length, 'player', name, run, 'spreader', seat);
     fresh.look = look;
     if (old) Object.assign(old, fresh);
     else this.join(fresh);
@@ -454,7 +538,8 @@ export class Realm {
       this.look = 0;
     }
   }
-  private count(): void {
+  /** Counts who lives where. */
+  count(): void {
     for (let c = 0; c < this.clades.length; c++) {
       this.n[c]!.fill(0);
       this.coming[c]!.fill(0);
@@ -468,11 +553,12 @@ export class Realm {
         this.here[u.at]!.push(u);
       }
     }
-    for (const p of this.places) this.our[p.i] = this.clades.reduce((n, c) => n + (c.side === 'you' ? this.n[c.i]![p.i]! : 0), 0);
+    for (const s of this.seats) s.our.fill(0);
+    for (const c of this.clades) if (c.seat >= 0) for (const p of this.places) this.seats[c.seat]!.our[p.i]! += this.n[c.i]![p.i]!;
   }
   private add(c: number, place: number, by?: Unit): Unit {
     const p = this.places[place]!, a = this.rng.range(0, 6.28), d = Math.sqrt(this.rng.next()) * p.r * 0.8;
-    const x = by ? by.x + Math.cos(a) * 1.4 : p.x + Math.cos(a) * d, z = by ? by.z + Math.sin(a) * 1.4 : p.z + Math.sin(a) * d;
+    const x = by ? by.x + cos(a) * 1.4 : p.x + cos(a) * d, z = by ? by.z + sin(a) * 1.4 : p.z + sin(a) * d;
     const u: Unit = { id: this.nextUnit++, c, x: wrap(x, this.size), z: wrap(z, this.size), vx: 0, vz: 0, h: a, lift: this.rng.next(), seed: this.rng.next(), hp: by ? 0.75 : 1, at: place, go: false, band: -1, tx: p.x, tz: p.z, wait: 0, foe: null, born: this.time, hit: -9, ill: by && by.ill < 0 ? -1 : 0, shut: 0, dead: false };
     this.units.push(u);
     return u;
@@ -492,7 +578,7 @@ export class Realm {
     if (u.go) {
       dx = wrap(u.tx - u.x, this.size);
       dz = wrap(u.tz - u.z, this.size);
-      const d = Math.hypot(dx, dz), p = this.places[u.at];
+      const d = hypot(dx, dz), p = this.places[u.at];
       goal = pace;
       if (d < 1.5 || (p && this.apart(u, p) < p.r * 0.7)) {
         u.wait = 0;
@@ -502,7 +588,7 @@ export class Realm {
         } else if (d < 1.5) goal = 0;
       }
       // A stream, not a line.
-      const w = Math.sin(this.time * 1.7 + u.seed * 40) * 0.28 * Math.min(1, d / 12), q = d || 1;
+      const w = sin(this.time * 1.7 + u.seed * 40) * 0.28 * Math.min(1, d / 12), q = d || 1;
       [dx, dz] = [dx / q - (dz / q) * w, dz / q + (dx / q) * w];
       if (!p) u.hp -= 0.012 * dt;
     } else {
@@ -511,7 +597,7 @@ export class Realm {
       else if (foe) {
         dx = wrap(foe.x - u.x, this.size);
         dz = wrap(foe.z - u.z, this.size);
-        const d = Math.hypot(dx, dz) || 1, reach = 2.1;
+        const d = hypot(dx, dz) || 1, reach = 2.1;
         goal = d > reach * 0.8 ? pace * 0.8 : 0.6;
         [dx, dz] = [dx / d, dz / d];
         if (d < reach) this.strike(u, foe, dt, p);
@@ -522,7 +608,7 @@ export class Realm {
         }
         dx = wrap(u.tx - u.x, this.size);
         dz = wrap(u.tz - u.z, this.size);
-        const d = Math.hypot(dx, dz) || 1;
+        const d = hypot(dx, dz) || 1;
         goal = d < 0.8 ? 0 : Math.min(3.4, d) * (0.6 + 0.6 * u.seed);
         [dx, dz] = [dx / d, dz / d];
         if (this.time - u.hit > 2) u.hp = Math.min(1, u.hp + 0.07 * dt);
@@ -536,7 +622,7 @@ export class Realm {
     u.x = wrap(u.x + u.vx * dt, this.size);
     u.z = wrap(u.z + u.vz * dt, this.size);
     if (Math.abs(u.vx) + Math.abs(u.vz) > 0.25) {
-      const want = Math.atan2(u.vz, u.vx);
+      const want = atan2(u.vz, u.vx);
       u.h += wrap(want - u.h, Math.PI * 2) * Math.min(1, dt * 7);
     }
     if (u.hp <= 0) this.kill(u, k0(u, this.time) ? 'fell' : 'starved');
@@ -546,7 +632,7 @@ export class Realm {
     const list = this.here[u.at]!;
     let room = -1;
     for (let k = 0; k < 4; k++) {
-      const a = this.rng.range(0, 6.28), d = Math.sqrt(this.rng.next()) * p.r * 0.88, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+      const a = this.rng.range(0, 6.28), d = Math.sqrt(this.rng.next()) * p.r * 0.88, x = p.x + cos(a) * d, z = p.z + sin(a) * d;
       let gap = 1e9;
       for (const o of list) if (o !== u) gap = Math.min(gap, Math.abs(wrap(o.tx - x, this.size)) + Math.abs(wrap(o.tz - z, this.size)));
       if (gap > room) [room, u.tx, u.tz] = [gap, x, z];
@@ -566,12 +652,19 @@ export class Realm {
     }
     return (u.foe = best);
   }
+  /** With others, a colony that has only one place left fights for its life: how much harder each of them is to kill. */
+  cornered(c: number): number {
+    const s = this.clades[c]!.seat;
+    return this.alone || s < 0 ? 1 : (CORNERED[this.oursOf(s)] ?? 1);
+  }
   private strike(u: Unit, foe: Unit, dt: number, p: Spot): void {
     if (foe.shut > this.time) return;
-    const by = this.clades[u.c]!, a = by.stats.attack * (by.side === 'rival' ? this.level.vigour ** 0.5 : 1), d = this.clades[foe.c]!.stats.defence * (this.clades[foe.c]!.tight > this.time ? 2 : 1), home = this.owner[p.i] === foe.c;
+    const by = this.clades[u.c]!, a = by.stats.attack * (by.side === 'rival' ? Math.sqrt(this.level.vigour) : 1), d = this.clades[foe.c]!.stats.defence * (this.clades[foe.c]!.tight > this.time ? 2 : 1) * this.cornered(foe.c), home = this.owner[p.i] === foe.c;
     foe.hp -= (HIT * a * dt) / (d * (home ? 1.15 : 1) * (home && p.perk === 'cover' ? 1.4 : 1));
     foe.hit = this.time;
-    if (foe.hp <= 0 && !foe.dead) this.clades[u.c]!.felled++;
+    if (foe.hp > 0 || foe.dead) return;
+    by.felled++;
+    this.clades[foe.c]!.bane = u.c;
   }
 
   /** Births, hunger, and who holds the place. */
@@ -621,7 +714,7 @@ export class Realm {
     this.births[by]![p.i] = 0;
     this.news.push({ t: 'took', place: p.i, by, from });
     const c = this.clades[by]!;
-    if (c.side === 'you' && p.site && !c.run.places.includes(p.id)) {
+    if (c.side === 'player' && p.site && !c.run.places.includes(p.id)) {
       c.run.places.push(p.id);
       this.earn(c, FIND, 'landmark', p.i);
     }
@@ -658,16 +751,20 @@ export class Realm {
   }
   earn(c: Clade, n: number, why: Extract<News, { t: 'point' }>['why'], place?: number): void {
     c.run.points += n;
-    if (c.side === 'you') this.news.push({ t: 'point', c: c.i, n, why, ...(place !== undefined && { place }) });
+    if (c.side === 'player') this.news.push({ t: 'point', c: c.i, n, why, ...(place !== undefined && { place }) });
   }
   private pass(c: number, g: Gate, dt: number): void {
     const n = this.n[c]![g.place]!, own = this.owner[g.place]!, alone = this.clades.every((o) => !this.foes(o.i, c) || !this.n[o.i]![g.place]);
     // What they have learnt there is not lost when they are driven out.
     if (own >= 0 && !this.foes(own, c) && n >= GATE.n && alone) g.held += dt;
     if (g.held < GATE.secs || this.over) return;
-    this.over = 'leap';
-    // Whoever is first takes the great step. The others stay behind.
-    this.lead = c;
+    // Whoever is first takes the great step. Their sisters stay behind.
+    if (this.alone) [this.over, this.lead] = ['leap', c];
+    else {
+      const s = this.seats[this.clades[c]!.seat]!;
+      s.done = { c, road: g.road, at: this.time };
+      for (const o of this.lineOf(s.i)) this.gates.delete(o.i);
+    }
     this.news.push({ t: 'leap', c, road: g.road, band: n });
   }
   /** The others get their places in the tree of life. Those who have one already keep it. */
@@ -680,23 +777,25 @@ export class Realm {
     });
   }
 
-  /** What you can see from where you live. */
+  /** What everybody can see from where they live. */
   private scan(): void {
-    const eyes: { x: number; z: number; r: number }[] = [], far = this.clades.map((c) => (c.side === 'you' ? SIGHT * c.stats.sight ** 0.6 : 0));
-    for (const p of this.places) {
-      const own = this.owner[p.i]!, best = this.clades.reduce((r, c) => (c.side === 'you' && (this.n[c.i]![p.i] || own === c.i) ? Math.max(r, far[c.i]!) : r), 0);
-      if (best) eyes.push({ x: p.x, z: p.z, r: p.perk === 'lookout' && own >= 0 && this.mine(own) ? best * 2.4 : best });
-    }
-    for (const u of this.units) if (far[u.c] && (u.go || u.at < 0) && u.id % 5 === 0) eyes.push({ x: u.x, z: u.z, r: far[u.c]! * 0.55 });
-    for (const p of this.places) {
-      this.seen[p.i] = this.open360 > this.time || eyes.some((e) => this.apart(e, p) < e.r);
-      if (this.seen[p.i] && !this.known[p.i]) {
-        this.known[p.i] = true;
-        if (this.time > 0) this.news.push({ t: 'found', place: p.i });
+    for (const s of this.seats) {
+      const eyes: Eye[] = [], far = this.clades.map((c) => (c.seat === s.i ? SIGHT * pow(c.stats.sight, 0.6) : 0));
+      for (const p of this.places) {
+        const own = this.owner[p.i]!, best = this.clades.reduce((r, c) => (c.seat === s.i && (this.n[c.i]![p.i] || own === c.i) ? Math.max(r, far[c.i]!) : r), 0);
+        if (best) eyes.push({ x: p.x, z: p.z, r: p.perk === 'lookout' && far[own] ? best * 2.4 : best });
       }
-      if (this.seen[p.i]) this.told[p.i] = this.owner[p.i]!;
+      for (const u of this.units) if (far[u.c] && (u.go || u.at < 0) && u.id % 5 === 0) eyes.push({ x: u.x, z: u.z, r: far[u.c]! * 0.55 });
+      for (const p of this.places) {
+        s.seen[p.i] = s.open360 > this.time || eyes.some((e) => this.apart(e, p) < e.r);
+        if (s.seen[p.i] && !s.known[p.i]) {
+          s.known[p.i] = true;
+          if (this.time > 0) this.news.push({ t: 'found', place: p.i, seat: s.i });
+        }
+        if (s.seen[p.i]) s.told[p.i] = this.owner[p.i]!;
+      }
+      s.eyes = eyes;
     }
-    this.eyes = eyes;
   }
   // ── Saved and restored ─────────────────────────────────────────────────
 
@@ -708,7 +807,7 @@ export class Realm {
       units: this.units.filter((u) => !u.dead).map((u) => [u.c, u.at, r1(u.x), r1(u.z), Math.round(u.hp * 100) / 100, Number(u.go), u.band, r1(u.tx), r1(u.tz)]),
       clades: this.clades.map((c) => ({
         genome: c.run.genome, letters: c.run.letters, points: c.run.points, due: c.due, turn: c.turn, gone: c.gone, births: c.births, fallen: c.fallen, felled: c.felled, twig: c.twig,
-        ...(c.side === 'you' && { own: { name: c.key, look: c.look, aim: c.run.aim } }),
+        ...(c.side === 'player' && { own: { name: c.key, look: c.look, aim: c.run.aim } }),
       })),
       lead: this.lead, gate: null, gates: [...this.gates].map(([c, g]) => ({ c, place: g.place, road: g.road.id, held: g.held })), turns: this.turns.freeze(),
     };
@@ -721,10 +820,11 @@ export class Realm {
     if (lead && !f.clades[lead]?.own) return false;
     // The line that was saved is the one you were guiding. The others of yours share its past.
     const { run } = this.you, line = (k: Frozen['clades'][number], i: number): Run => (i === lead ? run : { ...run, genome: [...k.genome], letters: [...k.letters], points: k.points, aim: k.own?.aim ?? null, path: [...run.path], twig: k.twig ?? run.twig });
-    more.forEach((k) => this.join(clade(this.clades.length, 'you', k.own!.name, line(k, this.clades.length))));
+    more.forEach((k) => this.join(clade(this.clades.length, 'player', k.own!.name, line(k, this.clades.length))));
     this.lead = lead;
     this.time = f.time;
-    for (let i = 0; i < n; i++) [this.owner[i], this.told[i], this.known[i], this.hold[i], this.taker[i]] = [f.owner[i]!, f.told[i]!, !!f.known[i], 0, -1];
+    const { known, told } = this.seat;
+    for (let i = 0; i < n; i++) [this.owner[i], told[i], known[i], this.hold[i], this.taker[i]] = [f.owner[i]!, f.told[i]!, !!f.known[i], 0, -1];
     this.units.length = 0;
     for (const [c, at, x, z, hp, go, band, tx, tz] of f.units as [number, number, number, number, number, number, number, number, number][]) {
       const u = this.add(c, Math.max(0, at));
@@ -733,11 +833,11 @@ export class Realm {
     }
     f.clades.forEach((k, i) => {
       const c = this.clades[i]!;
-      if (c.side === 'you') {
+      if (c.side === 'player') {
         c.run = line(k, i);
         if (k.own) Object.assign(c, { name: named(k.own.name), key: k.own.name, look: k.own.look });
       }
-      c.twig = c.side === 'you' ? c.run.twig : (k.twig ?? -1);
+      c.twig = c.side === 'player' ? c.run.twig : (k.twig ?? -1);
       if (c.side === 'rival') Object.assign(c.run, { genome: [...k.genome], letters: [...k.letters], points: k.points });
       Object.assign(c, { due: k.due, turn: k.turn, gone: k.gone, births: k.births, fallen: k.fallen, felled: k.felled });
       this.refresh(c);
@@ -756,8 +856,67 @@ export class Realm {
     return true;
   }
 
-  /** From where you see, and how far. */
-  eyes: { x: number; z: number; r: number }[] = [];
+  copy(): Copy {
+    const road = <T extends { road: Transition }>(g: T) => ({ ...g, road: g.road.id });
+    return {
+      time: this.time, look: this.look, rng: this.rng.state, ids: [this.nextUnit, this.nextBand], owner: this.owner, taker: this.taker, hold: this.hold, feasts: [...this.feasts], births: this.births, minds: [...this.minds], wide: this.clades.map((c) => this.wide[c.i] ?? 0),
+      units: this.units.map((u) => [...PARTS.map((k) => u[k]), Number(u.go), u.foe && !u.foe.dead ? u.foe.id : 0]),
+      clades: this.clades.map((c) => {
+        const { places: _p, laws: _l, tree: _t, ...run } = c.run;
+        return { ...(Object.fromEntries(KEPT.map((k) => [k, c[k]])) as Pick<Clade, (typeof KEPT)[number]>), ready: [...c.ready], run };
+      }),
+      lines: this.seats.map(({ i }) => { const { places, laws, tree } = this.first(i).run; return { places, laws, tree }; }),
+      gates: [...this.gates].map(([c, g]) => ({ c, ...road(g) })), seats: this.seats.map((s) => ({ ...s, done: s.done && road(s.done) })), turns: this.turns.copy(), hunters: this.hunters.copy(),
+    };
+  }
+  /** Takes over what another computer knows of the same habitat. It has to be data of its own, and not part of another one. */
+  become(d: Copy): void {
+    const road = (c: number, id: string) => LINEAGES[d.clades[c]!.run.lineage].transitions.find((t) => t.id === id)!, set = <T>(to: T[], from: readonly T[]) => void to.splice(0, Infinity, ...from);
+    d.clades.forEach((k, i) => {
+      const run: Run = { ...k.run, ...(k.seat < 0 ? { places: [], laws: [], tree: [] } : d.lines[k.seat]!) };
+      if (this.clades[i]) this.clades[i]!.run = run;
+      else this.join(clade(i, k.side, k.key, run, k.temper, k.seat));
+      const c = Object.assign(this.clades[i]!, Object.fromEntries(KEPT.map((f) => [f, k[f]])), { name: named(k.key), ready: new Map(k.ready) });
+      if (c.side !== 'wild') express(c);
+    });
+    [this.time, this.look, this.nextUnit, this.nextBand] = [d.time, d.look, ...d.ids];
+    set(this.owner, d.owner);
+    set(this.taker, d.taker);
+    set(this.hold, d.hold);
+    set(this.wide, d.wide);
+    this.births.forEach((b, i) => set(b, d.births[i]!));
+    this.feasts.clear();
+    d.feasts.forEach(([p, f]) => this.feasts.set(p, f));
+    this.minds.clear();
+    d.minds.forEach(([c, m]) => this.minds.set(c, m));
+    set(this.units, d.units.map((v) => ({ ...(Object.fromEntries(PARTS.map((k, j) => [k, v[j]!])) as Record<(typeof PARTS)[number], number>), go: !!v[PARTS.length], foe: null, dead: false })));
+    const who = new Map(this.units.map((u) => [u.id, u]));
+    this.units.forEach((u, i) => (u.foe = who.get(d.units[i]![PARTS.length + 1]!) ?? null));
+    this.gates.clear();
+    d.gates.forEach((g) => this.gates.set(g.c, { place: g.place, held: g.held, road: road(g.c, g.road) }));
+    d.seats.forEach((s, i) => Object.assign(this.seats[i]!, s, { done: s.done && { ...s.done, road: road(s.done.c, s.done.road) } }));
+    this.turns.become(d.turns);
+    this.hunters.become(d.hunters, who);
+    this.resuit();
+    this.count();
+    this.rng.state = d.rng;
+    this.news = [];
+    this.lead = this.line.some((c) => c.i === this.lead) ? this.lead : this.line[0]!.i;
+  }
+  /** One number for all of it. As long as two computers get the same one, they show the same world. */
+  print(): number {
+    let h = 2166136261;
+    const add = (v: number) => {
+      // 0 and -0 are the same here.
+      bits.setFloat64(0, v + 0);
+      h = Math.imul(h ^ bits.getInt32(0), 16777619);
+      h = Math.imul(h ^ bits.getInt32(4), 16777619) ^ (h >>> 15);
+    };
+    [this.time, this.rng.state, this.units.length, ...this.owner].forEach(add);
+    for (const u of this.units) [u.id, u.c, u.x, u.z, u.hp, u.at].forEach(add);
+    for (const c of this.clades) [c.due, c.run.points, c.run.genome.length, c.run.letters.length].forEach(add);
+    return h >>> 0;
+  }
   /** Whether you can see what is there. */
   sees(x: number, z: number): boolean {
     return this.open360 > this.time || this.eyes.some((e) => this.apart(e, { x, z }) < e.r);
@@ -767,37 +926,70 @@ export class Realm {
   private readonly wide: number[] = [];
   /** Has somebody died out? */
   private ends(secs: number): void {
-    // Hopeless is lost as well: nobody should have to watch it. As long as the largest can still split, there is hope.
-    const n = this.places.length, free = this.clades.find((c) => c.side === 'rival' && c.gone), big = !free && this.clades.some((c) => c.side === 'rival' && this.held(c.i) >= n * 0.68), weak = this.ours < 2 || this.line.reduce((s, c) => s + this.total(c.i), 0) < 9;
-    this.doom = big && weak ? this.doom + secs : 0;
-    if (this.doom > 20) {
-      this.over = 'lost';
-      this.news.push({ t: 'over' });
-      return;
+    const n = this.places.length, free = this.clades.find((c) => c.side === 'rival' && c.gone);
+    if (this.alone) {
+      // Hopeless is lost as well: nobody should have to watch it. As long as the largest can still split, there is hope.
+      const big = !free && this.clades.some((c) => c.side === 'rival' && this.held(c.i) >= n * 0.68), weak = this.ours < 2 || this.line.reduce((s, c) => s + this.total(c.i), 0) < 9;
+      this.doom = big && weak ? this.doom + secs : 0;
+      if (this.doom > 20) return this.lose();
     }
     for (const c of this.clades) {
       if (c.gone || c.side === 'wild' || this.units.some((u) => u.c === c.i)) continue;
+      const s = this.seats[c.seat], rest = s ? this.lineOf(s.i).filter((o) => o !== c).sort((a, b) => this.total(b.i) - this.total(a.i)) : [];
+      if (s && !rest.length) {
+        if (this.alone) {
+          c.gone = true;
+          return this.lose();
+        }
+        this.hide(s, c);
+        continue;
+      }
       const { year } = this, t = twig(c.run.tree, c.twig);
       c.gone = true;
-      const rest = this.line.sort((a, b) => this.total(b.i) - this.total(a.i));
-      if (!rest.length) {
-        this.over = 'lost';
-        this.news.push({ t: 'over' });
-        return;
-      }
       if (t) t.till = year;
       this.gates.delete(c.i);
-      this.owner.forEach((o, i) => {
-        if (o === c.i) this.owner[i] = -1;
-      });
+      this.leave(c.i);
       if (c.i === this.lead) this.news.push({ t: 'gone', c: c.i, lead: (this.lead = rest[0]!.i) });
       else this.news.push({ t: 'gone', c: c.i });
-      if (c.side === 'rival') this.earn(this.you, SPOILS + 1, 'rival');
+      if (!this.alone) this.spoils(c);
+      else if (c.side === 'rival') this.earn(this.you, SPOILS + 1, 'rival');
     }
     for (const c of this.clades) {
       this.wide[c.i] = free && c.side === 'rival' && !c.gone && this.held(c.i) >= n * SPLIT.share ? (this.wide[c.i] ?? 0) + secs : 0;
       if (free?.gone && this.wide[c.i]! > SPLIT.secs) this.split(c, free);
     }
+  }
+  private lose(): void {
+    this.over = 'lost';
+    this.news.push({ t: 'over' });
+  }
+  /** Nothing belongs to them any more. */
+  private leave(c: number): void {
+    this.owner.forEach((o, i) => {
+      if (o === c) this.owner[i] = -1;
+    });
+  }
+  /** With others, the DNA of those who died out goes to whoever felled the last of them. */
+  private spoils(c: Clade): void {
+    const by = this.clades[c.bane];
+    if (by?.side === 'player' && by.seat !== c.seat && !by.gone) this.earn(by, SPOILS + 1, 'rival');
+  }
+  /** The last of a player's are dead, but nobody has to watch the others play: a few were hiding somewhere, and come out after a while. */
+  private hide(s: Seat, c: Clade): void {
+    if (!s.back) {
+      s.back = this.time + REFUGE.secs + REFUGE.more * s.lost;
+      if (!s.lost) this.spoils(c);
+      if (!s.done) s.lost++;
+      this.leave(c.i);
+      this.news.push({ t: 'out', seat: s.i, c: c.i });
+    }
+    if (this.time < s.back) return;
+    s.back = 0;
+    const safe = (p: Spot) => (Math.max(0, this.fits[c.i]![p.i]!) * Math.min(22, this.room[c.i]![p.i]!) * (this.owner[p.i]! < 0 ? 1.5 : 1)) / (1 + threat(this, c.i, p.i) * 0.3);
+    const p = this.places.reduce((a, b) => (safe(b) > safe(a) ? b : a));
+    for (let i = 0; i < REFUGE.n; i++) this.add(c.i, p.i);
+    this.count();
+    this.news.push({ t: 'back', seat: s.i, c: c.i, place: p.i });
   }
   /** Those who live farthest apart hardly ever meet: one species becomes two, with the same genes for now. */
   private split(c: Clade, into: Clade): void {

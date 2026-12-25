@@ -56,22 +56,23 @@ export function think(r: Realm, c: Clade, _m: Memory): void {
   // Those who can be spared.
   const spare = own.map((p, k) => ({ p, n: Math.max(0, n(p.i) - Math.max(3, danger[k]! * 1.2, room(p.i) * (c.temper === 'hoarder' ? 0.45 : 0.28))) })).filter((s) => s.n >= 3);
   if (!spare.length) return;
-  const hubs = r.mine(c.i) ? [r.gates.get(c.i)?.place ?? -1] : [...r.gates.values()].map((g) => g.place);
+  // Your own great step, and those that others are about to take.
+  const hubs = [...r.gates].filter(([o]) => o === c.i || r.foes(o, c.i)).map(([, g]) => g.place);
   // Whoever holds almost everything makes enemies.
-  const wide = (o: number) => (r.mine(o) ? r.ours : r.held(o)), big = r.clades.filter((o) => o.side !== 'wild' && r.foes(o.i, c.i) && wide(o.i) > r.places.length * 0.42).map((o) => o.i);
+  const wide = (o: Clade) => (o.seat < 0 ? r.held(o.i) : r.oursOf(o.seat)), big = r.clades.filter((o) => o.side !== 'wild' && r.foes(o.i, c.i) && wide(o) > r.places.length * 0.42).map((o) => o.i);
   let best: { q: number; from: typeof spare; need: number } | null = null, top = 0;
   for (const q of r.places) {
     if (r.owner[q.i] === c.i && n(q.i) > 0) continue;
     if (r.coming[c.i]![q.i]! > 0 && r.n[c.i]![q.i]! + r.coming[c.i]![q.i]! > threat(r, c.i, q.i) / one) continue;
-    if (r.time < r.level.peace && r.mine(r.owner[q.i]!)) continue;
-    // Your species leave each other's places alone.
+    if (r.time < r.level.peace && r.clades[r.owner[q.i]!]?.side === 'player') continue;
+    // Species of the same player leave each other's places alone.
     if (r.owner[q.i]! >= 0 && r.owner[q.i] !== c.i && !r.foes(r.owner[q.i]!, c.i)) continue;
     const gain = room(q.i) * (q.perk ? 1.35 : 1);
     if ((gain < 5 && !hubs.includes(q.i)) || doom(q.i)) continue;
     const foe = r.owner[q.i]!, there = threat(r, c.i, q.i) / one;
     const from = spare.slice().sort((a, b) => r.apart(a.p, q) - r.apart(b.p, q)).filter((s) => r.apart(s.p, q) < 115);
     // They keep multiplying while you are on your way.
-    const need = there * (foe >= 0 ? 1.55 / boldness ** 0.5 : 1.35) + 3;
+    const need = there * (foe >= 0 ? 1.55 / Math.sqrt(boldness) : 1.35) + 3;
     let sum = 0;
     const team = from.filter((s) => (sum < need ? ((sum += s.n), true) : false));
     if (sum < need || !team.length) continue;

@@ -1,4 +1,5 @@
 /** What genes mean for a whole species: a handful of numbers that decide how fast it spreads, how it fights and what it can bear. */
+import { pow } from '../../core/exact';
 import { allTold, say } from '../../lang';
 import { LINEAGES } from '../lineages';
 import type { TraitKey, Traits } from '../traits';
@@ -55,16 +56,16 @@ const cl = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 const FISTS = 14;
 
 export function statsOf(id: LineageId, t: Traits): Stats {
-  const b = LINEAGES[id].base, r = (k: keyof Traits, p: number) => (t[k] / b[k]) ** p, fists = Math.max(FISTS, b.bite);
+  const b = LINEAGES[id].base, r = (k: keyof Traits, p: number) => pow(t[k] / b[k], p), fists = Math.max(FISTS, b.bite);
   const armed = (fists + (t.bite - b.bite) + 0.7 * (t.sting - b.sting) + 12 * (t.gape - b.gape) + 7 * (t.reach - b.reach)) / fists;
   const shell = (1 - 0.72 * b.armour) / (1 - 0.72 * t.armour);
   const frugal = r('upkeep', -1.15) * r('yield', 0.5) * r('digest', 0.45) * r('storage', 0.3) * r('affinity', 0.18) * (b.light ? r('light', 0.4) : 1 + 0.08 * t.light) * r('size', -0.4);
   return {
     growth: r('growth', 1) * r('uptake', 0.55) * r('yield', 0.55) * r('digest', 0.5) * (b.light ? r('light', 0.5) : 1),
     // Twice as many win against twice as strong ones, and more than that: so numbers are harder to come by than teeth.
-    room: frugal ** 0.5,
+    room: Math.sqrt(frugal),
     // Whoever cannot move does not hit much.
-    attack: Math.max(0.5, armed) ** 0.52 * r('size', 0.5) * r('speed', 0.45),
+    attack: pow(Math.max(0.5, armed), 0.52) * r('size', 0.5) * r('speed', 0.45),
     // Whoever is hard to find, or notices others early, is hard to hit.
     defence: shell * r('repair', 0.4) * r('size', 0.7) * r('sense', 0.3) * (1 + 0.9 * (t.stealth - b.stealth)),
     speed: (r('speed', 0.72) * r('burst', 0.5) * r('turn', 0.2)) * (1 + 0.3 * (t.swim - b.swim)),

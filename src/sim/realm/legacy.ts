@@ -9,15 +9,16 @@ import type { Realm } from './realm';
 export interface Fate { twig: Twig; kin: Kin; look: number }
 
 /** Everybody but the one you go on with stays behind, and is alive today as something else. `road`: the great step you take. */
-export function part(r: Realm, road: Transition | null, all = false): Fate[] {
-  r.plant();
-  const { tree } = r.you.run, taken = kinIn(tree), out: Fate[] = [];
+export function part(r: Realm, road: Transition | null, all = false, you = r.you): Fate[] {
+  // Alone, your tree holds everybody on the map. With others, each has a tree of their own.
+  if (r.alone) r.plant();
+  const { tree } = you.run, taken = kinIn(tree), out: Fate[] = [];
   for (const c of r.clades) {
     const t = twig(tree, c.twig);
-    if (c.side === 'wild' || (c === r.you && !all) || c.gone || !t || t.till !== null) continue;
+    if (c.side === 'wild' || (c === you && !all) || c.gone || !t || t.till !== null || (!r.alone && c.seat !== you.seat)) continue;
     const kin = relative(c.run, road?.id ?? null, taken);
     taken.add(kin.id);
-    Object.assign(t, { till: 0, kin: kin.id }, c.side === 'you' && { left: leave(c.run) });
+    Object.assign(t, { till: 0, kin: kin.id }, c.side === 'player' && { left: leave(c.run) });
     out.push({ twig: t, kin, look: c.look });
   }
   return out.sort((a, b) => Number(b.twig.own) - Number(a.twig.own));

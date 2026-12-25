@@ -1,3 +1,5 @@
+import { cos, sin } from './exact';
+
 /** 2D noise that repeats over the unit square, for seamless wrapped worlds. */
 function hash(x: number, y: number, seed: number): number {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 1274126177);
@@ -24,7 +26,7 @@ const table = (fill: (x: number, y: number, seed: number) => readonly [number, n
 };
 const slopes = table((x, y, seed) => {
   const a = hash(x, y, seed) * 6.283185307;
-  return [Math.cos(a), Math.sin(a)];
+  return [cos(a), sin(a)];
 });
 const points = table((x, y, seed) => [hash(x, y, seed), hash(x, y, seed + 1)]);
 

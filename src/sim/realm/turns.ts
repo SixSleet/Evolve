@@ -2,6 +2,7 @@
  * What the Earth does while you are busy. Every turn is announced, so there is time to leave, to dig in or to be ready
  * for what comes afterwards. Which ones there are follows from the place and its time.
  */
+import { hypot } from '../../core/exact';
 import { told } from '../../lang';
 import { wrap } from '../layout';
 import type { StageId } from '../stages';
@@ -177,8 +178,8 @@ export interface Turn {
   x: number;
   z: number;
   state: 'warn' | 'on' | 'after' | 'over';
-  /** You had somebody there when it began. */
-  felt: boolean;
+  /** Which players had somebody there when it began. */
+  felt: number[];
   /** The species that a virus lives on. It leaves all others alone. */
   host: number;
 }
@@ -215,7 +216,7 @@ export class Turns {
       if (state !== t.state) {
         t.state = state;
         if (state === 'on') {
-          t.felt = t.places.some((p) => r.our[p]! > 0);
+          t.felt = r.seats.filter((s) => t.places.some((p) => s.our[p]! > 0)).map((s) => s.i);
           if (kind.virus) this.infect(t);
         }
         r.news.push({ t: 'turn', turn: t, state });
@@ -228,15 +229,24 @@ export class Turns {
   }
 
   freeze(): { next: number; list: { kind: string; told: number; at: number; places: number[]; state: Turn['state']; felt: boolean; host?: number }[] } {
-    return { next: this.next, list: this.list.map((t) => ({ kind: t.kind.id, told: t.told, at: t.at, places: t.places, state: t.state, felt: t.felt, host: t.host })) };
+    return { next: this.next, list: this.list.map((t) => ({ kind: t.kind.id, told: t.told, at: t.at, places: t.places, state: t.state, felt: t.felt.length > 0, host: t.host })) };
   }
   thaw(f: ReturnType<Turns['freeze']>): void {
     this.next = f.next;
     this.list.length = 0;
     for (const t of f.list) {
       const kind = TURNS[this.r.stage.id].find((k) => k.id === t.kind), mid = this.r.places[t.places[0]!];
-      if (kind && mid) this.list.push({ id: this.id++, kind, told: t.told, at: t.at, places: t.places, x: mid.x, z: mid.z, state: t.state, felt: t.felt, host: t.host ?? 0 });
+      if (kind && mid) this.list.push({ id: this.id++, kind, told: t.told, at: t.at, places: t.places, x: mid.x, z: mid.z, state: t.state, felt: t.felt ? [0] : [], host: t.host ?? 0 });
     }
+  }
+
+  /** The same to the last digit, for another computer. */
+  copy() {
+    return { next: this.next, last: this.last, id: this.id, list: this.list.map((t) => ({ ...t, kind: t.kind.id })) };
+  }
+  become(d: ReturnType<Turns['copy']>): void {
+    [this.next, this.last, this.id] = [d.next ?? Infinity, d.last, d.id];
+    this.list.splice(0, Infinity, ...d.list.map((t) => ({ ...t, kind: TURNS[this.r.stage.id].find((k) => k.id === t.kind)! })));
   }
 
   /** Announces the next one. `id`: a particular one. */
@@ -246,7 +256,7 @@ export class Turns {
     const sick = !id && this.top().share > 0.42 && r.rng.chance(0.55) ? fresh.find((k) => k.virus) : undefined, kind = sick ?? r.rng.pick(fresh.length ? fresh : all);
     this.last = [...this.last, kind.id].slice(-Math.min(2, all.length - 1));
     const host = this.top().c, places = this.pick(kind), mid = r.places[places[0]!]!;
-    const t: Turn = { id: this.id++, kind, told: r.time, at: r.time + kind.warn, places: places.length ? places : [0], x: mid.x, z: mid.z, state: 'warn', felt: false, host };
+    const t: Turn = { id: this.id++, kind, told: r.time, at: r.time + kind.warn, places: places.length ? places : [0], x: mid.x, z: mid.z, state: 'warn', felt: [], host };
     this.list.push(t);
     r.news.push({ t: 'turn', turn: t, state: 'warn' });
     return t;
@@ -281,7 +291,7 @@ export class Turns {
     for (const u of r.units) {
       if (u.at < 0 || u.dead || !t.places.includes(u.at) || u.shut > r.time) continue;
       const p = r.places[u.at]!;
-      if (u.go && Math.hypot(wrap(u.x - p.x, r.size), wrap(u.z - p.z, r.size)) > p.r) continue;
+      if (u.go && hypot(wrap(u.x - p.x, r.size), wrap(u.z - p.z, r.size)) > p.r) continue;
       const c = r.clades[u.c]!, tough = kind.against === 'heat' ? Math.max(0.25, 1.5 - Math.max(0, c.traits.heat - 74) / 34) : 1 / c.stats.defence;
       u.hp -= kind.harm! * dt * tough * (p.perk === 'cover' ? 0.6 : 1) * (0.7 + 0.6 * u.seed);
       u.hit = r.time;
@@ -316,7 +326,7 @@ export class Turns {
       u.hp -= (0.078 + 0.1 * u.seed) * dt;
       u.hit = r.time;
       if (late || u.go || u.at < 0 || !r.rng.chance(dt * 0.62)) continue;
-      const near = r.units.filter((o) => o !== u && o.c === t.host && o.at === u.at && !o.go && !o.dead && !o.ill && Math.hypot(wrap(o.x - u.x, r.size), wrap(o.z - u.z, r.size)) < 7);
+      const near = r.units.filter((o) => o !== u && o.c === t.host && o.at === u.at && !o.go && !o.dead && !o.ill && hypot(wrap(o.x - u.x, r.size), wrap(o.z - u.z, r.size)) < 7);
       if (near.length) this.sicken(t, r.rng.pick(near));
     }
   }

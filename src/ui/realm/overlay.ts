@@ -71,7 +71,7 @@ export class Overlay {
     } else if (n.t === 'point' && n.place !== undefined) {
       const p = r.places[n.place]!;
       this.rise(p, ground.top(p.x, p.z) + 6, `+${many(n.n, 'mutation')}`, '#9cc8ff', true);
-    } else if (n.t === 'mutated' && r.clades[n.c]!.side === 'rival') {
+    } else if (n.t === 'mutated' && r.other(n.c)) {
       // Others evolve as well, where you can see them.
       const p = r.places.filter((q) => r.seen[q.i] && r.n[n.c]![q.i]).sort((a, b) => r.n[n.c]![b.i]! - r.n[n.c]![a.i]!)[0], id = [...n.ids].reverse().find((g) => !g.includes('.'));
       if (p && id) this.rise(p, ground.top(p.x, p.z) + 4, mutation(r.clades[n.c]!.lineage, id).name, sideOf(r, n.c).css);
@@ -135,12 +135,12 @@ export class Overlay {
   /** The flag of a place: who lives there and how many, how full it is, what is special about it. */
   private place(r: Realm, cam: MapCamera, o: Orders, p: Spot, d: Dot & { rx: number; ry: number }, time: number, real: number): void {
     const { c, k } = this, i = p.i, seen = r.seen[i]!, mine = r.our[i]!, y = d.y - d.ry - 15 * k, lead = whose(r, i) ?? r.you;
-    const here = r.clades.map((q) => ({ q, n: r.n[q.i]![i]! })).filter((s) => s.n > 0 && (seen || s.q.side === 'you'));
+    const here = r.clades.map((q) => ({ q, n: r.n[q.i]![i]! })).filter((s) => s.n > 0 && (seen || r.mine(s.q.i)));
     const over = o.over.place === i, picked = o.places.has(i), asked = over || picked || !!o.drag || o.any;
     const items: { w: number; draw: (x: number) => void }[] = [];
     // Numbers grow for a moment when they change.
     for (const { q, n } of here) {
-      const text = String(n), ink = sideOf(r, q.i).css, size = q.side === 'you' ? 20 : q.side === 'wild' ? 14 : 18;
+      const text = String(n), ink = sideOf(r, q.i).css, size = r.mine(q.i) ? 20 : q.side === 'wild' ? 14 : 18;
       c.font = `700 ${size * k}px 'Archivo Variable', system-ui, sans-serif`;
       const w = c.measureText(text).width + 3 * k;
       items.push({ w, draw: (x) => {
@@ -156,7 +156,7 @@ export class Overlay {
     }
     if (p.perk) items.push({ w: 16 * k, draw: (x) => this.icon(PERK_SIGN[p.perk!], x + 8 * k, y, 17, '#cfe0dd', 1.9) });
     if (items.length) {
-      const fight = mine > 0 && here.some((s) => s.q.side !== 'you'), ring = mine > 0 && !fight ? 13 * k : 0, gap = 7 * k, w = items.reduce((s, q) => s + q.w + gap, -gap) + (ring ? ring * 2 + 5 * k : 0), h = 27 * k, x0 = d.x - w / 2 - 9 * k;
+      const fight = mine > 0 && here.some((s) => !r.mine(s.q.i)), ring = mine > 0 && !fight ? 13 * k : 0, gap = 7 * k, w = items.reduce((s, q) => s + q.w + gap, -gap) + (ring ? ring * 2 + 5 * k : 0), h = 27 * k, x0 = d.x - w / 2 - 9 * k;
       c.fillStyle = INK;
       c.beginPath();
       c.roundRect(x0, y - h / 2, w + 18 * k, h, 4 * k);
@@ -291,7 +291,7 @@ export class Overlay {
     const bands = bandsOf(r, (i) => r.mine(i)), from = [...drag.places.filter((p) => p !== over.place).map((p) => r.places[p]!), ...bands.filter((b) => drag.bands.includes(b.id))];
     if (!from.length) return;
     const troop = o.going(drag, this.shared, over.place), n = [...troop.values()].reduce((a, b) => a + b, 0), who = r.clades[[...troop].sort((a, b) => b[1] - a[1])[0]?.[0] ?? r.lead]!, plain = sideOf(r, who.i).css;
-    const fit = to ? r.fits[who.i]![to.i]! : 1, foes = to && r.seen[to.i] && r.clades.some((q) => q.side !== 'you' && r.n[q.i]![to.i]), q = to && foes ? odds(r, troop, to.i) : Infinity;
+    const fit = to ? r.fits[who.i]![to.i]! : 1, foes = to && r.seen[to.i] && r.clades.some((q) => !r.mine(q.i) && r.n[q.i]![to.i]), q = to && foes ? odds(r, troop, to.i) : Infinity;
     const ink = fit < 0 ? BAD : q < 0.75 ? BAD : q < 1.35 || fit < 1 ? GOLD : plain;
     let tip: Dot | null = null;
     for (const f of from) {

@@ -1,4 +1,5 @@
 /** How the whole web looks from where a line stands: what is its own, what one mutation could buy, what is closed for good. */
+import { hypot } from '../../core/exact';
 import { CLASSES, classOf } from '../classes';
 import { isClosed } from '../genome';
 import { ahead, arrival, past, treeOf, type Line } from '../heritage';
@@ -73,7 +74,7 @@ export function standing(line: Line, was: Line = line): Standing {
 export function armFrom(l: LineageId, road: string): [string, string][] {
   const t = LINEAGES[l].transitions.find((q) => q.id === road)!, goal = t.to ? formOf(t.to) : keyOf(l, `=${road}`), sign = CLASSES[l]!.find((c) => c.road === road)!.sign;
   // The outermost of the genes it takes.
-  const hub = WEB.spots.get(formOf(l))!, far = (id: string) => Math.hypot(WEB.spots.get(keyOf(l, id))!.x - hub.x, WEB.spots.get(keyOf(l, id))!.y - hub.y);
+  const hub = WEB.spots.get(formOf(l))!, far = (id: string) => hypot(WEB.spots.get(keyOf(l, id))!.x - hub.x, WEB.spots.get(keyOf(l, id))!.y - hub.y);
   const start = keyOf(l, t.needs.filter((id) => WEB.spots.get(keyOf(l, id))!.road === road).sort((a, b) => far(b) - far(a))[0] ?? sign), from = new Map<string, string>([[start, '']]), queue = [start];
   for (const key of queue) for (const next of WEB.near.get(key) ?? []) {
     const s = WEB.spots.get(next)!;

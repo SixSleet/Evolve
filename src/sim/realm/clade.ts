@@ -1,4 +1,4 @@
-/** A species on the map: yours, a rival, or those who live here anyway. Everyone of a species shares its genes. */
+/** A species on the map: a player's, a rival, or those who live here anyway. Everyone of a species shares its genes. */
 import { later } from '../../lang';
 import type { Rng } from '../../core/rng';
 import { named } from '../branches';
@@ -12,14 +12,16 @@ import { route } from '../web/rules';
 import { powersOf, type Power } from './powers';
 import { statsOf, STAT_KEYS, type StatKey, type Stats } from './stats';
 
-export type Side = 'you' | 'rival' | 'wild';
+/** Led by a player, by the computer, or by nobody. */
+export type Side = 'player' | 'rival' | 'wild';
 /** How a rival goes about things. */
 export type Temper = 'spreader' | 'raider' | 'hoarder';
 
 export interface Clade {
   i: number;
-  /** Several species can be yours. */
   side: Side;
+  /** Which player leads it. Several species can be led by the same one. -1: none. */
+  seat: number;
   /** What it is called, and what stands for that in the save, whatever language is spoken. */
   name: string;
   key: string;
@@ -45,6 +47,8 @@ export interface Clade {
   births: number;
   fallen: number;
   felled: number;
+  /** The last species to fell one of them. -1: none yet. */
+  bane: number;
   /** In a hurry, and close together, until then. */
   rush: number;
   tight: number;
@@ -57,8 +61,8 @@ export function bodyOf(run: Run, genome: readonly string[] = run.genome, small: 
   const nodes = nodesOf(run.lineage);
   return applyFx(LINEAGES[run.lineage].base, [...legacyOf(run), ...small, ...genome.map((g) => nodes.find((n) => n.id === g)?.fx)]);
 }
-export function clade(i: number, side: Side, key: string, run: Run, temper: Temper = 'spreader'): Clade {
-  const c: Clade = { i, side, name: named(key), key, look: i, twig: side === 'you' ? run.twig : -1, lineage: run.lineage, run, traits: bodyOf(run), stats: { ...PLAIN }, green: LINEAGES[run.lineage].base.light > 0, temper, due: 0, turn: 0, gone: false, births: 0, fallen: 0, felled: 0, rush: 0, tight: 0, powers: [], ready: new Map() };
+export function clade(i: number, side: Side, key: string, run: Run, temper: Temper = 'spreader', seat = side === 'player' ? 0 : -1): Clade {
+  const c: Clade = { i, side, seat, name: named(key), key, look: i, twig: side === 'player' ? run.twig : -1, lineage: run.lineage, run, traits: bodyOf(run), stats: { ...PLAIN }, green: LINEAGES[run.lineage].base.light > 0, temper, due: 0, turn: 0, gone: false, births: 0, fallen: 0, felled: 0, bane: -1, rush: 0, tight: 0, powers: [], ready: new Map() };
   express(c);
   return c;
 }

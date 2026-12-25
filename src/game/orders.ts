@@ -45,15 +45,15 @@ const near = (d: number, size: number) => d - size * Math.round(d / size);
 export type Troop = ReadonlyMap<number, number>;
 /** How a fight would most likely go: over 1 in favour of those who come. Two against one is four times as good, not twice. */
 export function odds(r: Realm, who: Troop, place: number): number {
-  const p = r.places[place]!, mine = r.clades.reduce((s, k) => s + (k.side === 'you' ? r.might(k.i, (who.get(k.i) ?? 0) + r.n[k.i]![place]!) : 0), 0);
+  const p = r.places[place]!, mine = r.clades.reduce((s, k) => s + (r.mine(k.i) ? r.might(k.i, (who.get(k.i) ?? 0) + r.n[k.i]![place]!) : 0), 0);
   let against = 0;
   r.clades.forEach((k, i) => {
     const m = r.n[i]![place]!;
-    if (k.side === 'you' || !m) return;
+    if (r.mine(k.i) || !m) return;
     const home = r.owner[place] === i ? 1.15 * (p.perk === 'cover' ? 1.4 : 1) : 1, bold = k.side === 'rival' ? r.level.vigour ** 0.5 : 1;
     against += m * Math.sqrt(k.stats.attack * bold * k.stats.defence * home);
   });
-  return against ? mine ** 2 / against ** 2 : Infinity;
+  return against ? (mine / against) ** 2 : Infinity;
 }
 
 export class Orders {

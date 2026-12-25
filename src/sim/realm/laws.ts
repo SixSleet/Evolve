@@ -43,61 +43,67 @@ export const lawOf = (id: LawId): Law => LAWS.find((l) => l.id === id)!;
 /** What it takes, in numbers. */
 const FEW = 4, OPENS = 3, CROWD = 10, FLED = 6, WON = 8, LOW = 5, HIGH = 60, WIDE = 12;
 
-/** Watches one map for them. */
+/** Watches one map for them, through the eyes of one player. */
 export class Watch {
   /** Places taken from others. */
   private won = 0;
-  /** For each species of yours: how many places suit it, and how close it has come to its end. */
-  private readonly open: number[] = [];
-  private readonly low: number[] = [];
-  /** How many of yours lived where something bad was announced. */
-  private readonly there = new Map<number, number>();
+  /** For each of their species: how many places suit it, and how close it has come to its end. */
+  private open: number[] = [];
+  private low: number[] = [];
+  /** How many of theirs lived where something bad was announced. */
+  private there = new Map<number, number>();
 
-  constructor(private readonly r: Realm) {}
+  constructor(private readonly r: Realm, private readonly seat = r.me) {}
 
+  private mine(c: number | undefined): boolean {
+    return c !== undefined && this.r.clades[c]?.seat === this.seat;
+  }
   private suits(c: number): number {
-    const { r } = this;
-    return r.places.filter((p) => r.known[p.i] && r.fits[c]![p.i]! >= 0.4).length;
+    const { r } = this, { known } = r.seats[this.seat]!;
+    return r.places.filter((p) => known[p.i] && r.fits[c]![p.i]! >= 0.4).length;
   }
   private lives(places: readonly number[]): number {
-    return places.reduce((n, p) => n + this.r.our[p]!, 0);
+    const { our } = this.r.seats[this.seat]!;
+    return places.reduce((n, p) => n + our[p]!, 0);
   }
   /** What a piece of news shows. */
   tell(n: News): LawId[] {
     const { r } = this, out: LawId[] = [];
     switch (n.t) {
       case 'took': {
-        if (!r.mine(n.by)) break;
-        if (n.from < 0 && r.our[n.place]! <= FEW) out.push('founders');
+        if (!this.mine(n.by)) break;
+        if (n.from < 0 && this.lives([n.place]) <= FEW) out.push('founders');
         if (n.from < 0 && r.turns.list.some((t) => t.state === 'after' && t.kind.omen === 'bad' && t.places.includes(n.place))) out.push('succession');
-        if (n.from >= 0 && !r.mine(n.from) && ++this.won >= WON) out.push('queen');
+        if (n.from >= 0 && !this.mine(n.from) && ++this.won >= WON) out.push('queen');
         break;
       }
       case 'mutated': {
-        if (!r.mine(n.c)) break;
+        if (!this.mine(n.c)) break;
         const { lineage, genome } = r.clades[n.c]!.run, k = classOf(lineage, genome);
         if (k && n.ids.includes(k.sign)) out.push('tradeoff');
         if (this.suits(n.c) - (this.open[n.c] ?? Infinity) >= OPENS) out.push('innovation');
         break;
       }
-      case 'branched': return ['speciation'];
-      case 'gone': return r.clades[n.c]!.side === 'rival' ? ['exclusion'] : [];
-      case 'hunter': return n.what === 'felled' && n.by !== undefined && r.mine(n.by) ? ['numbers'] : [];
+      case 'branched': return this.mine(n.into) ? ['speciation'] : [];
+      // Alone it is always you who drove them out, one way or another.
+      case 'gone': return !this.mine(n.c) && (r.alone || this.mine(r.clades[n.c]!.bane)) ? ['exclusion'] : [];
+      case 'hunter': return n.what === 'felled' && this.mine(n.by) ? ['numbers'] : [];
       case 'turn': {
         const { turn: t } = n;
         if (n.state === 'warn' && t.kind.harm) this.there.set(t.id, this.lives(t.places));
         if (n.state === 'on' && (this.there.get(t.id) ?? 0) >= FLED && !this.lives(t.places)) out.push('migration');
-        if (n.state === 'over' && t.kind.virus && r.mine(t.host) && r.total(t.host) >= FLED) out.push('resistance');
+        if (n.state === 'over' && t.kind.virus && this.mine(t.host) && r.total(t.host) >= FLED) out.push('resistance');
         break;
       }
-      case 'leap': return r.line.length > 1 ? ['relict'] : [];
+      case 'leap': return this.mine(n.c) && r.lineOf(this.seat).length > 1 ? ['relict'] : [];
       case 'over': return ['extinction'];
+      case 'out': return n.seat === this.seat ? ['extinction'] : [];
     }
     return out;
   }
   /** What the map shows, a few times a second. */
   look(): LawId[] {
-    const { r } = this, out: LawId[] = [], own = r.line;
+    const { r } = this, out: LawId[] = [], own = r.lineOf(this.seat);
     for (const { i } of own) {
       this.open[i] = this.suits(i);
       const n = r.total(i);
@@ -107,10 +113,18 @@ export class Watch {
     }
     if (own.length > 1 && r.places.some((p) => own.filter((c) => r.n[c.i]![p.i]! >= FEW).length > 1)) out.push('partition');
     if (own.length > 2) out.push('radiation');
-    if (r.ours >= WIDE) out.push('everywhere');
+    if (r.oursOf(this.seat) >= WIDE) out.push('everywhere');
     return out;
   }
+  /** What it has seen so far, as plain data. */
+  copy(): Watched {
+    return { won: this.won, open: [...this.open], low: [...this.low], there: [...this.there] };
+  }
+  become(d: Watched): void {
+    [this.won, this.open, this.low, this.there] = [d.won, [...d.open], [...d.low], new Map(d.there)];
+  }
 }
+export interface Watched { won: number; open: number[]; low: number[]; there: [number, number][] }
 
 const KEY = 'evolve.laws.v1';
 /** Those that somebody has seen on this computer, in any line. */

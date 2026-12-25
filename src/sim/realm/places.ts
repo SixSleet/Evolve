@@ -3,6 +3,7 @@
  * something to whoever holds them. Where they lie follows from the ground: deep hollows have little oxygen,
  * high ground has sun, vents are hot.
  */
+import { cos, hypot, sin } from '../../core/exact';
 import { allTold, say } from '../../lang';
 import { Rng } from '../../core/rng';
 import { onClear, wrap, type Layout, type Plume } from '../layout';
@@ -139,7 +140,7 @@ const APART = 33, NEXT = 39;
 /** How good a place is to begin in, 0 to 1: a body can live there, it feeds so many, and two more places like it are next door. */
 export function chances(p: Spot, all: readonly Spot[], body: Traits, green: boolean, size: number): number {
   const can = (q: Spot) => Math.max(0, fit(q.asks, body)), feeds = (q: Spot) => can(q) * (green ? q.light : q.food), f = feeds(p);
-  const next = all.filter((q) => q !== p && can(q) > 0.8 && feeds(q) >= 10 && Math.hypot(wrap(q.x - p.x, size), wrap(q.z - p.z, size)) < NEXT * 1.4).length;
+  const next = all.filter((q) => q !== p && can(q) > 0.8 && feeds(q) >= 10 && hypot(wrap(q.x - p.x, size), wrap(q.z - p.z, size)) < NEXT * 1.4).length;
   return (Math.floor(can(p)) + Number(f >= 15 && f <= 32) + Math.min(2, next) / 2) / 3;
 }
 
@@ -148,19 +149,19 @@ const TALL: Partial<Record<string, number>> = { trunk: 0.3, crinoid: 0.5, grove:
 /** What the scenery goes by: nothing stands in the way where somebody lives, except for what a landmark is made of. */
 export function cleared(layout: Layout, places: readonly Spot[]): Layout {
   const clear = places.filter((p) => !p.site).map(({ x, z, r }) => ({ x, z, r: r + 0.5 })), out: Layout = { ...layout, clear };
-  const own = (r: { x: number; z: number }) => layout.sites.some((s) => Math.hypot(wrap(s.x - r.x, layout.field.size), wrap(s.z - r.z, layout.field.size)) < s.r);
+  const own = (r: { x: number; z: number }) => layout.sites.some((s) => hypot(wrap(s.x - r.x, layout.field.size), wrap(s.z - r.z, layout.field.size)) < s.r);
   const low = (r: Layout['rocks'][number]) => { const k = TALL[r.kind]; return k ? { ...r, size: r.size * k, r: r.r * k } : r; };
   return { ...out, rocks: layout.rocks.filter((r) => own(r) || !onClear(out, r.x, r.z, r.r * 0.5)).map(low) };
 }
 
 export function placesOf(id: StageId, layout: Layout, seed: number, lineage: LineageId): Spot[] {
   const { field } = layout, half = field.size / 2, rng = new Rng(seed * 7 + 41), out: Spot[] = [];
-  const far = (x: number, z: number) => Math.min(1e3, ...out.map((s) => Math.hypot(wrap(s.x - x, field.size), wrap(s.z - z, field.size))));
+  const far = (x: number, z: number) => Math.min(1e3, ...out.map((s) => hypot(wrap(s.x - x, field.size), wrap(s.z - z, field.size))));
   const put = (s: Omit<Spot, 'i' | 'y' | 'guard'>) => out.push({ ...s, i: out.length, y: field.height(s.x, s.z), guard: Math.round(Math.max(s.food, 14) * rng.range(0.24, 0.4)) });
 
   // Vents, the further from the beginning the hotter.
   const home = layout.plumes[0];
-  const vents = layout.plumes.map((p) => ({ p, d: home ? Math.hypot(wrap(p.x - home.x, field.size), wrap(p.z - home.z, field.size)) : 0 })).sort((a, b) => a.d - b.d);
+  const vents = layout.plumes.map((p) => ({ p, d: home ? hypot(wrap(p.x - home.x, field.size), wrap(p.z - home.z, field.size)) : 0 })).sort((a, b) => a.d - b.d);
   vents.forEach(({ p }, k) => {
     const [name, heat, food] = VENTS[k]!;
     put({ id: `vent${k}`, name: say(name), x: p.x, z: p.z, r: 9 + k * 0.4, food, light: food, asks: { heat }, perk: null, site: null, plume: p });
@@ -187,8 +188,8 @@ export function placesOf(id: StageId, layout: Layout, seed: number, lineage: Lin
       let s = -Math.abs(Math.min(d, 74) - NEXT) - Math.max(0, APART - d) * 4 - Math.abs(rank(y) - q.at) * 34;
       if (q.floor && (y < q.floor[0] || y > q.floor[1])) s -= 40;
       // Level enough for everybody to be seen.
-      for (let i = 0; i < 6; i++) s -= Math.abs(field.height(x + Math.cos(i * 1.047) * 7, z + Math.sin(i * 1.047) * 7) - y) * 0.6;
-      for (const r of layout.rocks) if (r.r > 3 && Math.hypot(wrap(r.x - x, field.size), wrap(r.z - z, field.size)) < r.r + 5) s -= 5;
+      for (let i = 0; i < 6; i++) s -= Math.abs(field.height(x + cos(i * 1.047) * 7, z + sin(i * 1.047) * 7) - y) * 0.6;
+      for (const r of layout.rocks) if (r.r > 3 && hypot(wrap(r.x - x, field.size), wrap(r.z - z, field.size)) < r.r + 5) s -= 5;
       if (s > score) [score, best] = [s, { x, z }];
     }
     put({ id: name.toLowerCase().replace(/[^a-z]+/g, '-'), name: say(name), ...best, r: 9.5, food: q.food, light: q.light, asks: q.asks, perk: null, site: null, plume: null });

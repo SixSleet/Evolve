@@ -3030,5 +3030,9 @@ const it: Record<string, string> = {
   "Evolve is not using your graphics card, so it will be slow. A newer driver for the card usually helps.": "Evolve non sta usando la scheda grafica, quindi sarà lento. Di solito basta aggiornare i driver della scheda.",
   "To take your line to the PC version or to another computer, or to keep a copy.": "Per portare la partita nella versione per PC o su un altro computer, o per tenerne una copia.",
   "This is your first line. It began {when}, {place}.": "È la tua prima stirpe. È nata {when}, {place}.",
+  "Distant relatives": "Parenti lontani",
+  "Green clan": "Stirpe verde",
+  "Blue clan": "Stirpe blu",
+  "Pink clan": "Stirpe rosa",
 };
 export default it;

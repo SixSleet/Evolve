@@ -36,7 +36,7 @@ const LESSONS: Lesson[] = [
   },
   { id: 'power', text: later('Your genes gave you a power. Its button is at the bottom, and Q uses it.'), when: ({ r, d }) => r.you.powers.length > 0 && !d.powers, done: ({ d }) => d.powers > 0, secs: 25 },
   { id: 'hunter', text: later('A hunter takes one of you after the other. Go somewhere else until it leaves, or bring many: enough of you can bring it down.'), when: ({ r }) => r.hunters.list.some((h) => (h.state === 'come' || h.state === 'hunt') && h.at >= 0 && r.our[h.at]! > 0), done: () => false, secs: 14 },
-  { id: 'rival', text: later('Another species wants the same places. Take all of theirs and it dies out.'), when: ({ r }) => r.places.some((p) => r.seen[p.i] && r.clades[r.owner[p.i]!]?.side === 'rival'), done: () => false, secs: 12 },
+  { id: 'rival', text: later('Another species wants the same places. Take all of theirs and it dies out.'), when: ({ r }) => r.places.some((p) => r.seen[p.i] && r.other(r.owner[p.i]!)), done: () => false, secs: 12 },
   { id: 'pause', text: later('Space stops time. You can look around and give orders while it stands still.'), when: ({ r }) => r.time > 70, done: ({ d }) => d.paused > 0, secs: 14 },
 ];
 

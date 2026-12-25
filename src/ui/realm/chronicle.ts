@@ -14,7 +14,7 @@ import { omenInk, TURN_SIGN } from './overlay';
 /** Pixels for a second, seconds between two samples, and where the present is. */
 const PPS = 5, BEAT = 0.5, NOW = 0.74, HIGH = 50;
 /** From the bottom up: yours grow from the ground, those who were here first lie on top. */
-const RANK = { you: 0, rival: 1, wild: 2 };
+const rank = (r: Realm, c: number) => (r.mine(c) ? 0 : r.other(c) ? 1 : 2);
 interface Mark { t: number; ink: string; c: number; gone?: true }
 
 export class Chronicle {
@@ -73,7 +73,7 @@ export class Chronicle {
     const live = r.clades.map(() => 0);
     for (const u of r.units) live[u.c]!++;
     const all = [...list, { t: r.time, n: live }], sum = all.map((s) => s.n.reduce((a, b) => a + b, 0) || 1), base = all.map(() => 0);
-    for (const { i, side } of [...r.clades].sort((a, b) => RANK[a.side] - RANK[b.side] || (a.side === 'you' ? a.i - b.i : b.i - a.i))) {
+    for (const { i } of [...r.clades].sort((a, b) => rank(r, a.i) - rank(r, b.i) || (r.mine(a.i) ? a.i - b.i : b.i - a.i))) {
       c.beginPath();
       all.forEach((s, j) => {
         const y = HIGH * (1 - base[j]!);
@@ -82,7 +82,7 @@ export class Chronicle {
       });
       for (let j = all.length - 1; j >= 0; j--) c.lineTo(x(all[j]!.t), HIGH * (1 - (base[j] = base[j]! + (all[j]!.n[i] ?? 0) / sum[j]!)));
       c.closePath();
-      c.globalAlpha = side === 'wild' ? 0.2 : side === 'you' ? 0.95 : 0.74;
+      c.globalAlpha = [0.95, 0.74, 0.2][rank(r, i)]!;
       c.fillStyle = sideOf(r, i).css;
       c.fill();
     }

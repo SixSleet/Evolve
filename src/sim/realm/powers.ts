@@ -98,7 +98,7 @@ export function use(r: Realm, c: Clade, p: Power, place = -1): boolean {
       r.feast(place, 1.5, 20, 3);
       return true;
     case 'sense':
-      r.open360 = r.time + 15;
+      if (r.seats[c.seat]) r.seats[c.seat]!.open360 = r.time + 15;
       return true;
     case 'shoal':
       c.tight = r.time + 10;
