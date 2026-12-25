@@ -46,18 +46,21 @@ const say = (ok, name, more = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(Math.round((Date.now() - began) / 1000)).padStart(3)} s  ${name}${more ? ` (${more})` : ''}`);
 };
 
-async function open(name, { w = 1280, h = 760, store = {}, relays = [], hash = '' } = {}) {
-  const page = await browser.newPage({ viewport: { width: w, height: h } });
+/** `twin`: a second tab in the browser of somebody who is there already, with all that theirs remembers. */
+async function open(name, { w = 1280, h = 760, store = {}, relays = [], hash = '', twin = null } = {}) {
+  const context = twin ? twin.page.context() : await browser.newContext({ viewport: { width: w, height: h } }), page = await context.newPage();
+  const memory = twin ? await twin.get(() => ({ ...sessionStorage })) : {};
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
   page.on('pageerror', (e) => errors.push(e.message));
   // A software renderer draws a handful of frames per second: draw fewer pixels. Nothing is overwritten on a reload.
-  await page.addInitScript(([resolution, store, relays]) => {
+  await page.addInitScript(([resolution, store, relays, memory]) => {
     // Never the real ones.
     globalThis.__relays = relays;
+    for (const [k, v] of Object.entries(memory)) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, v);
     const all = { 'evolve.settings.v1': JSON.stringify({ quality: 'low', resolution, volume: 0 }), ...store };
     for (const [k, v] of Object.entries(all)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
-  }, [shots ? 0.5 : 0.2, store, relays]);
+  }, [shots ? 0.5 : 0.2, store, relays, memory]);
   const ready = () => page.waitForFunction(() => window.__game?.view && window.__game.realm, null, { timeout: 90000 });
   await page.goto(base + hash);
   await ready();
@@ -111,7 +114,7 @@ async function open(name, { w = 1280, h = 760, store = {}, relays = [], hash = '
     end: async () => {
       const bad = errors.filter((e) => !/GPU stall/.test(e));
       say(!bad.length, `${name}: no errors on the console`, bad.slice(0, 3).join(' | '));
-      await page.close();
+      await (twin ? page : context).close();
     },
   };
   return p;
@@ -171,15 +174,18 @@ async function hurry(a, b, secs) {
     if (!more) return;
   }
 }
-/** What both see of the world, once they are at the same beat of it. */
+/** What both see of the world. Time stands still meanwhile, so that they look at the same moment. */
 async function same(a, b) {
-  const look = (p) => p.get(() => { const { party: q } = window.__game.club, m = q.match; return { k: q.k, print: m.realm.print(), own: m.realm.you.i, drift: q.drift }; });
-  for (let i = 0; i < 40; i++) {
+  const look = (p) => p.get(() => { const { party: q } = window.__game.club, m = q.match; return { still: !!q.status.paused, print: m.realm.print(), own: m.realm.you.i, drift: q.drift }; });
+  const was = await a.get(() => { const { party: q } = window.__game.club, was = !!q.status.paused; q.pause(true); return was; });
+  let at = { ok: false };
+  for (let i = 0; i < 60 && !at.ok; i++) {
+    await a.wait(150);
     const [x, y] = await Promise.all([look(a), look(b)]);
-    if (x.k === y.k) return { x, y, ok: x.print === y.print && !x.drift };
-    await a.wait(120);
+    at = { x, y, ok: x.still && y.still && x.print === y.print && !x.drift };
   }
-  return { ok: false };
+  if (!was) await a.get(() => window.__game.club.party.pause(false));
+  return at;
 }
 
 // ── The jobs ─────────────────────────────────────────────────────────────
@@ -878,11 +884,20 @@ const JOBS = {
     say((await playing(b)) && (await b.get(() => window.__game.club.party.me === 1)), 'and to the same colony');
     const at = await same(a, b);
     say(at.ok, 'both see the same world again', JSON.stringify(at));
-    // Somebody else has no place there as long as both are playing.
-    const c = await open('cleo', { relays: [hub.url], hash: `#join=${code}` });
-    say(await c.until((c) => document.querySelector('.party .code')?.value === c, code), 'the link leads to the room from a new window, too');
+    // Nothing gets through any more, and nobody is told: a cable that was pulled out.
+    await b.get(() => {
+      const w = (window.__old = window.__game.club.party.wire);
+      w.heard = w.send = () => {};
+    });
+    say(await b.until(() => /The connection is lost/.test(document.querySelector('.m-state').textContent)), 'a broken connection is noticed');
+    say(await b.until(() => window.__game.club.party.wire !== window.__old && !window.__game.club.party.quiet, null, 60000), 'and comes back by itself');
+    say(await a.until(() => !window.__game.club.party.status.gone[1]) && (await b.get(() => window.__game.club.party.me === 1)), 'with the same colony');
+    // Somebody else has no place there as long as both are playing. Here it is a copy of the tab of one of them.
+    const c = await open('copy', { relays: [hub.url], hash: `#join=${code}`, twin: b });
+    say(await c.until((c) => document.querySelector('.party .code')?.value === c, code), 'the link leads to the room from a second tab, too');
     await c.press('.joinrow button', 'Join');
     say(await c.until(() => /Every colony there has a player/.test(document.body.innerText)), 'a third one is told that no colony is free');
+    say(await b.get(() => !window.__game.club.party.quiet && window.__game.club.party.me === 1) && await a.get(() => !window.__game.club.party.status.gone[1]), 'and the one whose tab it copies is still in');
     await c.end();
     // The host goes for good, and the other one plays on alone.
     await a.page.keyboard.press('Escape');

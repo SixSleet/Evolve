@@ -4,11 +4,13 @@
 
 **Scarica la versione per Windows: https://sixsleet.github.io/Evolve/pc/**
 
+**Si gioca da soli, oppure con altri, fino a quattro giocatori sulla stessa mappa.** Non importa chi gioca dal browser e chi ha la versione per PC.
+
 Un gioco di strategia sull'evoluzione della vita. Tutto comincia 4,2 miliardi di anni fa con un pugno di cellule in una sorgente idrotermale. Le guidi dall'alto: mandi gruppi alla conquista di nuove zone, scegli quali mutazioni si diffondono e cerchi di sopravvivere alle altre specie in cerca dello stesso cibo. Dopo qualche minuto, e qualche centinaio di milioni di anni, sei diventato qualcos'altro, e il mondo intorno a te è cambiato insieme a te.
 
 Non controlli mai un singolo individuo. A evolversi non sono gli individui ma le specie, quindi è una specie che guidi. Tutte le mutazioni si trovano in un'unica mappa genetica, dalla prima cellula fino a uccelli, alberi e ragni. Quasi tutte sono piccole. Alcune decidono che cosa diventi e chiudono per sempre altre strade. Ognuna, a partire dalla primissima, influisce su ciò che la tua stirpe potrà diventare miliardi di anni dopo.
 
-Il gioco funziona interamente sul tuo computer con WebGL 2: nessun server, nessun account, nessun tracciamento. I progressi restano sul tuo computer.
+Il gioco funziona interamente sul tuo computer con WebGL 2: nessun server di gioco, nessun account, nessun tracciamento, nemmeno quando giochi con altri. I progressi restano sul tuo computer.
 
 È disponibile in italiano e in inglese. Si avvia nella lingua del browser, che puoi cambiare nel menu principale o nelle impostazioni, anche a partita in corso.
 
@@ -25,6 +27,24 @@ Il gioco funziona interamente sul tuo computer con WebGL 2: nessun server, nessu
 - **Il salto evolutivo.** Con i geni giusti, tieni una zona con 16 dei tuoi per un totale di 30 secondi. Poi passano milioni di anni, e prosegui sotto una nuova forma
 
 Se la tua specie si estingue, i pochi che si erano allontanati in tempo proseguono, con tutti i loro geni e tre mutazioni in più.
+
+## Giocare con altri
+
+Da due a quattro giocatori sulla stessa mappa, ognuno con **la propria colonia, i propri geni, la propria mappa genetica e le proprie abilità**. Nessuno può usare quelle degli altri. In comune avete il territorio, il cibo, i predatori e i disastri.
+
+1. Nel menu principale scegli «Gioca con altri», poi «Apri una stanza». Manda il link agli altri, oppure detta loro il codice.
+2. Gli altri aprono il link, scrivono il proprio nome ed entrano.
+3. Chi ha aperto la stanza sceglie quanti habitat giocare (uno, tre o tutti e sette), quante stirpi del computer ci vivono, quanto è bravo il computer e se deve guidare le colonie libere. Poi si comincia, tutti insieme.
+
+Ognuno lavora al proprio salto evolutivo. Chi lo compie per primo ottiene **3 punti**, e da quel momento gli altri hanno 60 secondi: chi ce la fa in tempo ne ottiene **2**. Tutti gli altri proseguono grazie a dei parenti stretti, con **1 punto**, così nessuno resta indietro. Se dopo nove minuti nessuno ha compiuto il salto, l'habitat comincia a chiudersi comunque. Ogni volta che la tua colonia si estingue perdi un punto, ma qualche superstite torna sempre. A parità di punti vince chi ha più mutazioni.
+
+- Il tempo scorre per tutti. Chiunque può fermarlo con la barra spaziatrice, ma solo chi ha aperto la stanza decide la velocità. Il menu, la mappa genetica e l'albero non lo fermano
+- Clicca su un nome dell'elenco per vedere la zona più vicina di quel giocatore, se ne hai già trovata una
+- Se qualcuno perde la connessione, al suo posto gioca il computer. Con il codice della stanza ritrova la propria colonia, anche dopo aver ricaricato la pagina. Una colonia guidata dal computer può passare anche a qualcuno di nuovo
+- Se chi ha aperto la stanza se ne va, la partita finisce anche per gli altri, ma ognuno può portarla a termine contro il computer
+- La partita non viene salvata. Ciò che scopri conta per la tua collezione, e la tua partita da solo ti aspetta nel menu principale
+
+I computer dei giocatori si collegano direttamente, quindi non c'è nulla da ospitare e nulla da pagare. I server pubblici servono solo a trovarsi: alcuni relay della rete [Nostr](https://nostr.com) trasmettono pochi brevi messaggi, cifrati con il codice della stanza, e due server STUN (Google e Cloudflare) dicono a ogni computer il suo indirizzo. Come in una chiamata via internet, chi apre una stanza e chi ci entra vengono a conoscere l'uno l'indirizzo IP dell'altro. Alcune reti, soprattutto in aziende e scuole, non permettono collegamenti diretti: in quel caso il gioco lo dice.
 
 ## Il tuo albero della vita
 
@@ -169,7 +189,7 @@ Un programma per Windows 10 e 11 (64 bit), separato dalla versione per browser: 
 - Un livello ultra più alto: antialiasing a 8 campioni e immagine al 150% dello schermo
 - Se il PC ha due schede grafiche, viene richiesta la più potente
 - Vero schermo intero (F11), in cui Esc apre comunque il menu
-- Una volta installato, funziona senza connessione. Se la connessione c'è, all'avvio cerca una versione più recente del gioco
+- Una volta installato, funziona senza connessione, tranne che per giocare con altri. Se la connessione c'è, all'avvio cerca una versione più recente del gioco
 
 Si scarica da https://sixsleet.github.io/Evolve/pc/. Il programma non è firmato, perché un certificato costa centinaia di euro all'anno, quindi la prima volta Windows mostra un avviso: scegli «Ulteriori informazioni» e poi «Esegui comunque».
 

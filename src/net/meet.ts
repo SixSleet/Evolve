@@ -76,6 +76,7 @@ const AGAIN = 3500, TRIES = 3, OFFLINE = 15000;
 /** Knocks until somebody opens. `stop` ends it. */
 export async function knock(code: string, hello: Hello, tell: (s: Knock) => void, stop: AbortSignal): Promise<Wire> {
   const m = await meetingOf(code);
+  stop.throwIfAborted();
   tell('relays');
   return new Promise<Wire>((done, fail) => {
     let line: Awaited<ReturnType<typeof call>> | null = null, tries = 0, over = false, answered = false, found = false;

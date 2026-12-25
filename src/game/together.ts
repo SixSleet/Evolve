@@ -32,6 +32,8 @@ declare const __RULES__: string;
 const NAME = 'evolve.name.v1', ROOM = 'evolve.room.v1';
 /** Milliseconds between two steps when nothing is drawn, and for which a lost connection is looked for again. */
 const PULSE = 40, SEARCH = 60000;
+/** So long it waits for another page to let go of the number that a player is known by. */
+const HOLD = 1000;
 
 /** A map, and its scenery while it is being made. */
 interface Made { realm: Realm; built: string; view: Promise<RealmScene> }
@@ -117,20 +119,35 @@ export class Together implements Table {
     return name;
   }
   /** Known only to this player and the host. It outlives a reload, so that whoever comes back gets their own colony. */
-  private seat(code: string): string {
+  private async seat(code: string): Promise<string> {
     try {
       const was = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null') as { code?: string; id?: string } | null;
-      if (was?.code === code && was.id) return was.id;
+      if (was?.code === code && was.id && (await this.hold(was.id))) return was.id;
     } catch {
       /* Nothing there. */
     }
     const id = crypto.randomUUID();
+    void this.hold(id);
     try {
       sessionStorage.setItem(SEAT, JSON.stringify({ code, id }));
     } catch {
       /* Then only as long as this page is open. */
     }
     return id;
+  }
+  /** A tab that was duplicated remembers the same number. Only the first one keeps it, or they would take turns in throwing each other out. */
+  private hold(id: string): Promise<boolean> {
+    const { signal } = this.stop;
+    if (!navigator.locks) return Promise.resolve(true);
+    return new Promise((done) => {
+      // A page that is just being loaded anew lets go of it in no time.
+      const late = new AbortController(), timer = setTimeout(() => late.abort(), HOLD);
+      navigator.locks.request(`evolve ${id}`, { signal: late.signal }, () => {
+        clearTimeout(timer);
+        done(true);
+        return new Promise<void>((free) => (signal.aborted ? free() : signal.addEventListener('abort', () => free())));
+      }).catch(() => done(false));
+    });
   }
   private begins(party: Party): void {
     this.party = party;
@@ -168,12 +185,12 @@ export class Together implements Table {
   private async join(name: string, code: string): Promise<void> {
     this.clear(true);
     this.code = code;
-    const { game, stop } = this, own = this.name(name), hello = { id: this.seat(code), rules: __RULES__ }, page = pages.joining(code, () => this.enter(code), () => void this.join(name, code));
+    const { game, stop } = this, own = this.name(name), page = pages.joining(code, () => this.enter(code), () => void this.join(name, code));
     game.resume = () => this.enter(code);
     game.show(page.el);
     game.sound.wake();
     try {
-      const wire = await knock(code, hello, (s) => page.tell(s), stop.signal);
+      const hello = { id: await this.seat(code), rules: __RULES__ }, wire = await knock(code, hello, (s) => page.tell(s), stop.signal);
       if (stop.signal.aborted) return wire.close();
       this.begins(new Visitor(this, own, wire, () => {
         // Not for ever: whoever opened the room may be gone.

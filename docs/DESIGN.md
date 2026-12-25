@@ -27,7 +27,7 @@ What that means here:
 
 - Land ecosystems after the first landfall, dinosaurs, mammals, humans. Procedural fur,
   forests and faces would miss the realism bar. The story ends at the shoreline.
-- Multiplayer, accounts, servers, analytics.
+- Accounts, servers of our own, analytics.
 - Magic: no money, no levels, no powers without a gene behind them.
 
 ### Failure modes to avoid
@@ -48,7 +48,7 @@ What that means here:
 | Language / build | TypeScript, Vite | Static output, relative paths, works from any folder |
 | Hosting | GitHub Pages, straight from the branch | Free for public repos. `npm run pages` commits the built game next to its source, so no workflow has to run; `dist/` also works on any static host |
 | Platform | PC with a mouse | Pointing at things needs precision, and the picture needs a real graphics card. A phone gets a message instead of a poor version |
-| Backend | None | Saves live in `localStorage`; nothing to maintain or pay for |
+| Backend | None | Saves live in `localStorage`, and players connect to each other directly; nothing to maintain or pay for |
 | Environment assets | CC0 scans from Poly Haven, self-hosted | Real photogrammetry is the cheapest route to real-looking rock, mud and sky |
 | Organisms | Procedural, generated from the genome | No scans exist of extinct animals, and bodies must morph with every mutation |
 | Game space | Real 3D, seen from above, from the whole map down to one eye | A flat board would be easier and would show nothing of what evolved |
@@ -99,7 +99,7 @@ column of time, and the haze lifts somewhere else, over the same species in its 
 
 ## The loop
 
-A habitat takes two to five minutes, and there are up to eight on the way from the first cell to land.
+A habitat takes two to five minutes, and there are seven on the way from the first cell to land.
 
 1. **Spread.** Send groups to places that would feed them. Where there is room, they multiply.
 2. **Mutate.** The more of you there are, the more often a mutation worth keeping turns up. Three cards show what could
@@ -385,6 +385,57 @@ from the first cell to today, through all twelve body plans. Where roads part, t
 copied. Coloured base pairs are genes, beads are what a body plan inherits. `src/ui/line.ts` works it out and
 paints it, together with the sentences about what a mutation changes later on.
 
+## Playing together
+
+Up to four players on one map, each with a colony, genes, a web and powers of their own.
+
+### Rules
+
+- **Everybody has a seat** (`src/sim/realm/seat.ts`): what they know, what they see, the species they lead, their great step, their colours.
+  The rules never ask what "you" do, only what somebody in a seat does. Alone there is one seat, and nothing changes.
+- **A match is a race, not a war** (`src/sim/match.ts`). Everybody works on a great step of their own, and the shared ground makes them
+  rivals. Three points for the first, two for whoever follows within 60 seconds, one for being carried along, one less each time that a
+  colony dies out. The one who fights most does not win by it.
+- **Nobody is out, and nobody waits.** A colony that has died out comes back from a refuge after 15 seconds, a little later each time.
+  Whoever is late moves on with relatives who had the genes. A habitat ends after ten minutes at the latest.
+- **Fair ground.** Of the maps a seed could give, one is taken on which all colonies begin equally well and far enough apart.
+- The computer (`bot.ts`) leads colonies that are free, and those of players who have lost the connection. It plays by the same rules and
+  sees no more than they would.
+
+### How the worlds stay the same
+
+- **Every computer works out the whole world by itself** (`src/game/party.ts`). Only what players ask for travels, and when it happens. The one who
+  opened the room collects it, puts it in order and tells the others beat by beat, 30 beats a second. That is a few hundred bytes a second,
+  however many live on the map.
+- That works only if equal orders give equal worlds, down to the last bit. So the simulation has its own sine, logarithm and power
+  (`src/core/exact.ts`), because browsers round those differently, its own random numbers, a fixed step, and one door for everything that
+  comes from outside (`acts.ts`).
+- **It is checked while they play.** Every three seconds each computer sends a number that stands for its whole world. If one ever differs,
+  it gets a copy of the right one. In all tests that has never been needed.
+- Only equal rules give equal worlds. The build works out a number from all files that belong to them (`vite.config.ts`), and a room
+  lets in only those with the same one.
+- Everybody waits for a computer that falls more than three seconds behind, and is told whom they are waiting for. When a page is out of
+  sight, a worker keeps its clock going (`pulse.worker.ts`).
+
+### How they find each other
+
+- The computers are connected with WebRTC, everybody with the one who opened the room (`src/net/`). To begin that, each side has to pass on a
+  short note, and that takes a place both can reach. Public Nostr relays pass on notes without an account. Ten are used at once, so one that
+  works is enough.
+- The code of the room has eight letters. The place to meet and the key for the notes are both derived from it (PBKDF2, AES-GCM), so a relay
+  learns neither the code nor what is said.
+- Whoever loses the connection knocks again by themselves, and gets their own colony back: by a number that only they and the host know,
+  or by their name.
+
+### What was rejected
+
+- **A game server**, or one that passes everything on when no direct connection is possible (TURN): it would cost money every month.
+  Without it, some networks in companies and schools stay out, and the game says so.
+- **One computer that works everything out and sends pictures of the world to the others.** Far more to send, orders that feel late, and a match that ends
+  with a jerk whenever a line is slow.
+- **A shared colony for all players.** Everybody wants to choose their own genes.
+- **Handing the room on when its owner leaves.** Too much can go wrong for something so rare. Each of the others can play the match to its end alone.
+
 ## Languages
 
 English and Italian, and room for more. The English text in the code is the key, `src/lang/it.ts` is the table to Italian, and it is only
@@ -423,7 +474,8 @@ starts the page over, after the life that is being lived has been saved.
   checked as a whole: layout, rules, the way to every spot, and giving steps back.
 - The heritage is measured on hundreds of random lines: none gets stuck, and early genes change
   what comes later in most of them.
+- Matches are played by several copies at once, over lines that are slow, uneven, silent or cut: all of them must have the same world.
 - A browser test plays the built game with a real mouse and keyboard: sending groups in every way there is, moving the map, genes from the
   cards and in the web, goals, powers, events, saving, a great step, losing, an ending, every lineage in its habitat, all of it once
-  more in Italian, four sizes of window in both languages, taking a line along in a file, and the page where the PC version is
-  downloaded.
+  more in Italian, four sizes of window in both languages, taking a line along in a file, the page where the PC version is
+  downloaded, and a match of two players, who find each other over a relay of its own (`tests/e2e/relay.mjs`), lose each other and come back.

@@ -4,11 +4,13 @@
 
 **Download it for Windows: https://sixsleet.github.io/Evolve/pc/**
 
+**Play it alone, or with up to three others on one map.** It makes no difference who plays in the browser and who has the PC version.
+
 A strategy game about the evolution of life. You begin with a handful of cells at a hydrothermal vent, 4.2 billion years ago, and lead them from above: send groups to new places, choose which mutations spread, and outlive the other species that want the same food. A few minutes and some hundred million years later you are something else, and the world around you has changed with you.
 
 You never steer a single body. Individuals do not evolve, species do, so the species is what you play. Every mutation lies in one web of DNA, from the first cell to birds, trees and spiders. Most are small. A few decide what you become, and close other ways for good. Every one of them, from the very first, changes what your line can turn into billions of years later.
 
-It runs entirely on your own computer with WebGL 2. No server, no account, no tracking. Progress is saved on your own machine.
+It runs entirely on your own computer with WebGL 2. No game server, no account, no tracking, and that goes for playing with others too. Progress is saved on your own machine.
 
 The game speaks English and Italian. It starts in the language of your browser, and you can change it on the title page or in the settings, even in the middle of a life.
 
@@ -25,6 +27,24 @@ The game speaks English and Italian. It starts in the language of your browser, 
 - **The great step.** With the right genes, hold one place with 16 of you for 30 seconds in all. Then millions of years pass, and you go on as something new
 
 If all of your species die out, a few that had drifted off in time carry on with all of their genes and three mutations on top.
+
+## Playing together
+
+Two to four players on one map, each with **a colony, genes, a web of DNA and powers of their own**. Nobody can use those of the others. What you share is the ground, the food, the hunters and the disasters.
+
+1. Choose "Play together" on the title page, then "Open a room". Send the others the link, or read them the code.
+2. They open the link, type in a name and join.
+3. Whoever opened the room chooses how many habitats to play (one, three or all seven), how many clans of the computer live there, how good the computer is, and whether it leads the colonies that are free. Then it starts, for everybody at once.
+
+Everybody works towards a great step of their own. Whoever takes it first gets **3 points**, and from then on the others have 60 seconds: those who make it in time get **2**. The rest are carried along by close relatives for **1 point**, so nobody is left behind. If nobody has taken the step after nine minutes, the habitat begins to close as well. Each time that your colony dies out costs a point, but a few of you always come back. With the same points, more mutations win.
+
+- Time runs for all of you. Anybody can stop it with the space bar, and only whoever opened the room sets the speed. Menus, the web and the tree do not stop it
+- Click a name in the list to look at the nearest place of that player, as far as you have found any
+- If somebody loses the connection, the computer plays on for them. The code of the room leads them back to their own colony, even after they load the page anew. A colony that the computer leads can also be taken over by somebody new
+- If whoever opened the room leaves, it is over for the others as well, but each of them can play it to the end against the computer
+- A match is not saved. What you find in it counts for your collection, and your own life waits for you on the title page
+
+The computers of the players are connected directly, so there is nothing to host and nothing to pay for. They only need public servers to find each other: relays of the [Nostr](https://nostr.com) network pass on a few short notes, encrypted with the code of the room, and two STUN servers (Google, Cloudflare) tell each computer its own address. As in a call over the internet, whoever opens a room and whoever joins it learn each other's IP address. Some networks, mostly in companies and schools, allow no direct connections. Then the game says so.
 
 ## Your tree of life
 
@@ -169,7 +189,7 @@ A program for Windows 10 and 11 (64-bit). It is separate from the browser versio
 - A stronger ultra: 8 samples for smooth edges, drawn at 150% of your screen
 - It asks for the stronger graphics card if your PC has two
 - True full screen (F11), where Esc still opens the menu
-- No connection needed once it is installed. With one, it looks for a newer game when it starts
+- No connection needed once it is installed, except to play with others. With one, it looks for a newer game when it starts
 
 Get it at https://sixsleet.github.io/Evolve/pc/. The program is not signed, because a certificate costs hundreds of euros a year, so Windows shows a warning the first time: choose "More info", then "Run anyway".
 
@@ -185,7 +205,7 @@ npm run pages    # rebuilds the browser version the link above serves
 npm run pc       # rebuilds the game of the PC version
 npm run pack     # makes the installer of the PC version
 npm test         # tests of the simulation and the web of DNA
-npm run test:e2e # plays the built game with a real mouse (needs Playwright)
+npm run test:e2e # plays the built game with a real mouse, also two players at once (needs Playwright)
 ```
 
 ### Another language

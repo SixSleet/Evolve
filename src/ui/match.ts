@@ -51,7 +51,7 @@ export function lobby(o: { name: string; code: string; open: (name: string) => v
     h('p', {}, say('Up to four players on one map, each with a colony, genes and powers of their own. Whoever takes the great step first gets the most points. Then everybody moves on to the next habitat.')),
     connects() ? [h('label', { class: 'named' }, h('span', {}, say('Your name')), name), h('div', { class: 'ways2' }, o.code ? [enter, open] : [open, enter])]
       : h('p', { class: 'cost' }, say('Your program is too old to connect to other players. Download the new one and install it over the old one. Everything you have saved stays: '), h('a', { href: PC_PAGE, target: '_blank', rel: 'noopener' }, say('to the download')), '.'),
-    h('details', {}, h('summary', {}, say('How the computers find each other')), h('p', { class: 'dim' }, say('There is no server for this game, so it stays free. The computers of the players are connected directly, as in a call over the internet: whoever opens the room and whoever joins it learn each other\'s IP address. A few public relays help them to find each other. Like any website they see your IP address, but what passes through them is encrypted, and once the players are connected they are not needed any more.'))),
+    h('details', {}, h('summary', {}, say('How the computers find each other')), h('p', { class: 'dim' }, say('This game has no server of its own, so it stays free. The computers of the players are connected directly, as in a call over the internet: whoever opens the room and whoever joins it learn each other\'s IP address. A few public servers help them to find each other. Like any website they see your IP address, but what passes through them is encrypted, and once the players are connected they are not needed any more.'))),
     h('div', { class: 'choices' }, button(say('Back'), o.back))));
 }
 
@@ -59,7 +59,7 @@ const ON_THE_WAY: Record<Knock, string> = later({
   relays: 'Looking for the room.', waiting: 'Knocking. The room has to be open for this, so check the code if it takes long.', connecting: 'There it is. The two computers are being connected.',
 });
 const REFUSED: Record<Failed, string> = later({
-  offline: 'None of the relays can be reached. Check your connection. Some networks, for example in companies and schools, do not let the game through.',
+  offline: 'None of the public servers that bring players together can be reached. Check your connection. Some networks, for example in companies and schools, do not let the game through.',
   blocked: 'The two computers cannot reach each other directly. Some networks do not allow that. Let somebody else open the room, or try another network, for example that of a phone.',
   full: 'Every colony there has a player already. You can join before a match starts, or take over for somebody who leaves.',
   version: 'The others have another version of the game. Load the page anew on both computers, or start the program again, so that everybody has the newest one.',
