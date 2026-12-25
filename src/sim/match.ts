@@ -37,6 +37,7 @@ export interface Rules {
   mode: Mode;
 }
 export interface Player {
+  /** Empty for a colony that nobody has led yet. */
   name: string;
   /** The computer plays for them. */
   bot: boolean;
@@ -52,7 +53,7 @@ export interface Deed {
   kin: string | null;
 }
 /** What can be asked for: by a player of their species, or by whoever runs the match. */
-export type Order = Act | { do: 'ready' } | { do: 'next' } | { do: 'auto'; seat: number; on: boolean };
+export type Order = Act | { do: 'ready' } | { do: 'next' } | { do: 'auto'; seat: number; on: boolean; name?: string };
 export type Told = News | { t: 'law'; seat: number; id: LawId } | { t: 'closing'; first: number | null } | { t: 'closed' };
 
 export interface Save {
@@ -132,18 +133,21 @@ export class Match {
     return this.leg + 1 >= this.rules.length;
   }
 
-  /** One moment: first what was asked for, in this order, and then time goes on. */
-  tick(orders: readonly { seat: number; order: Order }[]): void {
+  /** One moment: first what was asked for, in this order, and then time goes on. `still`: it does not. */
+  tick(orders: readonly { seat: number; order: Order }[], still = false): void {
     const was = this.realm, from = was.news.length;
     for (const { seat, order } of orders) this.take(seat, order);
     if (this.phase !== 'play') return;
     const r = this.realm;
     // Whoever plays goes by the numbers of this moment. A copy that somebody was sent has no others.
     r.count();
-    this.bots.forEach((b, i) => b && play(r, b, TICK, i));
-    r.step(TICK);
+    if (!still) {
+      this.bots.forEach((b, i) => b && play(r, b, TICK, i));
+      r.step(TICK);
+    }
     // What has just happened can teach somebody something, which is news as well.
     for (let i = r === was ? from : 0; i < r.news.length; i++) this.watch.forEach((w, s) => this.learn(s, w.tell(r.news[i]!)));
+    if (still) return;
     if ((this.look -= TICK) <= 0) {
       this.look = 0.3;
       this.watch.forEach((w, s) => this.learn(s, w.look()));
@@ -163,7 +167,8 @@ export class Match {
         return;
       case 'auto':
         if (!this.players[o.seat]) return;
-        this.players[o.seat]!.bot = o.on;
+        Object.assign(this.players[o.seat]!, { bot: o.on, name: o.name ?? this.players[o.seat]!.name });
+        this.ready[o.seat] = o.on;
         this.bots[o.seat] = o.on ? this.brain() : null;
         return;
       default:

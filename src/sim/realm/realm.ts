@@ -56,7 +56,8 @@ export interface Unit {
   dead: boolean;
 }
 
-export type Mode = 'calm' | 'normal' | 'hard';
+export const MODES = ['calm', 'normal', 'hard'] as const;
+export type Mode = (typeof MODES)[number];
 interface Level {
   /** Seconds between two decisions of a rival. */
   wits: number;
