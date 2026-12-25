@@ -1,0 +1,38 @@
+{
+ "version": "1.0.0",
+ "name": "Evolve-1.0.0-setup.exe",
+ "size": 225345759,
+ "sum": "f8d11f52774edc177209eeb7e10d3a6befa5bb9a6ba9578879bad0c40a4c0287",
+ "parts": [
+  {
+   "file": "Evolve-1.0.0-setup.exe.1",
+   "size": 45000000,
+   "sum": "f88bd65b98652796683f02844a411e9f283e9e9b28db71af6ee6b4c778101df4"
+  },
+  {
+   "file": "Evolve-1.0.0-setup.exe.2",
+   "size": 45000000,
+   "sum": "02fcf7c66cf6547af5a74af86507161d5c4ba451a047722fbe0a593bbd0f8388"
+  },
+  {
+   "file": "Evolve-1.0.0-setup.exe.3",
+   "size": 45000000,
+   "sum": "4fcee982d7a770dcd0b030b2fa1b9b5e0f90fa25926bc61fa096c0c8fb85f56d"
+  },
+  {
+   "file": "Evolve-1.0.0-setup.exe.4",
+   "size": 45000000,
+   "sum": "3a42c6c401040f19c904ad6e6672c72c1bc7814910a3a53b2c75256101b987ae"
+  },
+  {
+   "file": "Evolve-1.0.0-setup.exe.5",
+   "size": 45000000,
+   "sum": "b54975a2a21ea50532d0d4e0b136e3601abb8aa0be1a799a8c776ffd2feb4b32"
+  },
+  {
+   "file": "Evolve-1.0.0-setup.exe.6",
+   "size": 345759,
+   "sum": "32f42ecf998d8bfb622df5d5a1517617c318a352fef2505a07c7617e50e5d0b3"
+  }
+ ]
+}
