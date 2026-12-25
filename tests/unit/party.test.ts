@@ -247,6 +247,37 @@ describe('when something goes wrong', () => {
     expect(w.host.admit(HELLO('e'))).toBe('full');
     await w.same();
   });
+  it('gives everybody their own colony back, also on a page that was loaded anew, and others one that is free', async () => {
+    const w = new World({ fill: true });
+    const ben = w.join('Ben'), cleo = w.join('Cleo');
+    await w.run(1);
+    w.host.start(9);
+    await w.run(4);
+    const seats = [ben.me, cleo.me];
+    // Both leave for good. A stranger takes a colony that nobody has led, and not one of theirs.
+    ben.leave();
+    cleo.leave();
+    await w.run(3);
+    expect(w.host.status.gone).toEqual([false, true, true, false]);
+    const dora = w.join('Dora');
+    await w.run(3);
+    expect(dora.me).toBe(3);
+    // Cleo is back with another name for the line, Ben with another line under the same name.
+    const back = w.join('Cleopatra', 40, 'Cleo'), new_ = w.join('Ben', 40, 'new tab');
+    await w.run(3);
+    expect([new_.me, back.me]).toEqual(seats);
+    expect(w.host.match!.players.map((p) => p.name)).toEqual(['Ada', 'Ben', 'Cleopatra', 'Dora']);
+    expect(w.host.status.gone).toEqual([false, false, false, false]);
+    expect(w.host.admit(HELLO('one more'))).toBe('full');
+    // Somebody who is only gone for a moment has no claim to it: the next one who comes may lead them.
+    new_.leave();
+    await w.run(3);
+    const eva = w.join('Eva');
+    await w.run(3);
+    expect(eva.me).toBe(seats[0]);
+    await w.run(4);
+    expect(w.host.drift).toBe(0);
+  });
   it('tells the others when the host is gone, and they have the whole world to go on with', async () => {
     const w = new World({ rivals: 0 }), b = w.join('Bo');
     await w.run(1);

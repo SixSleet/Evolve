@@ -10,7 +10,8 @@ export interface Desktop {
 /** Only the build for the PC looks for it. In the browser version this is nothing, whatever the page holds. */
 export const DESKTOP: Desktop | null = import.meta.env.MODE === 'pc' ? ((globalThis as { desktop?: Desktop }).desktop ?? null) : null;
 
-/** Where the program is downloaded. */
+/** Where the game is played in a browser, and where the program is downloaded. */
+export const PLAY_PAGE = 'https://sixsleet.github.io/Evolve/';
 export const PC_PAGE = 'https://sixsleet.github.io/Evolve/pc/';
 declare const __SHELL__: string;
 /** Whether there is a newer program than this one. The game in it updates itself, the program does not. */

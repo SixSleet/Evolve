@@ -10,6 +10,15 @@ import type { RealmScene } from '../view/realm/scene';
 
 const passesOf = ({ env }: RealmScene) => [env.background, env.medium, env.shafts];
 
+/** The scenery of a map, drawn once out of sight so that nothing stutters when it comes on screen. */
+export async function scenery(pipeline: Pipeline, camera: THREE.Camera, r: Realm): Promise<RealmScene> {
+  const view = await createRealmView(pipeline, r);
+  await warm(pipeline.renderer, view.scene, camera, passesOf(view));
+  return view;
+}
+/** Its pictures take up room on the graphics card only from now on. */
+export const unpack = (pipeline: Pipeline, view: RealmScene): Promise<void> => upload(pipeline.renderer, view.scene, passesOf(view));
+
 /** The habitat behind a great step, made ready while the present one is still on screen. */
 export class Next {
   readonly view: Promise<RealmScene>;
@@ -27,14 +36,12 @@ export class Next {
   }
   private async build(run: Run, camera: THREE.Camera): Promise<RealmScene> {
     await survey(LINEAGES[run.lineage].stage);
-    const view = await createRealmView(this.pipeline, new Realm({ run, seed: 1 }));
-    await warm(this.pipeline.renderer, view.scene, camera, passesOf(view));
-    return view;
+    return scenery(this.pipeline, camera, new Realm({ run, seed: 1 }));
   }
-  /** Ready to be drawn. Its pictures take up room on the graphics card only from now on. */
+  /** Ready to be drawn. */
   async open(): Promise<RealmScene> {
     const view = await this.view;
-    await upload(this.pipeline.renderer, view.scene, passesOf(view));
+    await unpack(this.pipeline, view);
     return view;
   }
   fits(run: Run, road: Transition, built: string): boolean {

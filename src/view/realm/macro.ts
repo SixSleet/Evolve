@@ -219,7 +219,7 @@ export class MacroRealm extends RealmScene {
       if (!is || !r.sees(h.x, h.z)) continue;
       const { gait, ride, gape } = is.is, since = r.time - h.since, dead = h.state === 'dead' ? smooth(0, 3, since) : 0, size = h.kind.size * (h.state === 'dead' ? 1 - smooth(6, 9, since) : 1);
       const v = Math.hypot(h.vx, h.vz), gulp = h.state === 'hunt' ? Math.sin(Math.PI * cl(since / 0.7)) : 0, fx = Math.cos(h.h), fz = Math.sin(h.h), hit = cl(1 - (r.time - h.hit) / 0.25);
-      cam.near(h.x, 0, h.z, tv);
+      cam.near(h.x + h.vx * r.ahead, 0, h.z + h.vz * r.ahead, tv);
       const x = tv.x, z = tv.z, g = ground.lie(x, z, fx, fz, size * 0.8, tn, gait === 'creep' ? 1 : 0.2), low = g.y + ride * size;
       const y = gait === 'swim' ? Math.max(low, Math.min(low + 1.6 + 0.06 * size, this.stage.id === 'delta' ? -0.1 * size : Infinity)) : low, k = gait === 'swim' ? 0.8 : 0;
       p.size = size;

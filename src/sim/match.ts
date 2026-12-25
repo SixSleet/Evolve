@@ -108,9 +108,15 @@ export class Match {
   private brain(): Bot {
     return bot({ calm: 5, normal: 3.2, hard: 2 }[this.rules.mode], 2);
   }
+  private made: Realm | null = null;
+  /** The map that comes next, so that it can be drawn before everybody goes there. Nothing moves on it yet. */
+  prepare(leg = this.leg + 1): Realm {
+    const { rules, me, next: runs } = this;
+    return (this.made ??= new Realm({ run: runs[0]!, runs, me, seed: rules.seed + leg * 1009, mode: rules.mode, rivals: rules.rivals }));
+  }
   private open(): void {
-    const { rules, me } = this, runs = this.next;
-    this.realm = new Realm({ run: runs[0]!, runs, me, seed: rules.seed + this.leg * 1009, mode: rules.mode, rivals: rules.rivals });
+    this.realm = this.prepare(this.leg);
+    this.made = null;
     this.watch = this.realm.seats.map((s) => new Watch(this.realm, s.i));
     [this.ends, this.look] = [Infinity, 0];
     this.ready.fill(false);

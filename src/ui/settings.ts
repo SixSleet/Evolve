@@ -115,9 +115,9 @@ function filing(): HTMLElement {
   return h('section', { class: 'filing' }, h('h2', {}, say('Your line in a file')), h('div', { class: 'choices' }, h('button', { type: 'button', class: 'quiet', onclick: keep }, say('Save to a file')), h('button', { type: 'button', class: 'quiet', onclick: () => file.click() }, say('Load from a file'))), file, note, sure);
 }
 
-/** `drawing` says what is on screen right now. It is asked again whenever something changes, and once a second. */
-export function settingsPage(o: { settings: Settings; changed: () => void; drawing: () => string; speak: (l: Lang) => void; back: () => void }): HTMLElement & { tick: () => void } {
-  const s = o.settings, page = h('div', { class: 'sheetpage' }), now = h('p', { class: 'dim' }), files = filing();
+/** `drawing` says what is on screen right now. It is asked again whenever something changes, and once a second. `together`: whatever would load the page anew has to wait. */
+export function settingsPage(o: { settings: Settings; changed: () => void; drawing: () => string; speak: (l: Lang) => void; together: boolean; back: () => void }): HTMLElement & { tick: () => void } {
+  const s = o.settings, page = h('div', { class: 'sheetpage' }), now = h('p', { class: 'dim' }), files = o.together ? null : filing();
   const tick = () => void (now.textContent = o.drawing());
   const changed = (redraw = false) => {
     o.changed();
@@ -149,10 +149,10 @@ export function settingsPage(o: { settings: Settings; changed: () => void; drawi
         slide('Lens blur', 'blur', 0, 1), slide('Sharpness', 'sharp', 0, 1), slide('Film grain', 'grain', 0, 1), slide('Brightness', 'bright', 0.6, 1.6),
         tick_('Show the frame rate while playing', 'showRate')),
       h('section', {}, h('h2', {}, say('Text and buttons')),
-        row('Language', h('select', { onchange: (e: Event) => o.speak((e.target as HTMLSelectElement).value as Lang) }, (Object.keys(LANGS) as Lang[]).map((l) => h('option', { value: l, lang: l, selected: l === LANG }, LANGS[l])))),
+        o.together ? null : row('Language', h('select', { onchange: (e: Event) => o.speak((e.target as HTMLSelectElement).value as Lang) }, (Object.keys(LANGS) as Lang[]).map((l) => h('option', { value: l, lang: l, selected: l === LANG }, LANGS[l])))),
         slide('Size', 'size', 0.8, 1.6), tick_('Keep them in the middle of an ultrawide screen', 'middle')),
       h('section', {}, h('h2', {}, say('Sound and game')), slide('Volume', 'volume', 0, 1), slide('Speed of the map', 'sensitivity', 0.2, 2.5),
-        pick('Other species', RIVALS.findIndex(([m]) => m === s.rivals), RIVALS.map(([, name], i) => [i, name]), (v) => (s.rivals = RIVALS[v]![0]))),
+        o.together ? null : pick('Other species', RIVALS.findIndex(([m]) => m === s.rivals), RIVALS.map(([, name], i) => [i, name]), (v) => (s.rivals = RIVALS[v]![0]))),
       files,
       h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: o.back }, say('Done')),
         h('button', { type: 'button', class: 'quiet', onclick: () => { Object.assign(s, DEFAULTS); changed(true); } }, say('Back to the defaults')))));

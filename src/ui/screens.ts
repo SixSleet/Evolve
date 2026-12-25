@@ -23,9 +23,9 @@ const CONTROLS: [string, string][] = later([
   ['1, 2, 3', 'take the gene on that card'], ['Q, W, E, R', 'use a power'], ['Z, X, C', 'send a quarter, half or all of them'], ['A', 'pick everybody'], ['Tab', 'the next of your places'], ['H', 'back to your largest place'], ['S', 'whoever lives in the place you picked becomes a species of their own'],
   ['Space', 'stop time, you can still give orders'], ['+ and −', 'faster or slower'], ['G', 'the web of DNA'], ['T', 'your tree of life'], ['O', 'settings'], ['Esc', 'menu'],
 ]);
-const controlList = () => h('details', {}, h('summary', {}, say('Controls')), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, say(k)), h('dd', {}, say(v))])));
+export const controlList = () => h('details', {}, h('summary', {}, say('Controls')), h('dl', {}, CONTROLS.map(([k, v]) => [h('dt', {}, say(k)), h('dd', {}, say(v))])));
 
-function fullScreen(): HTMLElement | null {
+export function fullScreen(): HTMLElement | null {
   if (!canFill()) return null;
   const text = () => say(filled() ? 'Leave full screen' : 'Full screen'), b = button(text(), () => void turnFull(), 'quiet');
   onFull(b, () => (b.textContent = text()));
@@ -61,7 +61,7 @@ const lawList = (seen: readonly string[], own: boolean) => h('details', { class:
   h('p', { class: 'dim' }, say('All of this happens to living things, over and over. The first time that it happens to your line, you get a mutation for it.')),
   h('ul', {}, LAWS.map((l) => h('li', { class: seen.includes(l.id) ? 'seen' : '' }, h('i', {}, picture(l.sign)), h('span', {}, h('b', {}, l.name), h('small', {}, seen.includes(l.id) ? l.text : l.how))))));
 
-export function title(o: { saved: Run | null; found: readonly string[]; laws: readonly string[]; settings: () => void; play: () => void; fresh: () => void; tree: () => void; warning: string | null; rivals: Mode; rival: (m: Mode) => void }): HTMLElement {
+export function title(o: { saved: Run | null; found: readonly string[]; laws: readonly string[]; settings: () => void; play: () => void; fresh: () => void; tree: () => void; together: () => void; warning: string | null; rivals: Mode; rival: (m: Mode) => void }): HTMLElement {
   const s = o.saved;
   return h('div', { class: 'title' }, languages(),
     h('div', { class: 'lead' },
@@ -69,7 +69,7 @@ export function title(o: { saved: Run | null; found: readonly string[]; laws: re
       h('p', {}, say('You begin as a handful of cells, 4.2 billion years ago. Lead your species from place to place, choose its mutations, and outlive everyone who wants the same food. Whatever you take changes what you can become, billions of years later.')),
       h('div', { class: 'choices' },
         s ? button(s.ending ? say('See where your line ended') : say('Continue as {name}', { name: LINEAGES[s.lineage].name }), o.play, 'go') : button(say('Begin'), o.fresh, 'go'),
-        s ? button(say('Start a new life'), o.fresh, 'quiet') : null, s && s.tree.length > 1 ? button(say('Your tree of life'), o.tree, 'quiet') : null, button(say('Settings'), o.settings, 'quiet'), fullScreen(), DESKTOP ? button(say('Quit'), () => DESKTOP!.quit(), 'quiet') : null),
+        s ? button(say('Start a new life'), o.fresh, 'quiet') : null, button(say('Play together'), o.together, 'quiet'), s && s.tree.length > 1 ? button(say('Your tree of life'), o.tree, 'quiet') : null, button(say('Settings'), o.settings, 'quiet'), fullScreen(), DESKTOP ? button(say('Quit'), () => DESKTOP!.quit(), 'quiet') : null),
       outdated() ? h('p', {}, say('There is a newer version of the program: '), h('a', { href: PC_PAGE, target: '_blank', rel: 'noopener' }, say('to the download')), '.') : null,
       s && !s.ending ? h('p', { class: 'dim' }, say('{when}, {mutations} since the first cell', { when: ago(yearOf(s)), mutations: many(changesOf(s), 'mutation') })) : null,
       s?.ending ? null : rivalry(o.rivals, o.rival),

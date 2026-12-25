@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bandsOf, NOTHING, odds, Orders, type Spotted } from '../../src/game/orders';
+import { act } from '../../src/sim/realm/acts';
 import type { Power } from '../../src/sim/realm/powers';
 import type { Realm } from '../../src/sim/realm/realm';
 import { count, home, live, make, next, put, STEP } from './realm';
@@ -15,7 +16,7 @@ function desk() {
   put(r, b, 0, 12);
   live(r, STEP);
   const log: string[] = [], frame = { places: [] as number[], bands: [] as number[] };
-  const o = new Orders(r, { sent: (n) => log.push(`sent ${n}`), picked: () => log.push('picked'), used: (p, i) => log.push(`${p.id} ${i}`), within: () => frame });
+  const o = new Orders(r, { ask: (a) => act(r, r.me, a), sent: (n) => log.push(`sent ${n}`), picked: () => log.push('picked'), used: (p, i) => log.push(`${p.id} ${i}`), within: () => frame });
   const click = (s: Spotted, m = PLAIN) => { o.press(s, 0, 0); o.release(s, m, false); };
   const drag = (from: Spotted, to: Spotted, m = PLAIN) => { o.press(from, 0, 0); o.draw(to, 80, 40); o.release(to, m, true); };
   const left = (i: number) => count(r, 0, i);

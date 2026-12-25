@@ -205,6 +205,8 @@ export class Realm {
   lead = 0;
   readonly wild: Clade;
   news: News[] = [];
+  /** Seconds since the last step. Only what is drawn goes by it: things move on until the next one. */
+  ahead = 0;
   /** What each species has to hold for its great step. */
   readonly gates = new Map<number, Gate>();
   over: 'leap' | 'lost' | null = null;

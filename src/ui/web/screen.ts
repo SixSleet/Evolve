@@ -6,7 +6,7 @@ import { LANG, list, many, say, small } from '../../lang';
 import { CLASSES, classOf, classTo } from '../../sim/classes';
 import { blockedBy, isClosed } from '../../sim/genome';
 import { FAMILIES, FAMILY_IDS, familyOf, forecast, included, ROOTS, stageNo, treeOf, whole, type Family, type Line } from '../../sim/heritage';
-import { ENDINGS, LINEAGES, type EndingId } from '../../sim/lineages';
+import { ENDINGS, LINEAGES, type EndingId, type Transition } from '../../sim/lineages';
 import { powerOf } from '../../sim/realm/powers';
 import { aimOf, lettersOf, mutation, openRoads, roadsClosedBy, take, type Run } from '../../sim/run';
 import { STAGES } from '../../sim/stages';
@@ -203,6 +203,11 @@ export class WebScreen {
   /** The window has a new size. */
   fit(): void {
     this.stale = true;
+  }
+  /** The line has changed while the web was open: there may be more to spend. */
+  renew(): void {
+    this.replay();
+    this.change(true);
   }
   /** The part of the window left free for the living body, in pixels. */
   stage(): { x: number; y: number; w: number; h: number } {
@@ -641,11 +646,17 @@ export class WebScreen {
   private button(cls: string, text: string, run: () => void): HTMLElement {
     return h('button', { type: 'button', class: cls, onclick: run }, text);
   }
+  /** Whether a great step can be taken from here. In a match, whoever has taken it waits for the others. */
+  private onward(): Transition | null {
+    const { road, ready } = aimOf(this.run);
+    return ready && !this.rests ? road : null;
+  }
+  rests = false;
   private drawSide(): void {
     const s = this.picked ? WEB.spots.get(this.picked)! : null, run = this.run, on = this.button('go live', say(this.steps.length ? 'Pass them on' : 'Back'), () => this.done());
     if (!s || s.key === formOf(this.here)) {
-      const { road, ready } = aimOf(run);
-      return this.tell(this.now(), [ready && road && !this.steps.length ? this.button('quiet leave', say('{step} now', { step: road.name }), () => this.hooks.leave()) : null,
+      const road = this.onward();
+      return this.tell(this.now(), [road && !this.steps.length ? this.button('quiet leave', say('{step} now', { step: road.name }), () => this.hooks.leave()) : null,
         this.steps.length > 1 ? this.button('quiet', say('Give all back'), () => {
           this.steps = [];
           this.replay();
@@ -668,7 +679,7 @@ export class WebScreen {
   }
   /** The line as it is, what it can do with its mutations, and where it could go. */
   private now(): Child {
-    const run = this.run, d = this.draft, { road, ready } = aimOf(run), n = this.steps.length, fresh = run.genome.length === run.born && !run.letters.length && run.path.length > 0;
+    const run = this.run, d = this.draft, road = this.onward(), n = this.steps.length, fresh = run.genome.length === run.born && !run.letters.length && run.path.length > 0;
     const picks = this.steps.map((id) => {
       const s = WEB.spots.get(keyOf(this.here, id))!;
       return h('li', {}, this.button('pick', nameOf(s), () => this.giveBack(id)));
@@ -678,7 +689,7 @@ export class WebScreen {
       h('h1', {}, say(n ? 'Your next generation' : 'Your DNA')),
       n ? null : h('p', {}, run.points ? say('You have {mutations} to use. Click a glowing spot to take it. Or choose a goal further away: the next gene on the way there is then always on your first card.', { mutations: many(run.points, 'mutation') }) : say('Every birth brings the next mutation closer. Choose a goal, and the next gene on the way there is always on your first card.')),
       n ? [h('ul', { class: 'picks', 'aria-label': say('Taken. Click one to give it back.') }, picks), this.traits(this.pheno(run.genome, lettersOf(run)), this.pheno(d.genome, lettersOf(d))), later] : null,
-      ready && road ? h('div', { class: 'decides' }, h('b', {}, say('The way on is open: {step}', { step: small(road.name) })), h('p', {}, road.how)) : null,
+      road ? h('div', { class: 'decides' }, h('b', {}, say('The way on is open: {step}', { step: small(road.name) })), h('p', {}, road.how)) : null,
       n ? null : this.ways(),
       fresh && !n ? bequest(run) : null,
       fate && !n ? h('p', { class: 'fate' }, say('If your line follows its strengths to the end, it becomes '), h('b', {}, fate.name), `. ${fate.text}`) : null,

@@ -80,8 +80,9 @@ export class Crowd {
         const at = u.foe && !u.foe.dead ? u.foe : null;
         b.bite += ((at && Math.hypot(wrap(at.x - u.x, size), wrap(at.z - u.z, size)) < 2.8 ? 1 : 0) - b.bite) * (1 - Math.exp(-dt * 8));
       }
-      b.x = u.x + size * Math.round((cam.at.x - u.x) / size);
-      b.z = u.z + size * Math.round((cam.at.z - u.z) / size);
+      const go = u.dead ? 0 : r.ahead;
+      b.x = u.x + u.vx * go + size * Math.round((cam.at.x - u.x) / size);
+      b.z = u.z + u.vz * go + size * Math.round((cam.at.z - u.z) / size);
       b.grown = Math.min(1, b.grown + dt / RAISE);
       if (r.mine(u.c)) b.seen = 1;
       else if (u.id % 6 === step) b.seen += ((r.sees(u.x, u.z) ? 1 : 0) - b.seen) * Math.min(1, real * 24);

@@ -2,6 +2,17 @@ import { createHash } from 'node:crypto';
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 
+/**
+ * One number for everything that decides what happens in a match. Every computer works out the world by itself, so only
+ * those with the same number can play together. The browser version and the PC version share the rules, and so the number.
+ */
+const RULES = ['src/sim', 'src/core', 'src/net', 'src/env/fields.ts', 'src/game/party.ts'];
+function rules(): string {
+  const files = RULES.flatMap((d) => (d.endsWith('.ts') ? [d] : readdirSync(d, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`))).map((f) => f.replaceAll('\\', '/')).sort(), sum = createHash('sha256');
+  for (const f of files) sum.update(f).update(readFileSync(f, 'utf8').replaceAll('\r', ''));
+  return sum.digest('hex').slice(0, 12);
+}
+
 /** The icon stays in public/, which is not copied into these builds. */
 const icon = (html: string): string => html.replace('./icon.svg', './public/icon.svg');
 
@@ -43,7 +54,7 @@ export default defineConfig(({ mode }) => {
     base: './',
     publicDir: own ? false : '../public',
     plugins: own ? [own.plugin] : [],
-    define: { __SHELL__: JSON.stringify((JSON.parse(readFileSync('desktop/package.json', 'utf8')) as { version: string }).version) },
+    define: { __RULES__: JSON.stringify(rules()), __SHELL__: JSON.stringify((JSON.parse(readFileSync('desktop/package.json', 'utf8')) as { version: string }).version) },
     server: { fs: { allow: ['..'] } },
     build: {
       outDir: own?.out ?? '../dist',

@@ -24,7 +24,8 @@ interface Lesson {
 const threat = ({ r }: Seen) => r.turns.list.some((t) => t.kind.omen === 'bad' && t.state === 'warn' && t.places.some((p) => r.our[p]! > 0) && t.places.length < 9);
 
 const LESSONS: Lesson[] = [
-  { id: 'send', text: later('The blue ones are yours. Hold the left button on them, drag to the next place and let go.'), when: () => true, done: ({ d }) => d.sent > 0, hint: true, secs: 60 },
+  { id: 'send', text: later('The blue ones are yours. Hold the left button on them, drag to the next place and let go.'), when: ({ r }) => r.alone, done: ({ d }) => d.sent > 0, hint: true, secs: 60 },
+  { id: 'yours', text: later('Yours have the colour next to your name. Hold the left button on them, drag to the next place and let go.'), when: ({ r }) => !r.alone, done: ({ d }) => d.sent > 0, hint: true, secs: 60 },
   { id: 'card', text: later('You have a mutation. Click a gene on the right that is lit up: it changes every one of you at once.'), when: ({ can, d }) => can && !d.cards, done: ({ d }) => d.cards > 0, secs: 40 },
   { id: 'flee', text: later('Something bad is coming to one of your places. Hold Shift while you drag, and everybody leaves.'), when: threat, done: (s) => s.d.all > 0 || !threat(s), secs: 16 },
   { id: 'spread', text: later('A full ring means a full place. Send some on: the more places you hold, the more of you there are.'), when: ({ d }) => d.sent > 0, done: ({ r }) => r.ours >= 3, secs: 45 },
@@ -37,7 +38,7 @@ const LESSONS: Lesson[] = [
   { id: 'power', text: later('Your genes gave you a power. Its button is at the bottom, and Q uses it.'), when: ({ r, d }) => r.you.powers.length > 0 && !d.powers, done: ({ d }) => d.powers > 0, secs: 25 },
   { id: 'hunter', text: later('A hunter takes one of you after the other. Go somewhere else until it leaves, or bring many: enough of you can bring it down.'), when: ({ r }) => r.hunters.list.some((h) => (h.state === 'come' || h.state === 'hunt') && h.at >= 0 && r.our[h.at]! > 0), done: () => false, secs: 14 },
   { id: 'rival', text: later('Another species wants the same places. Take all of theirs and it dies out.'), when: ({ r }) => r.places.some((p) => r.seen[p.i] && r.other(r.owner[p.i]!)), done: () => false, secs: 12 },
-  { id: 'pause', text: later('Space stops time. You can look around and give orders while it stands still.'), when: ({ r }) => r.time > 70, done: ({ d }) => d.paused > 0, secs: 14 },
+  { id: 'pause', text: later('Space stops time. You can look around and give orders while it stands still.'), when: ({ r }) => r.alone && r.time > 70, done: ({ d }) => d.paused > 0, secs: 14 },
 ];
 
 export class Coach {
@@ -72,7 +73,7 @@ export class Coach {
       }
       if (!done && now.t < (now.l.secs ?? 20)) {
         // A mutation, or a danger, comes before everything else.
-        const first = LESSONS.find((l) => (l.id === 'card' || l.id === 'flee' || l.id === 'hunter') && l !== now.l && now.l.id !== 'send' && !this.learnt.has(l.id) && l.when(s) && !l.done(s));
+        const first = LESSONS.find((l) => (l.id === 'card' || l.id === 'flee' || l.id === 'hunter') && l !== now.l && !now.l.hint && !this.learnt.has(l.id) && l.when(s) && !l.done(s));
         if (first) this.now = { l: first, t: 0 };
         return say((this.now ?? now).l.text);
       }

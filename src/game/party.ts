@@ -153,6 +153,8 @@ interface Guest {
 export class Host extends Party {
   readonly host = true;
   private readonly guests: Guest[] = [];
+  /** The colony that somebody had in this match, by what they are known by. */
+  private readonly had = new Map<string, number>();
   private asked: { seat: number; order: Order }[] = [];
   /** What has not been told yet. */
   private out: { k: number; n: number; z: number[]; o: Asked[] } = { k: 0, n: 0, z: [], o: [] };
@@ -176,9 +178,12 @@ export class Host extends Party {
   /** Whether somebody may come in. */
   admit(h: Hello): No | null {
     if (this.guests.some((g) => g.id === h.id)) return null;
-    // While a match is on, a colony that the computer leads can be taken over.
-    const free = this.match ? this.match.players.some((p, i) => p.bot && !this.guests.some((g) => g.seat === i)) : this.guests.length + 1 < SEATS;
-    return free ? null : 'full';
+    return (this.match ? this.free().length : this.guests.length + 1 < SEATS) ? null : 'full';
+  }
+  /** Colonies that the computer leads, and somebody can take over: first their own, then those that nobody has led yet. */
+  private free(id = '', name = ''): number[] {
+    const { players } = this.match!, rank = (i: number) => (this.had.get(id) === i ? 0 : name && players[i]!.name === name ? 1 : players[i]!.name ? 3 : 2);
+    return players.map((_, i) => i).filter((i) => players[i]!.bot && !this.guests.some((g) => g.wire && g.seat === i)).sort((a, b) => rank(a) - rank(b) || a - b);
   }
   welcome(wire: Wire, { id }: Hello): void {
     let g = this.guests.find((x) => x.id === id);
@@ -224,6 +229,14 @@ export class Host extends Party {
     }
   }
   private enter(g: Guest, name: string): void {
+    const { match: m } = this;
+    if (m && g.seat < 0) {
+      // Their own colony, or one that the computer has led so far.
+      g.seat = this.free(g.id, name)[0] ?? -1;
+      // Whoever had it before is somebody new if they come back.
+      const old = this.guests.findIndex((o) => o !== g && o.seat >= 0 && o.seat === g.seat);
+      if (old >= 0) this.guests.splice(old, 1);
+    }
     if (g.name) name = g.name;
     else {
       // Two with the same name could not be told apart.
@@ -232,15 +245,13 @@ export class Host extends Party {
       for (let n = 2; others.includes(name); n++) name = `${base.slice(0, NAME - 2)} ${n}`;
       g.name = name;
     }
-    const { match: m } = this;
     if (!m) return this.changed();
-    // Their own colony, or one that the computer led so far.
-    if (g.seat < 0) g.seat = m.players.findIndex((p, i) => p.bot && !this.guests.some((o) => o.seat === i));
     if (g.seat < 0) {
       this.tell(g, { t: 'bye' });
       this.guests.splice(this.guests.indexOf(g), 1);
       return g.wire?.close();
     }
+    this.had.set(g.id, g.seat);
     this.asked.push({ seat: g.seat, order: { do: 'auto', seat: g.seat, on: false, name } });
     this.status.gone[g.seat] = false;
     this.table.went(g.seat, true);
@@ -280,6 +291,8 @@ export class Host extends Party {
     const { length, rivals, mode, fill } = this.room, here = this.guests.filter((g) => g.name && g.wire);
     for (const g of this.guests) g.seat = -1;
     here.forEach((g, i) => Object.assign(g, { seat: i + 1, k: 0, leg: -1, from: 0 }));
+    this.had.clear();
+    for (const g of here) this.had.set(g.id, g.seat);
     const players: Player[] = [this.name, ...here.map((g) => g.name)].map((name) => ({ name, bot: false })), rules: Rules = { seed, length, rivals, mode };
     while (players.length < (fill ? SEATS : 2)) players.push({ name: '', bot: true });
     for (const g of here) this.tell(g, { t: 'begin', me: g.seat, rules, players });

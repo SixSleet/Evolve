@@ -64,22 +64,30 @@ export function powersOf(lineage: LineageId, genome: readonly string[]): Power[]
   return out;
 }
 
+/** Whether a power would do anything there. */
+export function works(r: Realm, c: Clade, p: Power, place = -1): boolean {
+  const there = r.units.filter((u) => u.at === place && !u.go && !u.dead), mine = there.some((u) => u.c === c.i);
+  switch (p.kind) {
+    case 'rush': return r.units.some((u) => u.c === c.i && !u.dead && u.go);
+    case 'poison': case 'strike': return mine && (there.some((u) => r.foes(u.c, c.i)) || r.hunters.list.some((h) => h.at === place && h.state === 'hunt'));
+    case 'hold': case 'feed': return mine;
+    default: return true;
+  }
+}
 /** Uses a power. Returns false where it would do nothing. */
 export function use(r: Realm, c: Clade, p: Power, place = -1): boolean {
+  if (!works(r, c, p, place)) return false;
   const mine = r.units.filter((u) => u.c === c.i && !u.dead), there = mine.filter((u) => u.at === place && !u.go), foes = r.units.filter((u) => r.foes(u.c, c.i) && u.at === place && !u.go && !u.dead);
   const beast = r.hunters.list.find((h) => h.at === place && h.state === 'hunt');
   switch (p.kind) {
     case 'rush':
-      if (!mine.some((u) => u.go)) return false;
       c.rush = r.time + 6;
       return true;
     case 'poison':
-      if (!there.length || !(foes.length || beast)) return false;
       for (const u of foes) Object.assign(u, { hp: u.hp - 0.45 / Math.sqrt(r.clades[u.c]!.stats.defence), hit: r.time });
       if (beast) Object.assign(beast, { state: 'leave', timer: 9 });
       return true;
     case 'strike': {
-      if (!there.length || !(foes.length || beast)) return false;
       foes.sort((a, b) => a.hp - b.hp);
       const harm = 0.85 * c.stats.attack;
       if (beast) beast.hp -= (there.length * harm * 0.4) / beast.kind.health;
@@ -90,11 +98,9 @@ export function use(r: Realm, c: Clade, p: Power, place = -1): boolean {
       return true;
     }
     case 'hold':
-      if (!there.length) return false;
       for (const u of there) u.shut = r.time + 9;
       return true;
     case 'feed':
-      if (!there.length) return false;
       r.feast(place, 1.5, 20, 3);
       return true;
     case 'sense':

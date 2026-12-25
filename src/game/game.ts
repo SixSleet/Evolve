@@ -8,20 +8,23 @@ import { Pipeline, type FrameInput } from '../gfx/pipeline';
 import { many, say, small, speak, the } from '../lang';
 import { familyOf } from '../sim/heritage';
 import { found, remember } from '../sim/kin';
+import type { Match, Told } from '../sim/match';
+import { welcome } from '../sim/onward';
 import { prune } from '../sim/branches';
 import { classTo } from '../sim/classes';
 import { LINEAGES, type Transition } from '../sim/lineages';
-import { goalAhead, offers, type Offer } from '../sim/offers';
+import { goalAhead, type Offer } from '../sim/offers';
+import { act, type Act } from '../sim/realm/acts';
 import { bot, play, type Bot } from '../sim/realm/bot';
 import { bodyOf } from '../sim/realm/clade';
 import { keepLaw, lawOf, seenLaws, Watch, type LawId } from '../sim/realm/laws';
 import { part, settle, type Fate } from '../sim/realm/legacy';
-import { powerOf, type Power } from '../sim/realm/powers';
+import { powerOf, works, type Power } from '../sim/realm/powers';
 import { Realm, type News } from '../sim/realm/realm';
 import { dropRealm, keepRealm, restoreRealm } from '../sim/realm/save';
 import { whose, whyNot, type Sprout } from '../sim/realm/split';
 import type { Turn } from '../sim/realm/turns';
-import { aimOf, cross, forget, leadOn, load, mutation, newRun, rewind, save, spread, stay, yearOf, type Run, type Store } from '../sim/run';
+import { aimOf, cross, forget, leadOn, load, mutation, newRun, rewind, save, stay, yearOf, type Run, type Store } from '../sim/run';
 import { glyph, keepGlyphs } from '../ui/glyphs';
 import { icon } from '../ui/icons';
 import { HUE } from '../ui/line';
@@ -41,9 +44,12 @@ import { Leap } from './leap';
 import { Meter } from './meter';
 import { Next } from './next';
 import { bandsOf, NOTHING, Orders, type Share, type Spotted } from './orders';
+import type { Together } from './together';
 
 type Mode = 'title' | 'play' | 'leap' | 'screen';
 const SETTINGS = 'evolve.settings.v1';
+/** The match that this window takes part in: it outlives loading the page anew. */
+export const SEAT = 'evolve.seat.v1';
 /** Set when the graphics card gave up and the settings were lowered. */
 const EASED = 'evolve.eased.v1';
 /** Longest step of the world, seconds between two saves, and how far you see when there is no haze to speak of. */
@@ -56,7 +62,7 @@ const RATES = [1, 2, 4];
 /** Splitting off works like a power: it asks for one of your places. */
 const SPLIT: Power = { id: 'split', kind: 'sense', label: say('Split off'), icon: 'sense', text: '', wait: 0, on: 'place' };
 /** Storage can be missing or forbidden, for example inside a sandboxed frame. The game then runs without saving. */
-const store: Store = (() => {
+export const store: Store = (() => {
   try {
     localStorage.getItem(SETTINGS);
     return localStorage;
@@ -99,24 +105,28 @@ export class Game implements Hands {
   private bot: Bot = bot(2.5);
   /** For tests: your side plays by itself. */
   auto = false;
-  private resume: (() => void) | null = null;
+  resume: (() => void) | null = null;
   private last = 0;
   private time = 0;
   private fade = 1;
-  private fadeTo = 0;
+  fadeTo = 0;
   private saved = KEEP;
   private readonly meter = new Meter();
   /** Pictures per second, for those who want to see it. */
   private readonly speed = document.createElement('output');
   private busy = false;
   /** While the web is open the world is only a window in its panel: where that is, in pixels. */
-  private box: { x: number; y: number; w: number; h: number } | null = null;
+  box: { x: number; y: number; w: number; h: number } | null = null;
   /** The view of the player, kept while the camera is needed elsewhere. */
   private own: { x: number; z: number; dist: number } | null = null;
   /** The great step that is being taken. */
   private leap: { way: Leap; t: Transition; words: ReturnType<typeof screens.passage>; next: { realm: Realm; view: RealmScene } | null } | null = null;
   /** The habitat after this one, made ready while you play. */
   private next: Next | null = null;
+  /** With others: the room, everybody in it, and what they do together. */
+  club: Together | null = null;
+  /** The match on the map that is on screen. Alone there is none. */
+  match: Match | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly canvas: HTMLCanvasElement) {
     this.settings = restore(store.getItem(SETTINGS));
@@ -140,9 +150,9 @@ export class Game implements Hands {
     this.web = new WebScreen({
       preview: (g) => this.view?.wear(this.realm, g), live: (steps) => this.live(steps), leave: () => this.toGate(),
       aim: (key) => {
-        this.run!.aim = key;
+        this.aim(key);
         this.hud.deal();
-        save(this.run!, store);
+        this.jot();
       },
       sound: (what) => (what === 'take' ? this.sound.take() : what === 'back' ? this.sound.giveBack() : this.sound.tick()),
     });
@@ -155,10 +165,14 @@ export class Game implements Hands {
       if (this.box) this.intoPanel();
     });
     // The window is being closed.
-    addEventListener('pagehide', () => this.mode === 'play' && this.keep());
+    addEventListener('pagehide', () => {
+      if (this.mode === 'play') this.keep();
+      this.club?.close(true);
+    });
+    addEventListener('hashchange', () => void this.invited());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        if (this.mode === 'play') this.pause();
+        if (this.mode === 'play' && !this.match) this.pause();
         this.sound.sleep();
       } else if (this.run) this.sound.wake();
     });
@@ -185,7 +199,7 @@ export class Game implements Hands {
     this.since = performance.now();
     const s = this.settings, { pipeline } = this, q = qualityOf(s);
     this.sound.setVolume(s.volume);
-    if (this.run) this.realm.setMode(s.rivals);
+    if (this.run && !this.match) this.realm.setMode(s.rivals);
     if ((Object.keys(q) as (keyof typeof q)[]).some((k) => q[k] !== pipeline.quality[k])) pipeline.setQuality(q);
     Object.assign(pipeline.taste, { bright: s.bright, sharp: s.sharp, grain: s.grain });
     if (this.view) this.view.lens = s.blur;
@@ -230,14 +244,14 @@ export class Game implements Hands {
     const { width: w, height: h, unaided } = this.pipeline, { rate } = this.meter;
     return `${say(!rate ? 'Drawing {w} × {h} pixels.' : Math.round(rate) === 1 ? 'Drawing {w} × {h} pixels at one frame per second.' : 'Drawing {w} × {h} pixels at {rate} frames per second.', { w, h, rate: Math.round(rate) })}${unaided ? ` ${say('Your browser is not using your graphics card. Turn on hardware acceleration in the browser settings, then reload.')}` : ''}`;
   };
-  private openSettings(back: () => void): void {
+  openSettings(back: () => void): void {
     store.removeItem(EASED);
     const done = () => {
       this.page = null;
       back();
     };
     this.resume = done;
-    this.page = settingsPage({ settings: this.settings, changed: this.applySettings, drawing: this.drawing, back: done, speak: (l) => { this.keep(); speak(l); } });
+    this.page = settingsPage({ settings: this.settings, changed: this.applySettings, drawing: this.drawing, back: done, together: !!this.club, speak: (l) => { this.keep(); speak(l); } });
     this.show(this.page, false);
   }
   private page: ReturnType<typeof settingsPage> | null = null;
@@ -279,6 +293,7 @@ export class Game implements Hands {
     return new Realm({ run, seed: run.seed + run.path.length * 1009 + run.deaths * 31, mode: this.settings.rivals });
   }
   private put(view: RealmScene, r: Realm, built: string): void {
+    this.staged++;
     this.view = view;
     this.realm = r;
     this.built = built;
@@ -290,26 +305,36 @@ export class Game implements Hands {
     if (this.cam) this.cam.move(view.ground);
     else this.cam = new MapCamera(this.camera, view.ground);
     if (this.orders) this.orders.reset(r);
-    else this.orders = new Orders(r, { sent: (n, _to, share) => this.sent(n, share), picked: (place) => this.picked(place), used: (p, place) => (p === SPLIT ? this.partAt(place) : this.useOn(p.id, place)), within: (...b) => this.within(...b) });
+    else this.orders = new Orders(r, { sent: (n, _to, share) => this.sent(n, share), picked: (place) => this.picked(place), used: (p, place) => (p === SPLIT ? this.partAt(place) : this.useOn(p.id, place)), within: (...b) => this.within(...b), ask: (a) => this.ask(a) });
     this.warned.clear();
     this.lit = [];
   }
+  /** How often something has been put on screen. Whoever comes too late sees that something else is there by now. */
+  private staged = 0;
   /** Puts a habitat on screen. The scenery is kept when the ground is the same. */
   private async stage(r: Realm): Promise<void> {
     if (this.view && this.site === siteOf(r) && this.built === builtIn(this.settings)) this.put(this.view, r, this.built);
     else {
       // Everyone waits for this, so it is not done in small pieces.
       setHaste('once');
-      const want = builtIn(this.settings), view = await createRealmView(this.pipeline, r);
+      const want = builtIn(this.settings), at = ++this.staged, view = await createRealmView(this.pipeline, r);
       setHaste('gentle');
+      if (at !== this.staged) return view.dispose();
       this.view?.dispose();
       this.put(view, r, want);
     }
     this.sound.ambience(r.stage.id);
   }
 
+  /** Another page comes over the map, wherever the player is. */
+  halt(): void {
+    if (this.box) this.outOfPanel();
+    this.mode = 'screen';
+    this.rest();
+    this.hud.stay();
+  }
   /** The world no longer listens to the mouse. */
-  private rest(): void {
+  rest(): void {
     this.controls.active = false;
     this.controls.release();
     this.controls.cursor('');
@@ -320,26 +345,61 @@ export class Game implements Hands {
 
   async start(): Promise<void> {
     requestAnimationFrame(this.loop);
-    await this.showTitle();
+    const there = this.showTitle();
+    void this.invited();
+    await there;
   }
 
-  private show(el: HTMLElement | null, dim = true): void {
+  show(el: HTMLElement | null, dim = true): void {
     this.overlay.replaceChildren(...(el ? [el] : []));
     this.overlay.classList.toggle('veil', !!el && dim);
     this.root.dataset.mode = this.mode;
     el?.querySelector<HTMLElement>('.go:not([disabled])')?.focus({ preventScroll: true });
   }
 
-  async showTitle(): Promise<void> {
+  /** The title, or another page, in front of a world that goes about its business. */
+  async showTitle(page: () => void = () => this.titlePage()): Promise<void> {
+    if (this.box) this.outOfPanel();
     this.mode = 'title';
     this.rest();
     this.leap = null;
     this.next?.drop();
     this.next = null;
-    this.run = null;
+    this.run = this.match = null;
     this.hud.column.set(4200);
-    this.titlePage();
+    page();
     await this.behind();
+  }
+  /** To play with others: the way in, or straight to the room whose link was opened. */
+  async together(code: string | null = null): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const { Together } = await import('./together');
+      this.club ??= new Together(this);
+    } catch {
+      return this.titlePage(say('This part of the game could not be loaded. Check your connection, then try again.'));
+    } finally {
+      this.busy = false;
+    }
+    this.club.enter(code);
+  }
+  /** A link to a room was opened: this page with the code behind it. */
+  private async invited(): Promise<void> {
+    const code = /^#join=(.+)$/.exec(location.hash)?.[1] ?? this.left();
+    if (!code || this.mode !== 'title') return;
+    // Used once. Otherwise loading the page anew would lead there again.
+    history.replaceState(null, '', location.pathname + location.search);
+    await this.together(code);
+  }
+  /** The code of the room this window was in when the page was loaded anew. */
+  private left(): string | null {
+    if (this.club) return null;
+    try {
+      return (JSON.parse(sessionStorage.getItem(SEAT) ?? 'null') as { code?: string } | null)?.code ?? null;
+    } catch {
+      return null;
+    }
   }
   /** Behind the title a world goes about its business, and when that is over, another one. */
   private turning = false;
@@ -355,6 +415,7 @@ export class Game implements Hands {
     r.news.length = 0;
     this.fade = 1;
     await this.stage(r);
+    if (this.realm !== r) return;
     const home = r.places[most(r)]!;
     this.cam.yaw = -1.9;
     this.cam.jump(home.x, home.z, 27);
@@ -365,10 +426,12 @@ export class Game implements Hands {
     if (this.pipeline.unaided) return say(DESKTOP ? 'Evolve is not using your graphics card, so it will be slow. A newer driver for the card usually helps.' : 'Your browser draws this without your graphics card, so it will be slow. Turn on hardware acceleration in the browser settings, then reload.');
     return store.getItem(EASED) ? say('The graphics card gave up at the last settings, so the picture is simpler now. You can change it in the settings.') : null;
   }
-  private titlePage = (): void => {
+  titlePage = (trouble = ''): void => {
     const saved = load(store);
     this.resume = null;
-    this.show(screens.title({ saved, found: found(store), laws: seenLaws(store), warning: this.warning(), rivals: this.settings.rivals, rival: (m) => { this.settings.rivals = m; this.applySettings(); }, settings: () => this.openSettings(this.titlePage), play: () => void this.begin(saved!), fresh: () => this.fresh(), tree: () => this.showTree(saved!, this.titlePage) }), false);
+    this.club?.close();
+    this.club = null;
+    this.show(screens.title({ saved, found: found(store), laws: seenLaws(store), warning: trouble || this.warning(), rivals: this.settings.rivals, rival: (m) => { this.settings.rivals = m; this.applySettings(); }, settings: () => this.openSettings(this.titlePage), play: () => void this.begin(saved!), fresh: () => this.fresh(), tree: () => this.showTree(saved!, this.titlePage), together: () => void this.together() }), false);
   };
   private fresh(): void {
     this.untold.length = 0;
@@ -392,7 +455,7 @@ export class Game implements Hands {
     const r = this.makeRealm(run), back = restoreRealm(r, store);
     if (!back) {
       prune(run.tree, run.twig, run.path.length);
-      this.welcome(run);
+      welcome(run);
     }
     r.plant();
     await this.stage(r);
@@ -400,10 +463,6 @@ export class Game implements Hands {
     this.home(back ? PLAYING : OPENING);
     if (!back) this.unfold(0.9);
     this.play();
-  }
-  /** Enough mutations for a first gene, so that there is something to decide at once. */
-  private welcome(run: Run): void {
-    run.points = Math.max(run.points, Math.min(9, ...offers(run).map((o) => o.steps)));
   }
   /** Rises until the first place to go to is in the picture as well, and neither of the two lies under a panel. */
   private unfold(rate: number): void {
@@ -421,7 +480,30 @@ export class Game implements Hands {
     this.cam.jump(p.x, p.z, dist);
   }
 
-  private play(): void {
+  /** The map of a match, in its scenery. `stay`: it is the same as before, only the world in it comes from somebody else. */
+  meet(m: Match, view: RealmScene, built: string, stay: boolean): void {
+    const r = m.realm;
+    if (this.box) this.outOfPanel();
+    if (view !== this.view) this.view?.dispose();
+    this.match = m;
+    this.run = r.you.run;
+    this.put(view, r, built);
+    this.clock = r.time;
+    this.sound.ambience(r.stage.id);
+    if (!stay) {
+      this.home(OPENING);
+      this.unfold(0.9);
+    }
+    this.play();
+    // The settings may have changed while it was being made.
+    void this.refresh();
+  }
+  /** Whether the scenery that is on screen shows this ground as well. */
+  shows(r: Realm): boolean {
+    return !!this.view && this.site === siteOf(r) && this.built === builtIn(this.settings);
+  }
+
+  play(): void {
     const run = this.run!;
     this.mode = 'play';
     this.show(null);
@@ -445,9 +527,31 @@ export class Game implements Hands {
     this.controls.active = true;
   }
   private keep(): void {
-    if (!this.run || this.mode === 'title') return;
+    // A match is nobody's to keep, and your own line waits where you left it.
+    if (!this.run || this.mode === 'title' || this.match) return;
     save(this.run, store);
     if (!this.run.ending && !this.realm.over) keepRealm(this.realm, store);
+  }
+  /** Only the line, and not the map. */
+  private jot(): void {
+    if (!this.match) save(this.run!, store);
+  }
+
+  /** Whatever is to happen on the map goes this way: at once when you are alone, and a moment later for everybody when you are not. */
+  private ask(a: Act): boolean {
+    const { match, realm: r } = this;
+    if (!match) return act(r, r.me, a);
+    if (r.seat.done && a.do !== 'gene' && a.do !== 'steps' && a.do !== 'aim') {
+      this.hud.note(say('You have taken your great step. The others still have to take theirs.'), 'var(--gold)', 4);
+      return false;
+    }
+    this.club!.ask(a);
+    return true;
+  }
+  /** Shown at once, whatever the others are doing: nobody else goes by it. */
+  private aim(key: string | null): void {
+    this.run!.aim = key;
+    if (this.match) this.ask({ do: 'aim', c: this.realm.lead, key });
   }
 
   // ── Genes ──────────────────────────────────────────────────────────────
@@ -459,14 +563,14 @@ export class Game implements Hands {
       this.sound.giveBack();
       return this.hud.note(say('{gene} takes {mutations}. You need {n} more.', { gene: mutation(run.lineage, o.id).name, mutations: many(o.steps, 'mutation'), n: o.steps - run.points }), 'var(--dna)', 3.5);
     }
-    if (r.mutate(r.you, o.id)) this.deeds.cards++;
+    if (this.ask({ do: 'gene', c: r.lead, id: o.id })) this.deeds.cards++;
   }
   /** New genes run through the species, and everything follows from them. */
   private changed(genes: readonly string[], c: number): void {
     // It is another one of yours that has changed.
     if (c !== this.realm.lead) return this.sound.mutate();
     const r = this.realm, run = this.run!, l = run.lineage, id = [...genes].reverse().find((g) => !g.includes('.'));
-    if (!goalAhead(run)) run.aim = null;
+    if (run.aim && !goalAhead(run)) this.aim(null);
     this.sound.mutate();
     this.hud.turn++;
     this.hud.deal();
@@ -482,11 +586,7 @@ export class Game implements Hands {
   /** From the web back to the map, with what was taken there. */
   private live(steps: readonly string[]): void {
     this.surface();
-    if (!steps.length) return;
-    const r = this.realm, run = this.run!, free = spread(run, steps), all = [...steps, ...free];
-    r.refresh(r.you);
-    r.news.push({ t: 'mutated', c: r.lead, ids: all });
-    this.deeds.cards++;
+    if (steps.length && this.ask({ do: 'steps', c: this.realm.lead, steps: [...steps] })) this.deeds.cards++;
   }
 
   // ── Several species ────────────────────────────────────────────────────
@@ -510,7 +610,7 @@ export class Game implements Hands {
     this.run = this.realm.you.run;
     this.hud.deal();
     this.lookAhead();
-    save(this.run, store);
+    this.jot();
   }
   /** Some of yours are to go their own way: those in the place that is picked, or one that is asked for. */
   private part(): void {
@@ -541,7 +641,7 @@ export class Game implements Hands {
       this.sound.giveBack();
       return this.hud.note(say('{gene} takes {mutations}. You need {n} more.', { gene: mutation(c.lineage, s.id).name, mutations: many(s.steps.length, 'mutation'), n: short }), 'var(--dna)', 3.5);
     }
-    if (!r.branch(place, s)) {
+    if (whyNot(r, place) || !this.ask({ do: 'branch', place, id: s.id })) {
       this.hud.note(whyNot(r, place) ?? say('That is not possible right now.'), 'var(--gold)', 5);
       return this.hud.stay();
     }
@@ -561,6 +661,7 @@ export class Game implements Hands {
     const run = this.run!, { at, dist } = this.cam;
     this.own ??= { x: at.x, z: at.z, dist };
     this.show(this.web.el, false);
+    this.web.rests = !!this.realm.seat.done;
     this.web.open(run, (g, small) => bodyOf(run, g, small));
     this.intoPanel();
   }
@@ -592,15 +693,13 @@ export class Game implements Hands {
 
   // ── Great steps ────────────────────────────────────────────────────────
 
-  /** Shows the place that has to be held. */
+  /** A great step begins: a place has to be held for it. */
   private begins(t: Transition): void {
-    const r = this.realm, g = r.open(t), p = r.places[g.place]!;
-    this.cam.fly(p.x, p.z, 58);
-    this.sound.discover();
-    this.keep();
+    this.ask({ do: 'gate', c: this.realm.lead, road: t.id });
   }
   /** Where the line can go next is made ready while you play. Without a graphics card that would slow down the game. */
   private lookAhead(): void {
+    if (this.match) return;
     const t = this.realm.gate?.road;
     if (t?.to && !this.pipeline.unaided) this.makeReady(t);
   }
@@ -620,7 +719,7 @@ export class Game implements Hands {
     cross(run, t);
     if (!goalAhead(run)) run.aim = null;
     dropRealm(store);
-    if (!run.ending) this.welcome(run);
+    if (!run.ending) welcome(run);
     save(run, store);
     this.sound.cross();
     if (run.ending) return this.finish();
@@ -692,9 +791,9 @@ export class Game implements Hands {
     page();
   }
   /** The tree of life, and back to where it was opened. */
-  private showTree(run: Run, back: () => void): void {
+  showTree(run: Run, back: () => void): void {
     this.resume = back;
-    this.show(new TreePage(run, { back, back_: say(run.ending ? 'Back to the end of your line' : this.realm?.you.run === run ? 'Back to the map' : 'Back'), lead: (id) => this.leadOn(run, id) }).el, false);
+    this.show(new TreePage(run, { back, back_: say(run.ending ? 'Back to the end of your line' : this.realm?.you.run === run ? 'Back to the map' : 'Back'), lead: this.club ? null : (id) => this.leadOn(run, id) }).el, false);
   }
   /** Goes on with another species of yours, from where it was left. */
   private leadOn(run: Run, id: number): void {
@@ -742,7 +841,7 @@ export class Game implements Hands {
       web: () => void this.begin(run).then(() => this.pause('web')),
     }));
   }
-  /** Stops the world. With `web`, goes straight to the web of DNA and back to the map from there. */
+  /** Stops the world, unless others are in it. With `web`, goes straight to the web of DNA and back to the map from there. */
   pause(to: 'menu' | 'web' | 'settings' | 'tree' = 'menu'): void {
     if (this.mode !== 'play') return;
     this.keep();
@@ -762,7 +861,8 @@ export class Game implements Hands {
     const menu = () => {
       this.mode = 'screen';
       this.resume = resume;
-      this.show(screens.paused({
+      if (this.match) this.show(this.club!.menu({ settings: () => this.openSettings(menu), tree: () => this.showTree(run, menu), resume, genome: look }));
+      else this.show(screens.paused({
         run, settings: () => this.openSettings(menu), tree: () => this.showTree(run, menu), resume, quit: () => void this.showTitle(), genome: look,
         again: () => {
           dropRealm(store);
@@ -882,6 +982,11 @@ export class Game implements Hands {
     }
   }
   private setRate(r: number): void {
+    if (this.match) {
+      if (!r) this.deeds.paused++;
+      this.sound.tick();
+      return this.club!.speed(r);
+    }
     if (r === 0 && this.rate === 0) r = this.lastRate;
     else if (r === 0) {
       this.lastRate = this.rate;
@@ -917,7 +1022,7 @@ export class Game implements Hands {
   private useOn(id: string, place: number): void {
     const r = this.realm, p = r.you.powers.find((q) => q.id === id);
     if (!p) return;
-    if (r.use(r.you, id, place)) this.deeds.powers++;
+    if (works(r, r.you, p, place)) this.deeds.powers += Number(this.ask({ do: 'power', c: r.lead, id, place }));
     else {
       this.sound.giveBack();
       this.hud.note(say({ rush: 'Nobody is on the way right now.', poison: 'It only works where some of you live next to enemies.', strike: 'It only works where some of you live next to enemies.', hold: 'None of you live there.', feed: 'None of you live there.', sense: '', shoal: '' }[p.kind]), 'var(--gold)', 3.5);
@@ -927,7 +1032,7 @@ export class Game implements Hands {
   // ── What happens ───────────────────────────────────────────────────────
 
   private on(n: News): void {
-    const r = this.realm, { hud, sound } = this, name = (c: number) => r.clades[c]!.name, near = (p: number) => ({ label: say('Show'), run: () => this.cam.fly(r.places[p]!.x, r.places[p]!.z, Math.min(this.cam.dist, 46)) });
+    const r = this.realm, { hud, sound } = this, name = (c: number) => r.clades[c]!.name, near = (p: number) => this.showing(p, 46);
     switch (n.t) {
       case 'born':
         if (r.mine(n.u.c) && this.time - this.lastBirth > 0.9 && this.near(n.u)) {
@@ -945,7 +1050,7 @@ export class Game implements Hands {
         if (r.mine(n.by)) sound.claim(r.ours);
         else if (r.mine(n.from)) {
           sound.hurt(0.6);
-          hud.note(say('The {name} took {place} from you.', { name: name(n.by), place: the(r.places[n.place]!.name) }), sideOf(r, n.by).css, 6, near(n.place));
+          hud.note(this.of(n.by, 'The {name} took {place} from you.', '{name} took {place} from you.', { place: the(r.places[n.place]!.name) }), sideOf(r, n.by).css, 6, near(n.place));
         }
         return;
       case 'found': return;
@@ -964,12 +1069,15 @@ export class Game implements Hands {
           if (n.lead !== undefined) this.led();
           return hud.celebrate({ sign: icon('bite'), name: say('The {name} has died out', { name: name(n.c) }), text: n.lead !== undefined ? say('You go on with the {name}. That is what a second species is for.', { name: name(n.lead) }) : say('Its branch in your tree of life ends here.'), ink: sideOf(r, n.c).css }, 7);
         }
+        // One of several species that somebody you play with leads.
+        if (r.clades[n.c]!.side === 'player') return;
         sound.felled();
-        const more = r.clades.some((c) => c.side === 'rival' && !c.gone);
-        return hud.celebrate({ sign: icon('bite'), name: say('The {name} has died out', { name: name(n.c) }), text: `${say('You take up the DNA they leave behind: 3 mutations.')}${more ? '' : ` ${say('Nobody is left to stop you.')}`}`, ink: sideOf(r, n.c).css }, 6);
+        const all = r.alone && !r.clades.some((c) => c.side === 'rival' && !c.gone), yours = r.alone || r.mine(r.clades[n.c]!.bane);
+        return hud.celebrate({ sign: icon('bite'), name: say('The {name} has died out', { name: name(n.c) }), text: `${yours ? say('You take up the DNA they leave behind: 3 mutations.') : ''}${all ? ` ${say('Nobody is left to stop you.')}` : ''}`, ink: sideOf(r, n.c).css }, 6);
       }
       case 'branched': {
         const c = r.clades[n.into]!, l = c.lineage;
+        if (!r.mine(n.into)) return;
         sound.discover();
         hud.deal();
         this.keep();
@@ -978,7 +1086,14 @@ export class Game implements Hands {
       case 'split':
         sound.news();
         return hud.note(say('The {name} lives too far apart to stay one species: the {other} goes its own way now.', { name: name(n.c), other: name(n.into) }), sideOf(r, n.into).css, 9);
-      case 'gate': return this.lookAhead();
+      case 'gate': {
+        const p = r.places[n.place]!;
+        if (!r.mine(n.c)) return hud.note(say('{name} needs {place} for the great step.', { name: name(n.c), place: the(p.name) }), sideOf(r, n.c).css, 9, near(n.place));
+        if (this.mode === 'play') this.cam.fly(p.x, p.z, 58);
+        sound.discover();
+        this.keep();
+        return this.lookAhead();
+      }
       case 'turn': return this.turned(n.turn, n.state);
       case 'hunter': {
         const { hunter: h } = n;
@@ -992,7 +1107,7 @@ export class Game implements Hands {
       }
       case 'power': {
         if (r.mine(n.c)) sound.use(({ rush: 'dash', poison: 'cloud', strike: 'stun', hold: 'pull', feed: 'reel', sense: 'reel', shoal: 'dash' } as const)[n.power.kind]);
-        else if (n.place >= 0 && r.our[n.place]) hud.note(say('The {name} used {power} in {place}.', { name: name(n.c), power: small(n.power.label), place: the(r.places[n.place]!.name) }), sideOf(r, n.c).css, 5, near(n.place));
+        else if (n.place >= 0 && r.our[n.place]) hud.note(this.of(n.c, 'The {name} used {power} in {place}.', '{name} used {power} in {place}.', { power: small(n.power.label), place: the(r.places[n.place]!.name) }), sideOf(r, n.c).css, 5, near(n.place));
         return;
       }
       case 'leap': return this.crossOver(n.road);
@@ -1018,7 +1133,24 @@ export class Game implements Hands {
   private rival(c: number, ids: readonly string[]): void {
     const r = this.realm, k = r.clades[c]!, p = ids.map((id) => powerOf(k.lineage, id)).find(Boolean);
     if (!p || !r.places.some((q) => r.seen[q.i] && r.n[c]![q.i])) return;
-    this.hud.note(say('The {name} has a new power: {power} ({gene}).', { name: k.name, power: small(p.label), gene: small(mutation(k.lineage, p.id).name) }), sideOf(r, c).css, 5.5);
+    this.hud.note(this.of(c, 'The {name} has a new power: {power} ({gene}).', '{name} has a new power: {power} ({gene}).', { power: small(p.label), gene: small(mutation(k.lineage, p.id).name) }), sideOf(r, c).css, 5.5);
+  }
+  /** A sentence about a clan, or the same one about somebody you play with, who goes by a name of their own. */
+  private of(c: number, clan: string, player: string, more: Record<string, string | number>): string {
+    const { side, name } = this.realm.clades[c]!;
+    return say(side === 'player' ? player : clan, { name, ...more });
+  }
+  /** A button that leads there, also from another page. */
+  showing(place: number, dist: number): { label: string; run: () => void } {
+    const p = this.realm.places[place]!;
+    return { label: say('Show'), run: () => {
+      if (this.mode === 'screen') this.toMap();
+      this.cam.fly(p.x, p.z, Math.min(this.cam.dist, dist));
+    } };
+  }
+  /** Closes whatever lies over the map. */
+  toMap(): void {
+    if (this.mode === 'screen') this.surface();
   }
   private turned(t: Turn, state: Turn['state']): void {
     const r = this.realm, k = t.kind;
@@ -1037,7 +1169,8 @@ export class Game implements Hands {
       this.warned.add(b.id);
       this.sound.warn();
       const p = r.places[b.to]!, n = r.our[b.to]!;
-      this.hud.note(say(n > 1 ? '{n} of the {name} are heading for {place}, where {own} of you live.' : n ? '{n} of the {name} are heading for {place}, where one of you lives.' : '{n} of the {name} are heading for {place}, where nobody of yours is left.', { n: b.n, name: r.clades[b.c]!.name, place: the(p.name), own: n }), sideOf(r, b.c).css, 7, { label: say('Show'), run: () => this.cam.fly(p.x, p.z, Math.min(this.cam.dist, 52)) });
+      this.hud.note(this.of(b.c, n > 1 ? '{n} of the {name} are heading for {place}, where {own} of you live.' : n ? '{n} of the {name} are heading for {place}, where one of you lives.' : '{n} of the {name} are heading for {place}, where nobody of yours is left.',
+        n > 1 ? '{name} is sending {n} to {place}, where {own} of you live.' : n ? '{name} is sending {n} to {place}, where one of you lives.' : '{name} is sending {n} to {place}, where nobody of yours is left.', { n: b.n, place: the(p.name), own: n }), sideOf(r, b.c).css, 7, this.showing(p.i, 52));
     }
   }
 
@@ -1062,11 +1195,13 @@ export class Game implements Hands {
   frame(real: number): void {
     this.fade += Math.sign(this.fadeTo - this.fade) * Math.min(Math.abs(this.fadeTo - this.fade), real * 2.2);
     if (this.leap) this.leaping(real);
+    // With others the world goes on, whatever is on this screen.
+    this.club?.step();
     if (!this.view) return;
-    const { mode, cam, orders, controls } = this, pace = mode === 'play' ? this.rate : mode === 'title' ? 1 : mode === 'leap' ? 0.7 : 0, dt = real * pace;
+    const { mode, cam, orders, controls } = this, dt = this.match ? this.passed() : real * (mode === 'play' ? this.rate : mode === 'title' ? 1 : mode === 'leap' ? 0.7 : 0);
     this.time += dt;
     // While time stands still there is news as well: of a gene that was taken, or a species that split off.
-    if (dt > 0 || (this.mode === 'play' && this.realm.news.length)) this.advance(dt);
+    if (!this.match && (dt > 0 || (this.mode === 'play' && this.realm.news.length))) this.advance(dt);
     // Something that has just happened may have changed all of it.
     const { view, realm: r } = this;
     if (mode === 'title') cam.yaw += real * 0.03;
@@ -1094,12 +1229,52 @@ export class Game implements Hands {
       this.hud.teach(say);
       if (this.untold.length && !this.hud.explaining) this.hud.explain(lawOf(this.untold.shift()!), r.you.run.laws.length - this.untold.length);
       this.marks.draw(r, cam, view.ground, orders, this.time, real, this.coach.hint && say ? this.whither() : null);
-      this.hud.update(orders, cam, this.time, real, { rate: this.rate, share: orders.share });
     }
+    // Whoever is reading something else still hears what goes on in a match.
+    if (this.mode === 'play' || this.match) this.hud.update(orders, cam, this.time, real, { rate: this.rate, share: orders.share });
     const picture = view.frame(cam, this.time, this.fade);
     if (this.leap) this.cover(picture);
     this.pipeline.render(picture);
     globals.uBlur.value = 0;
+  }
+  /** Where the world was when it was drawn last. */
+  private clock = 0;
+  /** Seconds of the world of a match that are new in this picture. */
+  private passed(): number {
+    const { time, ahead } = this.realm, was = this.clock;
+    this.clock = time + ahead;
+    return Math.min(0.25, Math.max(0, this.clock - was));
+  }
+  /** What has happened in a match since the last time, whatever page is open and whether anything is drawn or not. */
+  tidings(real: number): void {
+    const r = this.realm;
+    for (const e of r.news.splice(0) as Told[]) {
+      if (this.club!.told(e)) continue;
+      this.view!.tell(e as News, r, this.cam);
+      if (this.mode === 'play' && !document.hidden) this.marks.tell(e as News, r, this.view!.ground);
+      this.on(e as News);
+    }
+    this.hud.chronicle.sample(r);
+    // Whoever they led is gone, and it goes on with somebody else.
+    if (this.run !== r.you.run) {
+      if (this.box) this.toMap();
+      this.led();
+    }
+    if ((this.look -= real) > 0) return;
+    this.look = 0.3;
+    this.watch();
+    this.parted();
+  }
+  /** There is more to spend in the web, or something else to spend it on. */
+  renew(): void {
+    if (this.box) this.web.renew();
+  }
+  /** Those who were about to go their own way may no longer be able to. */
+  private parted(): void {
+    const { parting } = this.hud, no = parting && whyNot(this.realm, parting.place);
+    if (!no) return;
+    this.hud.stay();
+    this.hud.note(no, 'var(--gold)', 5);
   }
   /** Lets the world run on for so many seconds, in steps small enough for it. */
   private advance(dt: number): void {
@@ -1126,11 +1301,7 @@ export class Game implements Hands {
       this.look = 0.3;
       this.watch();
       this.learn(this.laws.look());
-      const { parting } = this.hud, no = parting && whyNot(r, parting.place);
-      if (no) {
-        this.hud.stay();
-        this.hud.note(no, 'var(--gold)', 5);
-      }
+      this.parted();
     }
     if ((this.saved -= dt) < 0) {
       this.saved = KEEP;
@@ -1159,4 +1330,4 @@ const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 /** The place where most of the species you are guiding live. */
 const most = (r: Realm): number => r.n[r.lead]!.indexOf(Math.max(...r.n[r.lead]!));
 /** Two realms with the same one have the same ground. */
-const siteOf = (r: Realm): string => `${r.stage.id}:${r.you.run.seed}:${r.places[0]!.name}${Math.round(r.places[0]!.x)}`;
+export const siteOf = (r: Realm): string => `${r.stage.id}:${r.you.run.seed}:${r.places[0]!.name}${Math.round(r.places[0]!.x)}`;

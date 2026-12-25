@@ -1,4 +1,6 @@
 /** What the player has picked and where they want it to go. Knows nothing of screens: it gets points on the map. */
+import { wrap } from '../sim/layout';
+import type { Act } from '../sim/realm/acts';
 import type { Power } from '../sim/realm/powers';
 import type { Realm, Unit } from '../sim/realm/realm';
 import { whose } from '../sim/realm/split';
@@ -35,7 +37,7 @@ export function bandsOf(r: Realm, only: (c: number) => boolean): Band[] {
   return [...all].map(([id, { first, list }]) => {
     // Around the one in front: the map has no edge to measure from.
     let x = 0, z = 0;
-    for (const u of list) [x, z] = [x + near(u.x - first.x, r.size), z + near(u.z - first.z, r.size)];
+    for (const u of list) [x, z] = [x + near(u.x - first.x, r.size) + u.vx * r.ahead, z + near(u.z - first.z, r.size) + u.vz * r.ahead];
     return { id, c: first.c, n: list.length, x: first.x + x / list.length, z: first.z + z / list.length, to: first.at, tx: first.tx, tz: first.tz };
   });
 }
@@ -71,6 +73,8 @@ export class Orders {
   private start: [number, number] = [0, 0];
 
   constructor(public realm: Realm, private readonly hands: {
+    /** Asks for it. False: that is not possible. */
+    ask(a: Act): boolean;
     /** So many left for there. */
     sent(n: number, to: Spotted, share: number): void;
     /** With the place that was touched last, or -1. */
@@ -177,8 +181,8 @@ export class Orders {
     // Whoever is sent into the dark settles if there is a place.
     const dark = at.place < 0 && ground ? r.places.find((p) => r.apart(p, ground) < p.r) : undefined, to = dark ? dark.i : at.place >= 0 ? at.place : ground;
     if (to === null) return;
-    const n = r.line.reduce((s, c) => s + r.send(c.i, from, to, share), 0);
-    if (n) this.hands.sent(n, at, share);
+    const n = [...this.going(from, share, dark ? dark.i : at.place).values()].reduce((a, b) => a + b, 0), spot = typeof to === 'number' ? to : { x: wrap(to.x, r.size), z: wrap(to.z, r.size) };
+    if (n && this.hands.ask({ do: 'go', ...from, to: spot, share })) this.hands.sent(n, at, share);
   }
   /** The next of your places, the largest first. */
   next(step = 1): number {

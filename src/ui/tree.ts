@@ -17,7 +17,8 @@ const WHERE: Record<StageId, string> = later({
   vent: 'at the hydrothermal vent', mat: 'in the microbial mat', sand: 'between the grains of sand', seafloor: 'on the Ediacaran sea floor', cambrian: 'on the Cambrian shelf', reef: 'on the Devonian reef', delta: 'in the river delta',
 });
 type P = [number, number];
-interface Hooks { back: () => void; back_: string; lead: (id: number) => void }
+/** Without `lead` it is only for looking. */
+interface Hooks { back: () => void; back_: string; lead: ((id: number) => void) | null }
 
 /** Points at even distances, with the direction across. */
 function even(line: readonly P[], step: number): { x: number; y: number; nx: number; ny: number }[] {
@@ -162,7 +163,7 @@ export class TreePage {
           body && !you ? h('p', { class: 'dim' }, say('As you left it: {what}', { what: body })) : null]
           : t.till ? [h('h2', {}, name), h('p', {}, say('Extinct. The last ones lived {when}, {place}.', { when: ago(t.till), place })), apart, h('p', { class: 'dim' }, since ?? say('They had parted from your line {when}.', { when: ago(t.since) }))]
             : [h('h2', {}, name), h('p', {}, t.own ? say('One of the species you lead right now.') : say('They live beside you right now, {place}.', { place })), apart, h('p', { class: 'dim' }, since ?? say('They parted from your line {when}.', { when: ago(t.since) }))],
-      left && !you ? h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: () => this.hooks.lead(id) }, say('Lead this species')), h('small', {}, say('Whoever you lead now stays in the tree, and you can come back to them.'))) : null);
+      left && !you && this.hooks.lead ? h('div', { class: 'choices' }, h('button', { type: 'button', class: 'go', onclick: () => this.hooks.lead!(id) }, say('Lead this species')), h('small', {}, say('Whoever you lead now stays in the tree, and you can come back to them.'))) : null);
   }
 
   // --- pictures ---------------------------------------------------------------------------------

@@ -74,6 +74,8 @@ export class RealmHud {
   private readonly purseText = h('span');
   private readonly deck = h('div', { class: 'm-cards' });
   private readonly quest = h('section', { class: 'm-quest' });
+  /** Room for whatever a match has to show. */
+  readonly aside = h('div');
   private readonly law = h('div', { class: 'm-law', role: 'status' });
   private readonly spot = h('section', { class: 'm-spotcard' });
   private readonly powers = h('div', { class: 'm-powers', role: 'toolbar', 'aria-label': say('Powers') });
@@ -99,7 +101,7 @@ export class RealmHud {
     for (const [n, sign, text] of RATES) this.clock.append(h('button', { type: 'button', 'data-rate': n, 'aria-label': text, title: n ? text : say('{text} (Space). You can still give orders.', { text }), onclick: () => hooks.rate(n) }, icon(sign)));
     this.clock.append(h('button', { type: 'button', 'aria-label': say('Menu'), title: say('Menu (Esc)'), onclick: () => hooks.menu() }, icon('menu')));
     this.el = h('div', { class: 'rh' },
-      h('div', { class: 'm-left' }, this.quest, this.law),
+      h('div', { class: 'm-left' }, this.quest, this.aside, this.law),
       h('div', { class: 'm-mid' }, h('div', { class: 'm-top' }, this.chronicle.el, this.alarms, this.wire)),
       h('section', { class: 'm-deck' }, this.kinds, this.purse, this.deck,
         h('div', { class: 'm-row m-more' }, h('button', { type: 'button', class: 'plainlink', onclick: () => this.others() }, say('Other genes')), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.web() }, say('Web'), kbd('G')), h('button', { type: 'button', class: 'plainlink', onclick: () => hooks.tree() }, say('Tree'), kbd('T')))),
@@ -222,6 +224,11 @@ export class RealmHud {
   private drawQuest(): void {
     const { r } = this, { run } = r.you, l = run.lineage, aim = aimOf(run), ready = readyRoads(run), g = r.gate;
     const bead = (id: string, done: boolean) => h('i', { class: done ? 'm-bead done' : 'm-bead', style: { '--f': HUE[familyOf(l, id)] }, title: mutation(l, id).name }, glyph(l, id));
+    if (r.seat.done) {
+      fill(this.quest, h('h2', {}, say('Your great step is done')), h('p', {}, say('Now the others have to take theirs. Until this habitat closes you can look around and spend your mutations.')),
+        h('button', { type: 'button', class: 'go', onclick: () => this.hooks.web() }, say('Open the web of DNA')));
+      return;
+    }
     if (g) {
       const p = r.places[g.place]!;
       fill(this.quest, h('h2', {}, g.road.name),
@@ -233,6 +240,10 @@ export class RealmHud {
     if (ready.length) {
       fill(this.quest, h('h2', {}, ready.length > 1 ? say('You can take a great step') : ready[0]!.name),
         h('p', {}, ready[0]!.how), ready.map((t) => h('button', { type: 'button', class: 'go', onclick: () => this.hooks.step(t) }, ready.length > 1 ? t.name : say('Begin'))));
+      return;
+    }
+    if (!openRoads(run).length && !r.alone) {
+      fill(this.quest, h('h2', {}, say('No great step is left')), h('p', {}, say('The genes of this species have ruled out all of them. When this habitat closes, you go on with relatives who have taken one.')));
       return;
     }
     if (!openRoads(run).length) {
@@ -261,7 +272,7 @@ export class RealmHud {
       const full = say(room >= 1 ? (several ? 'Feeds {n} of the {name}' : 'Feeds {n} of you') : several ? 'Would not feed the {name}' : 'Would not feed you', { n: room, name: me.name });
       fill(this.spot,
         h('h2', {}, p.name),
-        h('p', { class: 'm-whos' }, who.length ? who : r.seen[i] ? say('Nobody lives here') : r.other(r.told[i]!) ? say('{name} lived here when you last looked', { name: r.clades[r.told[i]!]!.name }) : say('You cannot see it from where you are')),
+        h('p', { class: 'm-whos' }, who.length ? who : r.seen[i] ? say('Nobody lives here') : r.other(r.told[i]!) ? say(r.clades[r.told[i]!]!.seat < 0 ? '{name} lived here when you last looked' : '{name} was here when you last looked', { name: r.clades[r.told[i]!]!.name }) : say('You cannot see it from where you are')),
         h('p', {}, ours && load > room + 1 ? h('span', { class: 'bad' }, say('{feeds}: {n} too many', { feeds: full, n: load - room })) : full),
         asks.filter(([k, v]) => v > 0.02 && (k !== 'heat' || v > 45)).map(([k, v]) => {
           const have = has(me.traits, k), ok = have >= v;
@@ -354,7 +365,7 @@ export class RealmHud {
     this.once('deck', q ? `${q.place}:${whose(r, q.place)?.run.points}:${r.our[q.place]}` : '1', () => this.drawDeck());
     this.drawKinds();
     const g = r.gate;
-    this.once('quest', `${r.lead}:${c.run.genome.length}:${g?.place}:${g?.road.id}`, () => this.drawQuest());
+    this.once('quest', `${r.lead}:${c.run.genome.length}:${g?.place}:${g?.road.id}:${!!r.seat.done}`, () => this.drawQuest());
     if (g) {
       const n = r.n[r.lead]![g.place]!, q = this.quest;
       this.once('gate', `${r.lead}:${n}:${Math.floor(g.held * 10)}`, () => {

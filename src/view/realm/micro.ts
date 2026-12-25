@@ -314,7 +314,7 @@ export class MicroRealm extends RealmScene {
         const h = here[i];
         if (!h) return a.hide();
         const dead = h.state === 'dead' ? cl((r.time - h.since) / 9) : 0, size = h.kind.size * (1 - 0.7 * dead), v = Math.hypot(h.vx, h.vz), gulp = h.state === 'hunt' ? cl(1 - (r.time - h.since) / 0.9) : 0;
-        cam.near(h.x, this.ground.top(h.x, h.z) + size * 0.8, h.z, base);
+        cam.near(h.x + h.vx * r.ahead, this.ground.top(h.x, h.z) + size * 0.8, h.z + h.vz * r.ahead, base);
         a.draw({
           pos: base.clone(), h: [Math.cos(h.h), 0, Math.sin(h.h)], size, phase: r.time * (0.6 + 0.2 * v), effort: dead ? 0 : 1, bend: 0, time: m.time, prey: 0.3 * gulp, digest: 1 - gulp,
           glow: dead ? 0 : cl(1 - (r.time - h.hit) / 0.3) * 0.5, tint: C(1.3, 0.5, 0.25), detail: 1,
