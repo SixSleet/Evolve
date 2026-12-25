@@ -191,7 +191,7 @@ Un programma per Windows 10 e 11 (64 bit), separato dalla versione per browser: 
 - Vero schermo intero (F11), in cui Esc apre comunque il menu
 - Una volta installato, funziona senza connessione, tranne che per giocare con altri. Se la connessione c'è, all'avvio cerca una versione più recente del gioco
 
-Si scarica da https://sixsleet.github.io/Evolve/pc/. Il programma non è firmato, perché un certificato costa centinaia di euro all'anno, quindi la prima volta Windows mostra un avviso: scegli «Ulteriori informazioni» e poi «Esegui comunque».
+Si scarica da https://sixsleet.github.io/Evolve/pc/. Il programma non è firmato, perché un certificato costa centinaia di euro all'anno, quindi la prima volta Windows mostra un avviso: scegli «Ulteriori informazioni» e poi «Esegui comunque». Se più avanti chiede se Evolve può usare la rete, serve per giocare con altri.
 
 Per portare una partita dal browser alla versione per PC, o su un altro computer, usa «Salva in un file» nelle impostazioni dell'una e «Carica da un file» in quelle dell'altra.
 

@@ -1,0 +1,1 @@
+onmessage=({data:e})=>void setInterval(()=>postMessage(0),e);

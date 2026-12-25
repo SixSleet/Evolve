@@ -191,7 +191,7 @@ A program for Windows 10 and 11 (64-bit). It is separate from the browser versio
 - True full screen (F11), where Esc still opens the menu
 - No connection needed once it is installed, except to play with others. With one, it looks for a newer game when it starts
 
-Get it at https://sixsleet.github.io/Evolve/pc/. The program is not signed, because a certificate costs hundreds of euros a year, so Windows shows a warning the first time: choose "More info", then "Run anyway".
+Get it at https://sixsleet.github.io/Evolve/pc/. The program is not signed, because a certificate costs hundreds of euros a year, so Windows shows a warning the first time: choose "More info", then "Run anyway". If it asks later on whether Evolve may use the network, that is for playing with others.
 
 To take a line from the browser to the PC version, or to another computer, use "Save to a file" in the settings of one and "Load from a file" in the settings of the other.
 
