@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { globals } from '../gfx/globals';
 import { LAYER, type Pipeline } from '../gfx/pipeline';
 
-/** Half the box around the lens that it falls in, and how fast. */
+/** Half the box that it falls in, and how fast, seen from 16 metres away. */
 const RANGE = 18, SPEED = 42;
 
 /** Rain over water and land. Each drop is drawn as long as the way it falls while the shutter is open. */
@@ -10,8 +10,10 @@ export class Rain {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   /** 0 dry, 1 pouring. */
   readonly amount = { value: 0 };
+  /** Drops, streaks and the box they fall in grow with the distance, so that it pours just as hard seen from far above. */
+  private readonly scale = { value: 1 };
 
-  constructor(private readonly pipeline: Pipeline, sky: THREE.Color, count = 9000) {
+  constructor(private readonly pipeline: Pipeline, sky: THREE.Color, count = 18000) {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -23,10 +25,10 @@ export class Rain {
       // A streak runs downwards, so its quad faces away.
       transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-      uniforms: { ...globals, tScene: { value: null }, uResolution: pipeline.resolution, uSky: { value: sky }, uAmount: this.amount },
+      uniforms: { ...globals, tScene: { value: null }, uResolution: pipeline.resolution, uSky: { value: sky }, uAmount: this.amount, uScale: this.scale },
       vertexShader: /* glsl */ `
         attribute vec4 aSeed;
-        uniform float uTime, uAmount;
+        uniform float uTime, uAmount, uScale;
         uniform vec3 uEye;
         uniform vec2 uResolution;
         varying vec2 vP;
@@ -34,20 +36,19 @@ export class Rain {
         void main() {
           float w = aSeed.w;
           vec3 fall = vec3(3.2, -${SPEED.toFixed(1)}, 1.4) * (0.82 + 0.36 * w);
-          vec3 p = aSeed.xyz * ${(2 * RANGE).toFixed(1)} + fall * uTime;
-          vec3 at = uEye + mod(p - uEye + ${RANGE.toFixed(1)}, ${(2 * RANGE).toFixed(1)}) - ${RANGE.toFixed(1)};
-          float away = length(at - uEye);
-          vec3 along = fall * 0.0125;
+          vec3 p = mod(aSeed.xyz * ${(2 * RANGE).toFixed(1)} + fall * uTime - uEye / uScale + ${RANGE.toFixed(1)}, ${(2 * RANGE).toFixed(1)}) - ${RANGE.toFixed(1)};
+          vec3 at = uEye + p * uScale, along = fall * 0.0095 * uScale;
+          float near = distance(at, cameraPosition) / uScale;
           vec4 a = projectionMatrix * viewMatrix * vec4(at - along, 1.0), b = projectionMatrix * viewMatrix * vec4(at + along, 1.0);
           vec2 line = (b.xy / max(b.w, 0.01) - a.xy / max(a.w, 0.01)) * uResolution, side = normalize(vec2(-line.y, line.x) + 1e-4);
           vec4 mid = position.y < 0.0 ? a : b;
           vZ = mid.w;
           // Never thinner than a pixel: far drops get fainter instead.
-          float px = 0.017 * projectionMatrix[1][1] * uResolution.y * 0.5 / max(vZ, 0.1), wide = max(px, 0.75);
+          float px = 0.0115 * uScale * projectionMatrix[1][1] * uResolution.y * 0.5 / max(vZ, 0.1), wide = max(px, 0.75);
           mid.xy += side * position.x * wide / uResolution * 2.0 * mid.w;
           gl_Position = mid;
           vP = position.xy;
-          vA = min(px / wide, 1.0) * step(aSeed.x * 0.999, uAmount) * smoothstep(1.2, 3.4, away) * (1.0 - smoothstep(${(RANGE * 0.7).toFixed(1)}, ${RANGE.toFixed(1)}, away));
+          vA = min(px / wide, 1.0) * step(aSeed.x * 0.999, uAmount) * smoothstep(1.2, 3.4, near) * (1.0 - smoothstep(${(RANGE * 0.7).toFixed(1)}, ${RANGE.toFixed(1)}, length(p)));
           if (vA < 0.004 || at.y < 0.05 || a.w < 0.1 || b.w < 0.1) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -69,6 +70,10 @@ export class Rain {
     this.mesh.visible = false;
   }
 
+  /** Sets it for a lens so far away from what it looks at. */
+  from(dist: number): void {
+    this.scale.value = Math.max(1, dist / 16);
+  }
   update(above: boolean): void {
     this.mesh.visible = above && this.amount.value > 0.01;
     this.mesh.material.uniforms.tScene!.value = this.pipeline.sceneTexture;

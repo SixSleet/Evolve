@@ -192,7 +192,7 @@ export class RealmHud {
   private drawDeck(): void {
     this.deck.classList.toggle('m-parting', !!this.parting);
     if (this.parting) return this.drawParting();
-    const { r, cards } = this, { run } = r.you, l = run.lineage, goal = goalAhead(run) ? WEB.spots.get(run.aim!)! : null;
+    const { r, cards } = this, { run } = r.you, l = run.lineage, goal = goalAhead(run) ? WEB.spots.get(run.aim!)! : null, way = (t: Transition) => classTo(l, t.id)?.name ?? t.name;
     fill(this.deck, cards.map(({ o, w }, i) => {
       const m = mutation(l, o.id), can = run.points >= o.steps, ends = goal && !o.goal && !goalAhead({ ...run, genome: [...run.genome, o.id] });
       return h('button', {
@@ -206,9 +206,9 @@ export class RealmHud {
           w.opens.length ? h('small', {}, say('Opens {places}', { places: many(w.opens.length, 'more place') })) : null,
           w.later ? h('small', {}, say('{what}: no use here yet', { what: w.later })) : null,
           o.goal ? h('small', { class: 'goal' }, o.key === run.aim ? say('Your goal') : say('On the way to your goal: {goal}', { goal: nameOf(goal!) })) : null,
-          o.to ? h('small', {}, say('Towards: {step}', { step: small(o.to.name) })) : null,
+          o.to ? h('small', {}, say('Towards: {step}', { step: way(o.to) })) : null,
           ends ? h('small', { class: 'cost' }, say('Rules out your goal')) : null,
-          o.closes.length ? h('small', { class: 'cost' }, say('Rules out: {steps}', { steps: o.closes.map((t) => small(t.name)).join(', ') })) : null),
+          o.closes.length ? h('small', { class: 'cost' }, say('Rules out: {steps}', { steps: o.closes.map(way).join(', ') })) : null),
         price(o.steps, run.points, can ? i + 1 : 0));
     }));
     if (!cards.length) fill(this.deck, h('p', { class: 'dim' }, say('Nothing left to take here. The next great step is what counts now.')));

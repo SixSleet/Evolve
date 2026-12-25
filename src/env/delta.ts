@@ -281,6 +281,7 @@ export async function createDelta(pipeline: Pipeline, scene: THREE.Scene, layout
       u.uExtinction.value.multiplyScalar(above ? 0.5 : k);
       u.uScatter.value.multiplyScalar(above ? 0.5 : k);
       haze.uniforms.uReach!.value = 104 * Math.max(1, dist / 24);
+      rain.from(dist);
       sight.range = Math.max(sight.range, dist * 2.4);
     },
     update(camera, target, time, focus) {
