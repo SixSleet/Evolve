@@ -52,6 +52,8 @@ export interface Deed {
   road: string | null;
   kin: string | null;
 }
+/** Points of a player so far. */
+export const pointsOf = (log: readonly (readonly Deed[])[], seat: number): number => log.reduce((n, l) => n + (l[seat]?.points ?? 0), 0);
 /** What can be asked for: by a player of their species, or by whoever runs the match. */
 export type Order = Act | { do: 'ready' } | { do: 'next' } | { do: 'auto'; seat: number; on: boolean; name?: string };
 export type Told = News | { t: 'law'; seat: number; id: LawId } | { t: 'closing'; first: number | null } | { t: 'closed' };
@@ -71,6 +73,8 @@ export interface Save {
   runs: Run[];
   next: Run[];
   realm: Copy;
+  /** Where the places are. On another map the rest would make no sense. */
+  ground: string;
 }
 
 export class Match {
@@ -124,7 +128,7 @@ export class Match {
 
   /** Points of a player so far. */
   total(seat: number): number {
-    return this.log.reduce((n, l) => n + l[seat]!.points, 0);
+    return pointsOf(this.log, seat);
   }
   /** Genes and letters that a player has taken in all: it decides between two with the same points. */
   taken(seat: number): number {
@@ -224,11 +228,15 @@ export class Match {
     this.told({ t: 'closed' });
   }
 
-  /** Everything, to the last digit, for a computer that comes in later. */
+  /** The map that this match is on, as a later version of the game may no longer make it. */
+  get ground(): string {
+    return this.realm.places.map((p) => `${Math.round(p.x)},${Math.round(p.z)}`).join(' ');
+  }
+  /** Everything, to the last digit, for a computer that comes in later, or for another day. */
   save(): Save {
     this.realm.count();
     const { rules, players, leg, phase, ends, ready, log, bots, look, next, realm: r } = this;
-    return { rules, players, leg, phase, ends: ends === Infinity ? null : ends, ready, log, bots, watch: this.watch.map((w) => w.copy()), look, runs: r.seats.map((s) => r.first(s.i).run), next: phase === 'play' ? [] : next, realm: r.copy() };
+    return { rules, players, leg, phase, ends: ends === Infinity ? null : ends, ready, log, bots, watch: this.watch.map((w) => w.copy()), look, runs: r.seats.map((s) => r.first(s.i).run), next: phase === 'play' ? [] : next, realm: r.copy(), ground: this.ground };
   }
 }
 

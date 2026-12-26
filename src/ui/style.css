@@ -86,6 +86,7 @@ button { cursor: pointer; border: 0; background: none; }
 .choices { display: flex; flex-wrap: wrap; gap: 10px; }
 summary { cursor: pointer; width: fit-content; font-weight: 600; padding: 3px 0; }
 details[open] { padding-bottom: 6px; }
+details p + .choices { margin-top: 10px; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 18px; padding-top: 6px; }
 dt { font-weight: 600; } dd { margin: 0; color: var(--soft); }
 /* What you change is behind the page, so the page keeps to one side and leaves the rest clear. */

@@ -42,7 +42,8 @@ Ognuno lavora al proprio salto evolutivo. Chi lo compie per primo ottiene **3 pu
 - Clicca su un nome dell'elenco per vedere la zona più vicina di quel giocatore, se ne hai già trovata una
 - Se qualcuno perde la connessione, al suo posto gioca il computer. Con il codice della stanza ritrova la propria colonia, anche dopo aver ricaricato la pagina. Una colonia guidata dal computer può passare anche a qualcuno di nuovo
 - Se chi ha aperto la stanza se ne va, la partita finisce anche per gli altri, ma ognuno può portarla a termine contro il computer
-- La partita non viene salvata. Ciò che scopri conta per la tua collezione, e la tua partita da solo ti aspetta nel menu principale
+- Ciò che scopri durante una partita conta per la tua collezione, e la tua partita da solo ti aspetta nel menu principale
+- La versione per PC [salva anche le partite con altri](#partite-salvate). Quando riapre la stanza, ognuno ritrova la propria colonia, anche dal browser. La versione per browser, da parte sua, non ne salva
 
 I computer dei giocatori si collegano direttamente, quindi non c'è nulla da ospitare e nulla da pagare. I server pubblici servono solo a trovarsi: alcuni relay della rete [Nostr](https://nostr.com) trasmettono pochi brevi messaggi, cifrati con il codice della stanza, e due server STUN (Google e Cloudflare) dicono a ogni computer il suo indirizzo. Come in una chiamata via internet, chi apre una stanza e chi ci entra vengono a conoscere l'uno l'indirizzo IP dell'altro. Alcune reti, soprattutto in aziende e scuole, non permettono collegamenti diretti: in quel caso il gioco lo dice.
 
@@ -95,6 +96,7 @@ Il gioco è pensato per PC con mouse.
 | Spazio, + e − | Ferma il tempo, più veloce, più lento. A tempo fermo puoi comunque dare ordini |
 | G, T | Mappa genetica, albero della vita |
 | O, Esc | Impostazioni, menu |
+| F5 | Salva questo momento (versione per PC) |
 
 La mappa si sposta solo quando lo decidi tu. Un clic sulla minimappa, su un avviso o su "Mostra" ti porta sul posto.
 
@@ -188,12 +190,27 @@ Un programma per Windows 10 e 11 (64 bit), separato dalla versione per browser: 
 - Scansioni del terreno in 4K, invece che in 2K
 - Un livello ultra più alto: antialiasing a 8 campioni e immagine al 150% dello schermo
 - Se il PC ha due schede grafiche, viene richiesta la più potente
+- [Partite salvate](#partite-salvate), quante ne vuoi, comprese quelle con altri giocatori
 - Vero schermo intero (F11), in cui Esc apre comunque il menu
-- Una volta installato, funziona senza connessione, tranne che per giocare con altri. Se la connessione c'è, all'avvio cerca una versione più recente del gioco
+- Una volta installato, funziona senza connessione, tranne che per giocare con altri. Se la connessione c'è, all'avvio cerca una versione più recente del gioco e la usa a partire dall'avvio successivo
 
 Si scarica da https://sixsleet.github.io/Evolve/pc/. Il programma non è firmato, perché un certificato costa centinaia di euro all'anno, quindi la prima volta Windows mostra un avviso: scegli «Ulteriori informazioni» e poi «Esegui comunque». Se più avanti chiede se Evolve può usare la rete, serve per giocare con altri.
 
-Per portare una partita dal browser alla versione per PC, o su un altro computer, usa «Salva in un file» nelle impostazioni dell'una e «Carica da un file» in quelle dell'altra.
+### Partite salvate
+
+La versione per PC salva da sola, ogni pochi secondi e quando esci. «Nuova partita» mette quella che avevi tra le partite salvate, quindi non si perde più nulla. «Salva» nel menu, oppure F5, conserva il momento in cui ti trovi. Restano le ultime 20 partite salvate dal gioco, mentre le tue restano finché non le elimini. Se il programma si blocca o va via la corrente, perdi al massimo gli ultimi dieci secondi.
+
+«Partite salvate», nel menu principale e in quello di gioco, le elenca tutte: puoi riprenderne una, salvarla in un file o eliminarla.
+
+Anche le partite con altri vengono salvate, ogni volta che le lasci, chiudi il programma o premi «Salva»:
+
+- **Si riprende un altro giorno.** Scegli «Riprendi» nell'elenco e la stanza si riapre. Se l'avevi aperta tu, codice e link sono quelli di prima. Il tempo resta fermo finché non dai il via
+- **Ognuno ritrova la propria colonia**, con i suoi geni, le sue abilità e i suoi punti. Si entra con il link, oppure con «Torna alla partita» sotto «Gioca con altri». Funziona anche dal browser
+- **Manca qualcuno?** Al suo posto gioca il computer, e chi manca può rientrare più tardi, anche a partita in corso. Una colonia libera può passare a qualcuno di nuovo
+- **Manca chi aveva aperto la stanza?** Anche tutti gli altri che usano la versione per PC hanno la partita, e possono aprire la stanza al suo posto. In questo caso il codice è nuovo
+- **Non c'è nessuno?** Puoi portarla a termine contro il computer, anche senza connessione
+
+Per portare una partita dal browser alla versione per PC, o su un altro computer, scegli «Salva in un file» nelle impostazioni della versione per browser, poi «Carica da un file» sotto «Partite salvate» nella versione per PC. Funziona anche al contrario. Le partite con altri si caricano solo nella versione per PC.
 
 ## Sviluppo e riconoscimenti
 

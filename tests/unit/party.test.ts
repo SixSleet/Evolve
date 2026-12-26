@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/rng';
-import { Host, tidyName, Visitor, type End, type Party, type Settings, type Table } from '../../src/game/party';
+import { Host, revive, tidyName, Visitor, type End, type Party, type Settings, type Table } from '../../src/game/party';
 import { pair, type Wire } from '../../src/net/wire';
 import { offers } from '../../src/sim/offers';
-import type { Match } from '../../src/sim/match';
+import type { Match, Save } from '../../src/sim/match';
 
 const HELLO = (id: string) => ({ id, rules: 'r' });
 /** A few computers and the lines between them, with a clock that runs as fast as it can. */
@@ -16,8 +16,8 @@ class World {
   /** Milliseconds between two pictures, player by player. */
   frame: number[] = [];
   private next: number[] = [];
-  constructor(settings: Partial<Settings> = {}, private readonly rng = new Rng(3)) {
-    this.host = this.sit((t) => new Host(t, 'Ada', { length: 1, rivals: 1, mode: 'normal', fill: false, ...settings }, () => this.t));
+  constructor(settings: Partial<Settings> = {}, private readonly rng = new Rng(3), name = 'Ada') {
+    this.host = this.sit((t) => new Host(t, name, { length: 1, rivals: 1, mode: 'normal', fill: false, ...settings }, () => this.t));
   }
   private sit<T extends Party>(make: (t: Table) => T, load = 400): T {
     const mine = { p: null as unknown as Party, said: [] as string[], end: null as End | null, load };
@@ -106,7 +106,7 @@ describe('players in a room', () => {
     expect([a.me, b.me]).toEqual([1, 2]);
     w.host.arrange({ length: 7, rivals: 9, mode: 'hard' });
     await w.run(1);
-    expect(b.room).toEqual({ length: 7, rivals: 3, mode: 'hard', fill: false, players: ['Ada', 'Bo', 'Bo 2'] });
+    expect(b.room).toEqual({ length: 7, rivals: 3, mode: 'hard', fill: false, players: ['Ada', 'Bo', 'Bo 2'], lead: 0, saved: null });
     a.leave();
     await w.run(1);
     expect(w.host.room.players).toEqual(['Ada', 'Bo 2']);
@@ -337,5 +337,158 @@ describe('when something goes wrong', () => {
     // Too late, and nothing is free.
     expect(z.open).toBe(false);
     await w.same();
+  });
+});
+
+describe('a match that was saved', () => {
+  /** What is written down: nothing of it hangs together with the match that goes on. */
+  const kept = (p: Party): Save => revive(JSON.parse(JSON.stringify(p.match!.save())))!;
+  const genes = (p: Party) => [p.match!.players[p.me]!.name, ...mine(p).run.genome].join();
+  /** Three of them, who have played for a while. */
+  async function played(o: Partial<Settings> = {}, secs = 40): Promise<{ w: World; save: Save; known: [string, number][]; own: Record<string, string>; print: number }> {
+    const w = new World({ length: 3, ...o }), rng = new Rng(8), ben = w.join('Ben'), cleo = w.join('Cleo');
+    await w.run(1);
+    w.host.start(9);
+    await w.run(secs, () => w.all.forEach(({ p }) => whim(p, rng)));
+    await w.same();
+    const own = Object.fromEntries([w.host, ben, cleo].map((p) => [p.match!.players[p.me]!.name, genes(p)]));
+    expect(new Set(Object.values(own)).size).toBe(3);
+    return { w, save: kept(w.host), known: w.host.known, own, print: w.host.match!.realm.print() };
+  }
+  it('goes on another day, and everybody has their own colony', async () => {
+    const { w, save, known, own, print } = await played();
+    w.host.leave(true);
+    await w.run(1);
+    expect(w.all.map((x) => x.end)).toEqual([null, 'kept', 'kept']);
+    const n = new World();
+    n.host.reopen(save, 0, known);
+    // They come in another order, and one of them goes by another name now.
+    const cleo = n.join('Cleo'), ben = n.join('Benedict', 60, 'Ben');
+    await n.run(1);
+    expect([ben.me, cleo.me]).toEqual([1, 2]);
+    expect(ben.room).toMatchObject({ length: 3, players: ['Ada', 'Benedict', 'Cleo'], lead: 0, saved: { leg: 0, names: ['Ada', 'Ben', 'Cleo'], points: [0, 0, 0] } });
+    n.host.start(1);
+    await n.run(3);
+    // The same world for everybody, to the last digit, and nothing moves before they have looked around.
+    expect(n.all.map(({ p }) => p.match!.realm.print())).toEqual([print, print, print]);
+    expect(ben.status).toMatchObject({ paused: 'Ada', gone: [false, false, false], lead: 0 });
+    expect([n.host, ben, cleo].map((p) => genes(p).split(',').slice(1))).toEqual(['Ada', 'Ben', 'Cleo'].map((k) => own[k]!.split(',').slice(1)));
+    expect(cleo.match!.players.map((p) => [p.name, p.bot])).toEqual([['Ada', false], ['Benedict', false], ['Cleo', false]]);
+    ben.pause(false);
+    const t = n.host.match!.realm.time, rng = new Rng(4);
+    await n.run(12, () => n.all.forEach(({ p }) => whim(p, rng)));
+    expect(n.host.match!.realm.time - t).toBeGreaterThan(8);
+    await n.same();
+    expect(n.host.drift).toBe(0);
+    // Whoever loses the connection now gets the same colony again.
+    expect(n.host.known.map(([, seat]) => seat).sort()).toEqual([1, 2]);
+  });
+  it('goes on without somebody who is missing, and they can come later', async () => {
+    const { save, known, own } = await played(), n = new World();
+    n.host.reopen(save, 0, known);
+    const ben = n.join('Ben');
+    await n.run(1);
+    expect(n.host.room.players).toEqual(['Ada', 'Ben', '']);
+    n.host.start(1);
+    await n.run(2);
+    n.host.pause(false);
+    await n.run(4);
+    expect(ben.status.gone).toEqual([false, false, true]);
+    expect(ben.match!.players[2]).toEqual({ name: 'Cleo', bot: true });
+    // A stranger comes in, and then Cleo, but there is only one colony that nobody leads.
+    const cleo = n.join('Cleo');
+    await n.run(4);
+    expect(cleo.me).toBe(2);
+    expect(genes(cleo).startsWith(own.Cleo!)).toBe(true);
+    expect(n.host.admit(HELLO('stranger'))).toBe('full');
+    expect(n.host.status.gone).toEqual([false, false, false]);
+    await n.same();
+  });
+  it('can be opened by somebody else who was there, also when they had joined it', async () => {
+    const { w, save, own } = await played(), of = w.all[1]!.p, n = new World({}, new Rng(5), 'Ben');
+    expect(kept(of)).toEqual({ ...save, realm: kept(of).realm });
+    n.host.reopen(kept(of), of.me, []);
+    // Nobody is known by a number here, so it goes by the names.
+    const cleo = n.join('Cleo', 40, 'x'), ada = n.join('Ada', 70, 'y');
+    await n.run(1);
+    expect([n.host.me, ada.me, cleo.me]).toEqual([1, 0, 2]);
+    expect(ada.room).toMatchObject({ players: ['Ada', 'Ben', 'Cleo'], lead: 1 });
+    n.host.start(1);
+    await n.run(3);
+    expect(ada.status.lead).toBe(1);
+    expect(n.all.map(({ p }) => genes(p))).toEqual([own.Ben, own.Cleo, own.Ada]);
+    ada.pause(false);
+    await n.run(5);
+    await n.same();
+  });
+  it('lets them take another colony before it goes on, but not one that somebody has', async () => {
+    const { save, known, own } = await played({ fill: true }), n = new World();
+    n.host.reopen(save, 0, known);
+    const dora = n.join('Dora');
+    await n.run(1);
+    // Nobody has led the fourth one yet.
+    expect(dora.me).toBe(3);
+    dora.sit(0);
+    await n.run(1);
+    expect(dora.me).toBe(3);
+    dora.sit(2);
+    n.host.sit(1);
+    await n.run(1);
+    expect(dora.room).toMatchObject({ players: ['', 'Ada', 'Dora', ''], lead: 1 });
+    // The one whose colony it is comes in after all: it is theirs, and the other one moves on.
+    const cleo = n.join('Cleo');
+    await n.run(1);
+    expect([cleo.me, dora.me]).toEqual([2, 3]);
+    n.host.start(1);
+    await n.run(3);
+    expect(genes(n.host).split(',').slice(1)).toEqual(own.Ben!.split(',').slice(1));
+    expect(n.host.match!.players.map((p) => p.name)).toEqual(['Ada', 'Ada', 'Cleo', 'Dora']);
+    n.host.pause(false);
+    await n.run(3);
+    await n.same();
+  });
+  it('goes on between two habitats as well, and to the end', async () => {
+    const w = new World({ length: 3, rivals: 0 }), b = w.join('Bo');
+    await w.run(1);
+    w.host.start(4);
+    await w.run(2);
+    await w.same();
+    w.host.match!.ends = b.match!.ends = w.host.match!.realm.time + 1;
+    for (let i = 0; i < 40 && w.host.match!.phase === 'play'; i++) await w.run(0.1);
+    const save = kept(w.host);
+    expect([save.phase, save.leg]).toEqual(['rest', 0]);
+    const n = new World();
+    n.host.reopen(save, 0, w.host.known);
+    const bo = n.join('Bo');
+    await n.run(1);
+    expect(bo.room.saved).toMatchObject({ leg: 0, points: save.log[0]!.map((d) => d.points) });
+    n.host.start(1);
+    await n.run(1);
+    expect(bo.match!.phase).toBe('rest');
+    for (const { p } of n.all) {
+      p.set(1);
+      p.ask({ do: 'ready' });
+    }
+    await n.run(8);
+    expect([bo.match!.phase, bo.match!.leg, bo.match!.log.length]).toEqual(['play', 1, 1]);
+    await n.same();
+  });
+  it('is there again for somebody who still looks at the old one', async () => {
+    const { w, save, known } = await played(), ben = w.all[1]!.p;
+    // The program was closed without a word, and started anew.
+    w.host.reopen(save, 0, known);
+    await w.run(1);
+    expect(ben.match).toBe(null);
+    expect(w.all[1]!.said.at(-1)).toBe('back');
+    expect(ben.room.saved?.names).toEqual(['Ada', 'Ben', 'Cleo']);
+    w.host.start(1);
+    await w.run(2);
+    expect([ben.me, w.all[2]!.p.me]).toEqual([1, 2]);
+    await w.same();
+    // After it the room is like any other.
+    w.host.again();
+    await w.run(1);
+    expect(ben.room).toMatchObject({ players: ['Ada', 'Ben', 'Cleo'], lead: 0, saved: null });
+    expect(w.host.me).toBe(0);
   });
 });

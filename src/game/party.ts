@@ -5,7 +5,7 @@
  */
 import type { Hello, No } from '../net/meet';
 import type { Wire } from '../net/wire';
-import { LENGTHS, Match, TICK, type Order, type Player, type Rules, type Save } from '../sim/match';
+import { LENGTHS, Match, pointsOf, TICK, type Order, type Player, type Rules, type Save } from '../sim/match';
 import { readAct } from '../sim/realm/acts';
 import { MODES, type Mode } from '../sim/realm/realm';
 import { SEATS } from '../sim/realm/seat';
@@ -18,8 +18,12 @@ export interface Settings {
   fill: boolean;
 }
 export interface Room extends Settings {
-  /** The first one opened the room. */
+  /** Who is here. In the room of a match that was saved everybody is listed at their colony, and those of the others are empty. */
   players: string[];
+  /** Which of them opened the room. */
+  lead: number;
+  /** A match that was saved goes on here: how far it was, who had which colony, and their points. */
+  saved: { leg: number; names: string[]; points: number[] } | null;
 }
 export interface Status {
   /** Who stopped the time. */
@@ -29,9 +33,11 @@ export interface Status {
   waiting: string[];
   /** Whose connection is gone. The computer plays for them meanwhile. */
   gone: boolean[];
+  /** Whoever opened the room. */
+  lead: number;
 }
-/** Why it is over for somebody who joined: the host has left, or cannot be reached any more. */
-export type End = 'left' | 'lost';
+/** Why it is over for somebody who joined: the host has left, has saved the match before that, or cannot be reached any more. */
+export type End = 'left' | 'kept' | 'lost';
 
 /** What the game does with all of this. */
 export interface Table {
@@ -55,10 +61,13 @@ type Down =
   /** `n` beats from `k` on. In those listed in `z` time stands still. */
   | { t: 'beats'; k: number; n: number; z?: number[]; o?: Asked[]; s?: Status }
   | { t: 'back' }
-  | { t: 'bye' };
+  /** `kept`: the match is saved, so it can go on another day. */
+  | { t: 'bye'; kept?: boolean };
 /** What the others tell. */
 type Up =
   | { t: 'hi'; name: string }
+  /** Another colony is theirs. Only before a match that was saved goes on. */
+  | { t: 'sit'; seat: number }
   | { t: 'ask'; o: Order }
   /** How far it is, and now and then a number that stands for its whole world. */
   | { t: 'at'; k: number; p?: [number, number] }
@@ -86,6 +95,25 @@ const whole = (v: unknown, a: number, b: number): number => (typeof v === 'numbe
 export const tidySettings = (v: Partial<Settings>): Settings => ({
   length: (LENGTHS as readonly number[]).includes(v.length!) ? v.length! : LENGTHS[1], rivals: whole(v.rivals, 0, 3), mode: MODES.includes(v.mode!) ? v.mode! : 'normal', fill: v.fill === true,
 });
+/** Rules and players as somebody else has told them. */
+function checked(r: Rules, players: readonly Player[]): [Rules, Player[]] {
+  const { length, rivals, mode } = tidySettings(r);
+  return [{ seed: whole(r.seed, 0, 1e9), length, rivals, mode }, players.slice(0, SEATS).map((p) => ({ name: tidyName(p.name), bot: p.bot === true }))];
+}
+/** A match that was saved, or null if it cannot go on: it is damaged, or comes from a version with other rules. */
+export function revive(v: unknown): Save | null {
+  try {
+    const was = v as Save, [rules, players] = checked(was.rules, was.players), save: Save = { ...was, rules, players };
+    if (players.length < 2 || save.phase === 'over' || save.leg >= rules.length) return null;
+    // Tried out on a copy, for a moment.
+    const m = new Match(rules, structuredClone(players), 0, structuredClone(save));
+    if (m.ground !== save.ground) return null;
+    for (let i = 0; i < 40; i++) m.tick([]);
+    return m.realm.units.every((u) => Number.isFinite(u.x + u.z)) && Number.isFinite(m.realm.time) ? save : null;
+  } catch {
+    return null;
+  }
+}
 
 interface Beat { still: boolean; orders: { seat: number; order: Order }[] }
 
@@ -94,9 +122,9 @@ export abstract class Party {
   abstract readonly host: boolean;
   /** Which player this is, in the room and in the match. */
   me = 0;
-  room: Room = { ...tidySettings({}), players: [] };
+  room: Room = { ...tidySettings({}), players: [], lead: 0, saved: null };
   match: Match | null = null;
-  status: Status = { paused: null, rate: 1, waiting: [], gone: [] };
+  status: Status = { paused: null, rate: 1, waiting: [], gone: [], lead: 0 };
   /** Beats so far. */
   k = 0;
   /** What of the next beat has passed already: how far things have moved on since the last one. */
@@ -113,9 +141,12 @@ export abstract class Party {
   /** Asks for something. It happens a moment later, for everybody at once. */
   abstract ask(o: Order): void;
   abstract pause(on: boolean): void;
+  /** Takes another colony that nobody leads, before a match that was saved goes on. */
+  abstract sit(seat: number): void;
   /** The map of the habitat that comes, or that has begun, can be shown. */
   abstract set(leg: number): void;
-  abstract leave(): void;
+  /** `kept`: the match is saved on this computer. */
+  abstract leave(kept?: boolean): void;
   protected abstract run(real: number): void;
 
   /** Lets time pass. To be called as often as possible, whether anything is drawn or not. */
@@ -167,10 +198,12 @@ export class Host extends Party {
   private began = 0;
   private rested = 0;
   private stop: string | null = null;
+  /** A match that was saved, until it goes on. */
+  private saved: Save | null = null;
 
   constructor(table: Table, private name: string, settings: Settings, now: () => number = () => performance.now()) {
     super(table, now);
-    this.room = { ...tidySettings(settings), players: [name] };
+    this.room = { ...tidySettings(settings), players: [name], lead: 0, saved: null };
   }
 
   // ── The room ───────────────────────────────────────────────────────────
@@ -178,12 +211,16 @@ export class Host extends Party {
   /** Whether somebody may come in. */
   admit(h: Hello): No | null {
     if (this.guests.some((g) => g.id === h.id)) return null;
-    return (this.match ? this.free().length : this.guests.length + 1 < SEATS) ? null : 'full';
+    return (this.match || this.saved ? this.free().length : this.guests.length + 1 < SEATS) ? null : 'full';
   }
-  /** Colonies that the computer leads, and somebody can take over: first their own, then those that nobody has led yet. */
+  /** Colonies that nobody who is here leads, so that somebody can have them: first their own, then those that nobody has led yet. */
   private free(id = '', name = ''): number[] {
-    const { players } = this.match!, rank = (i: number) => (this.had.get(id) === i ? 0 : name && players[i]!.name === name ? 1 : players[i]!.name ? 3 : 2);
-    return players.map((_, i) => i).filter((i) => players[i]!.bot && !this.guests.some((g) => g.wire && g.seat === i)).sort((a, b) => rank(a) - rank(b) || a - b);
+    const { match: m, me } = this, { players } = (m ?? this.saved)!, rank = (i: number) => (this.had.get(id) === i ? 0 : name && players[i]!.name === name ? 1 : players[i]!.name ? 3 : 2);
+    return players.map((_, i) => i).filter((i) => i !== me && (!m || players[i]!.bot) && !this.guests.some((g) => g.wire && g.seat === i)).sort((a, b) => rank(a) - rank(b) || a - b);
+  }
+  /** What everybody is known by, and their colony: with it they get it back on another day. */
+  get known(): [string, number][] {
+    return [...this.had];
   }
   welcome(wire: Wire, { id }: Hello): void {
     let g = this.guests.find((x) => x.id === id);
@@ -220,6 +257,10 @@ export class Host extends Party {
         g.leg = Math.max(g.leg, whole(m.leg, -1, 99));
         return;
       case 'pause': return this.halt(m.on === true, g.name);
+      case 'sit':
+        if (this.match || !this.saved || !this.free().includes(m.seat)) return;
+        g.seat = m.seat;
+        return this.changed();
       case 'bye': {
         const { wire } = g;
         g.wire = null;
@@ -230,9 +271,12 @@ export class Host extends Party {
   }
   private enter(g: Guest, name: string): void {
     const { match: m } = this;
-    if (m && g.seat < 0) {
-      // Their own colony, or one that the computer has led so far.
+    if ((m || this.saved) && g.seat < 0) {
+      // Their own colony, or one that the computer has led so far. In the room somebody else may have it by mistake.
+      const own = this.had.get(g.id), sits = m ? undefined : this.guests.find((o) => o.wire && o.seat === own && this.had.get(o.id) !== own);
+      if (sits) sits.seat = -1;
       g.seat = this.free(g.id, name)[0] ?? -1;
+      if (sits) sits.seat = this.free(sits.id, sits.name)[0] ?? -1;
       // Whoever had it before is somebody new if they come back.
       const old = this.guests.findIndex((o) => o !== g && o.seat >= 0 && o.seat === g.seat);
       if (old >= 0) this.guests.splice(old, 1);
@@ -269,9 +313,35 @@ export class Host extends Party {
   }
   /** Tells everybody who is there. */
   private changed(): void {
-    this.room.players = [this.name, ...this.guests.filter((g) => g.name).map((g) => g.name)];
-    this.guests.filter((g) => g.name).forEach((g, i) => this.tell(g, { t: 'room', me: i + 1, room: this.room }));
+    const { saved: s, me, name } = this, here = this.guests.filter((g) => g.name);
+    Object.assign(this.room, s ? {
+      lead: me, players: s.players.map((_, i) => (i === me ? name : (here.find((g) => g.seat === i)?.name ?? ''))),
+      saved: { leg: s.leg, names: s.players.map((p) => p.name), points: s.players.map((_, i) => pointsOf(s.log, i)) },
+    } : { lead: 0, players: [name, ...here.map((g) => g.name)], saved: null });
+    here.forEach((g, i) => this.tell(g, { t: 'room', me: s ? g.seat : i + 1, room: this.room }));
     this.table.room();
+  }
+  /** Puts a match that was saved into this room. Everybody gets their own colony again, and it goes on when the host says so. */
+  reopen(save: Save, me: number, known: readonly (readonly [string, number])[]): void {
+    if (this.match) this.again();
+    [this.saved, this.me] = [save, Math.min(me, save.players.length - 1)];
+    for (const [id, seat] of known) this.had.set(id, seat);
+    Object.assign(this.room, tidySettings({ ...this.room, ...save.rules }));
+    // Whoever is here already finds a place, or there is none for them.
+    for (const g of this.guests) g.seat = -1;
+    for (const g of [...this.guests].sort((a, b) => Number(this.had.has(b.id)) - Number(this.had.has(a.id)))) {
+      g.seat = this.free(g.id, g.name)[0] ?? -1;
+      if (g.seat >= 0) continue;
+      this.tell(g, { t: 'bye' });
+      this.guests.splice(this.guests.indexOf(g), 1);
+      g.wire?.close();
+    }
+    this.changed();
+  }
+  sit(seat: number): void {
+    if (this.match || !this.saved || !this.free().includes(seat)) return;
+    this.me = seat;
+    this.changed();
   }
   arrange(s: Partial<Settings>): void {
     Object.assign(this.room, tidySettings({ ...this.room, ...s }));
@@ -288,7 +358,9 @@ export class Host extends Party {
   // ── The match ──────────────────────────────────────────────────────────
 
   start(seed: number): void {
+    if (this.saved) return this.resume(this.saved);
     const { length, rivals, mode, fill } = this.room, here = this.guests.filter((g) => g.name && g.wire);
+    this.me = 0;
     for (const g of this.guests) g.seat = -1;
     here.forEach((g, i) => Object.assign(g, { seat: i + 1, k: 0, leg: -1, from: 0 }));
     this.had.clear();
@@ -300,11 +372,30 @@ export class Host extends Party {
     this.status.gone = players.map(() => false);
     this.table.begin((this.match = new Match(rules, structuredClone(players), 0)), false);
   }
+  /** The match that was saved goes on with whoever is here. Time stands still at first, so that everybody can look around. */
+  private resume(save: Save): void {
+    const { me } = this, here = this.guests.filter((g) => g.name && g.wire), by = (i: number) => (i === me ? this.name : here.find((g) => g.seat === i)?.name);
+    this.saved = this.room.saved = null;
+    this.reset();
+    const m = (this.match = new Match(save.rules, structuredClone(save.players), me, structuredClone(save)));
+    m.players.forEach((p, seat) => {
+      const name = by(seat);
+      if (name !== undefined ? p.bot || p.name !== name || m.ready[seat] : !p.bot) this.asked.push({ seat, order: { do: 'auto', seat, on: name === undefined, ...(name && { name }) } });
+    });
+    this.status.gone = m.players.map((p, i) => !!p.name && by(i) === undefined);
+    this.stop = this.status.paused = this.name;
+    for (const g of here) {
+      this.had.set(g.id, g.seat);
+      [g.k, g.from, g.leg] = [0, 0, -1];
+      this.tell(g, { t: 'copy', me: g.seat, k: 0, save: m.save(), status: this.status });
+    }
+    this.table.begin(m, true);
+  }
   /** Goes on with a match that somebody else had led. The computer plays for everybody else. */
   adopt(m: Match, k: number): void {
+    this.me = m.me;
     this.reset();
     this.k = this.out.k = k;
-    this.me = m.me;
     this.status.gone = m.players.map((p, i) => i !== m.me && !p.bot);
     m.players.forEach((p, i) => i !== m.me && !p.bot && this.asked.push({ seat: i, order: { do: 'auto', seat: i, on: true } }));
     this.match = m;
@@ -313,11 +404,12 @@ export class Host extends Party {
   private reset(): void {
     [this.k, this.due, this.ahead, this.asked, this.out, this.told, this.going, this.leg, this.began, this.rested, this.stop] = [0, 0, 0, [], { k: 0, n: 0, z: [], o: [] }, '', false, -1, this.now(), 0, null];
     this.prints.clear();
-    this.status = { paused: null, rate: 1, waiting: [], gone: [] };
+    this.status = { paused: null, rate: 1, waiting: [], gone: [], lead: this.me };
   }
   /** Back to the room with everybody who is still here. */
   again(): void {
-    this.match = null;
+    this.match = this.saved = null;
+    this.me = 0;
     for (const g of [...this.guests]) if (!g.wire) this.guests.splice(this.guests.indexOf(g), 1);
     for (const g of this.guests) {
       g.seat = -1;
@@ -420,11 +512,11 @@ export class Host extends Party {
     for (const g of this.guests) if (g.seat >= 0) this.tell(g, m);
     [this.out, this.sent, this.told] = [{ k: this.k, n: 0, z: [], o: [] }, this.now(), s];
   }
-  leave(): void {
+  leave(kept = false): void {
     if (this.over) return;
     this.over = true;
     for (const g of this.guests) {
-      this.tell(g, { t: 'bye' });
+      this.tell(g, { t: 'bye', ...(kept && { kept }) });
       g.wire?.close();
     }
   }
@@ -462,13 +554,21 @@ export class Visitor extends Party {
     this.heard = this.now();
     this.quiet = false;
     switch (m?.t) {
-      case 'room':
+      case 'room': {
+        const { players: here, lead, saved: s } = m.room, names = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, SEATS).map(tidyName);
         this.me = whole(m.me, 0, SEATS - 1);
-        this.room = { ...tidySettings(m.room), players: (Array.isArray(m.room.players) ? m.room.players : []).slice(0, SEATS).map(tidyName) };
+        this.room = { ...tidySettings(m.room), players: names(here), lead: whole(lead, 0, SEATS - 1), saved: s ? { leg: whole(s.leg, 0, 9), names: names(s.names), points: names(s.names).map((_, i) => whole(s.points?.[i], 0, 99)) } : null };
+        // Whoever opened the room has started over, with what was saved.
+        if (this.match) {
+          this.match = null;
+          this.queue.length = 0;
+          this.table.back();
+        }
         return this.table.room();
-      case 'begin': return this.open(m.me, new Match(...this.checked(m.rules, m.players), whole(m.me, 0, SEATS - 1)), 0, false);
+      }
+      case 'begin': return this.open(m.me, new Match(...checked(m.rules, m.players), whole(m.me, 0, SEATS - 1)), 0, false);
       case 'copy': {
-        const [rules, players] = this.checked(m.save.rules, m.save.players);
+        const [rules, players] = checked(m.save.rules, m.save.players);
         this.status = { ...this.status, gone: m.status.gone };
         this.heed(m.status);
         return this.open(m.me, new Match(rules, players, whole(m.me, 0, SEATS - 1), { ...m.save, rules, players }), m.k, true);
@@ -489,23 +589,19 @@ export class Visitor extends Party {
         this.queue.length = 0;
         return this.table.back();
       case 'bye':
-        return this.stop('left');
+        return this.stop(m.kept === true ? 'kept' : 'left');
     }
   }
   private heed(s: Status): void {
     const was = this.status;
-    this.status = { paused: s.paused === null ? null : tidyName(s.paused), rate: whole(s.rate, 1, 4), waiting: s.waiting.map(tidyName), gone: s.gone.map(Boolean) };
+    this.status = { paused: s.paused === null ? null : tidyName(s.paused), rate: whole(s.rate, 1, 4), waiting: s.waiting.map(tidyName), gone: s.gone.map(Boolean), lead: whole(s.lead, 0, SEATS - 1) };
     this.status.gone.forEach((g, i) => i !== this.me && g !== !!was.gone[i] && this.table.went(i, !g));
-  }
-  private checked(r: Rules, players: readonly Player[]): [Rules, Player[]] {
-    const { length, rivals, mode } = tidySettings(r);
-    return [{ seed: whole(r.seed, 0, 1e9), length, rivals, mode }, players.slice(0, SEATS).map((p) => ({ name: tidyName(p.name), bot: p.bot === true }))];
   }
   private open(me: number, m: Match, k: number, again: boolean): void {
     this.me = whole(me, 0, SEATS - 1);
     this.queue.length = 0;
     [this.match, this.k, this.known, this.due, this.ahead, this.print] = [m, k, k, 0, 0, null];
-    if (!again) this.status = { paused: null, rate: 1, waiting: [], gone: m.players.map(() => false) };
+    if (!again) this.status = { paused: null, rate: 1, waiting: [], gone: m.players.map(() => false), lead: 0 };
     this.table.begin(m, again);
   }
   private stop(why: End): void {
@@ -536,6 +632,9 @@ export class Visitor extends Party {
   }
   pause(on: boolean): void {
     this.say({ t: 'pause', on });
+  }
+  sit(seat: number): void {
+    this.say({ t: 'sit', seat });
   }
   set(leg: number): void {
     this.say({ t: 'set', leg });

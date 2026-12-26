@@ -17,7 +17,7 @@
 
 /* A drop of water with room for four. */
 .cells { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.cell { display: grid; justify-items: center; gap: 9px; text-align: center; line-height: 1.2; color: var(--mute); }
+.cell { display: grid; justify-items: center; align-content: start; gap: 9px; text-align: center; line-height: 1.2; color: var(--mute); }
 .cell > i { position: relative; width: 74px; height: 74px; border: 2px dashed rgb(180 200 197 / 0.35); border-radius: 50%; }
 .cell > span { display: grid; max-width: 100%; }
 .cell b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -27,6 +27,7 @@
 .cell.in > i::after { content: ''; position: absolute; left: 34%; top: 36%; width: 34%; height: 32%; border-radius: 50%; background: radial-gradient(circle at 40% 36%, #fff, var(--f) 62%); }
 .cell.bot > i { border: 2px solid color-mix(in srgb, var(--f) 55%, transparent); }
 .cell.bot { color: var(--soft); }
+.cell button { padding: 0.32em 0.7em; font-size: 0.88rem; }
 @keyframes settle { from { transform: scale(0.4); opacity: 0; } }
 
 .score { border-collapse: collapse; width: 100%; max-width: 56rem; text-align: left; line-height: 1.3; }

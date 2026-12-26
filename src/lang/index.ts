@@ -83,6 +83,7 @@ export const later = <T>(text: T): T => text;
 /** So many of something: "1 mutation", "4 mutations". */
 export const many = (n: number, one: string, more = `${one}s`): string => say(`{n} ${n === 1 ? one : more}`, { n: num(n) });
 export const num = (n: number): string => n.toLocaleString(LOCALE[LANG]);
+export const date = (at: number, how: Intl.DateTimeFormatOptions): string => new Date(at).toLocaleString(LOCALE[LANG], how);
 /** "a, b and c" */
 export const list = (names: readonly string[]): string => (names.length < 2 ? names.join('') : say('{list} and {last}', { list: names.slice(0, -1).join(', '), last: names.at(-1)! }));
 /** With a small letter, as it stands inside a sentence. Names and abbreviations stay as they are. */

@@ -83,7 +83,7 @@ const LEVELS: { key: 'smoothing' | 'shadows' | 'rays' | 'detail' | 'ground'; nam
   { key: 'ground', name: later('Detail of the ground'), of: (DESKTOP ? [1024, 2048, 4096] : [1024, 2048]).map((v, i) => [v, STEPS[i ? i + 1 : 0]!]) },
 ];
 
-/** Your line in a file, out of the game and back into it. */
+/** Your line in a file, out of the game and back into it. The PC version has this among its saved games. */
 function filing(): HTMLElement {
   const note = h('p', { class: 'dim', role: 'status' }, say('To take your line to the PC version or to another computer, or to keep a copy.')), sure = h('div', { class: 'choices' });
   const bring = (p: Parcel) => {
@@ -117,7 +117,7 @@ function filing(): HTMLElement {
 
 /** `drawing` says what is on screen right now. It is asked again whenever something changes, and once a second. `together`: whatever would load the page anew has to wait. */
 export function settingsPage(o: { settings: Settings; changed: () => void; drawing: () => string; speak: (l: Lang) => void; together: boolean; back: () => void }): HTMLElement & { tick: () => void } {
-  const s = o.settings, page = h('div', { class: 'sheetpage' }), now = h('p', { class: 'dim' }), files = o.together ? null : filing();
+  const s = o.settings, page = h('div', { class: 'sheetpage' }), now = h('p', { class: 'dim' }), files = o.together || DESKTOP ? null : filing();
   const tick = () => void (now.textContent = o.drawing());
   const changed = (redraw = false) => {
     o.changed();

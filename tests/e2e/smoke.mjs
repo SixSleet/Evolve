@@ -46,26 +46,66 @@ const say = (ok, name, more = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(Math.round((Date.now() - began) / 1000)).padStart(3)} s  ${name}${more ? ` (${more})` : ''}`);
 };
 
-/** `twin`: a second tab in the browser of somebody who is there already, with all that theirs remembers. */
-async function open(name, { w = 1280, h = 760, store = {}, relays = [], hash = '', twin = null } = {}) {
-  const context = twin ? twin.page.context() : await browser.newContext({ viewport: { width: w, height: h } }), page = await context.newPage();
+/**
+ * `twin`: a second tab in the browser of somebody who is there already, with all that theirs remembers. `pc`: the PC
+ * version. `after`: the same program, started again. `blind`: drawing takes most of the time here, so where it is not what
+ * matters, it is done for pictures only.
+ */
+async function open(name, { w = 1280, h = 760, store = {}, relays = [], hash = '', twin = null, pc = false, after = null, blind = false } = {}) {
+  const context = (twin ?? after)?.page.context() ?? await browser.newContext({ viewport: { width: w, height: h } }), page = await context.newPage();
   const memory = twin ? await twin.get(() => ({ ...sessionStorage })) : {};
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
   page.on('pageerror', (e) => errors.push(e.message));
   // A software renderer draws a handful of frames per second: draw fewer pixels. Nothing is overwritten on a reload.
-  await page.addInitScript(([resolution, store, relays, memory]) => {
+  await page.addInitScript(([resolution, store, relays, memory, pc]) => {
     // Never the real ones.
     globalThis.__relays = relays;
+    // What the program around the game would be there for.
+    if (pc) globalThis.desktop = { version: '9.9.9', full: false, turn: async () => {}, onFull: () => {}, quit: () => {} };
     for (const [k, v] of Object.entries(memory)) if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, v);
     const all = { 'evolve.settings.v1': JSON.stringify({ quality: 'low', resolution, volume: 0 }), ...store };
     for (const [k, v] of Object.entries(all)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
-  }, [shots ? 0.5 : 0.2, store, relays, memory]);
-  const ready = () => page.waitForFunction(() => window.__game?.view && window.__game.realm, null, { timeout: 90000 });
-  await page.goto(base + hash);
+  }, [shots ? 0.5 : 0.2, store, relays, memory, pc]);
+  const ready = async () => {
+    await page.waitForFunction(() => window.__game?.view && window.__game.realm, null, { timeout: 90000 });
+    if (blind) await page.evaluate(() => {
+      const p = window.__game.pipeline, draw = p.render.bind(p);
+      window.__draw = (on) => { p.render = on ? draw : () => {}; };
+      window.__draw(false);
+    });
+  };
+  await page.goto(`${base}${pc ? 'pc/game/' : ''}${hash}`);
   await ready();
   const p = {
     page, name,
+    /**
+     * The program is closed, and started again. `died`: what local storage held some time before. That is how much of it is
+     * on the disk when a program dies, while the database has everything.
+     */
+    again: async (died = null) => {
+      await page.goto(`${base}pc/setup.json`);
+      if (died) await page.evaluate((all) => { localStorage.clear(); for (const [k, v] of Object.entries(all)) localStorage.setItem(k, v); }, died);
+      const next = await open(name, { store, relays, pc, blind, after: p });
+      await page.close();
+      return next;
+    },
+    /** Waits until the PC version has written down what is being played, in the database. */
+    noted: async (kind) => {
+      const from = Date.now();
+      await page.evaluate(() => window.__game.keep());
+      return page.waitForFunction(([kind, from]) => new Promise((ok, no) => {
+        const q = indexedDB.open('evolve');
+        q.onerror = () => no(q.error);
+        q.onsuccess = () => {
+          const r = q.result.transaction('now').objectStore('now').get(kind);
+          r.onsuccess = r.onerror = () => {
+            q.result.close();
+            ok(r.result?.at >= from);
+          };
+        };
+      }), [kind, from], { timeout: 15000, polling: 100 }).then(() => true, () => false);
+    },
     get: (f, arg) => page.evaluate(f, arg),
     until: (f, arg, ms = 30000) => page.waitForFunction(f, arg, { timeout: ms, polling: 60 }).then(() => true, () => false),
     wait: (ms) => page.waitForTimeout(ms),
@@ -110,7 +150,14 @@ async function open(name, { w = 1280, h = 760, store = {}, relays = [], hash = '
       const g = window.__game;
       for (let t = 0; t < secs && g.mode === 'play'; t += 0.1) g.advance(0.1);
     }, secs),
-    shot: async (id) => shots && page.screenshot({ path: join(shots, `${name}-${id}.jpg`), type: 'jpeg', quality: 85 }),
+    shot: async (id) => {
+      if (!shots) return;
+      const draw = (on) => blind && page.evaluate((on) => window.__draw(on), on);
+      await draw(true);
+      if (blind) await page.waitForTimeout(900);
+      await page.screenshot({ path: join(shots, `${name}-${id}.jpg`), type: 'jpeg', quality: 85 });
+      await draw(false);
+    },
     end: async () => {
       const bad = errors.filter((e) => !/GPU stall/.test(e));
       say(!bad.length, `${name}: no errors on the console`, bad.slice(0, 3).join(' | '));
@@ -138,8 +185,8 @@ const pair = (p, any = false) => p.get((any) => {
 const going = (p) => p.get(() => window.__game.realm.units.filter((u) => u.c === 0 && u.go).length);
 
 /** Two players find each other: one opens a room, the other one comes in with the link. */
-async function meet(hub, rules) {
-  const small = { w: 1100, h: 700, relays: [hub.url] }, [a, b] = await Promise.all([open('ada', small), open('ben', small)]);
+async function meet(hub, rules, { pc = false, blind = false } = {}) {
+  const small = { w: 1100, h: 700, relays: [hub.url], blind }, [a, b] = await Promise.all([open('ada', { ...small, pc }), open('ben', small)]);
   await a.press('button', 'Play together');
   await a.page.fill('.party .named input', 'Ada');
   await a.press('.party button', 'Open a room');
@@ -186,6 +233,30 @@ async function same(a, b) {
   }
   if (!was) await a.get(() => window.__game.club.party.pause(false));
   return at;
+}
+/** A match whose host plays the PC version, and the guest the one in the browser. */
+async function saved(hub) {
+  const met = await meet(hub, ['3 habitats'], { pc: true, blind: true });
+  await met.a.press('.party .start');
+  say((await playing(met.a)) && (await playing(met.b)), 'the match begins for both');
+  return met;
+}
+const reads = (p, text) => p.until((t) => document.querySelector('.overlay')?.textContent.includes(t), text);
+/** Both take a gene of their own, and some time goes by. Then it stands still. */
+async function some(a, b, secs) {
+  await Promise.all([a, b].map((p, i) => p.get((i) => { const g = window.__game, c = g.hud.cards[i]; g.ask({ do: 'gene', c: g.realm.lead, id: c.o.id }); }, i)));
+  await hurry(a, b, secs);
+  await a.get(() => window.__game.club.party.pause(true));
+  // It stops with the next beat, and not before.
+  await a.until(() => window.__game.club.party.status.paused);
+  return same(a, b);
+}
+/** The host lets the saved match go on, and it is where it `was`. */
+async function back(a, b, was) {
+  await a.press('.party button', 'Go on');
+  await Promise.all([playing(a), playing(b)]);
+  const now = await same(a, b);
+  say(now.ok && now.x.print === was.x.print && now.x.own === was.x.own && now.y.own === was.y.own && now.x.own !== now.y.own, 'each gets their own colony back, in the same world', JSON.stringify([was, now].map((w) => [w.x.print, w.y.print, w.x.own, w.y.own])));
 }
 
 // ── The jobs ─────────────────────────────────────────────────────────────
@@ -797,6 +868,117 @@ const JOBS = {
     const p = await open('nopc');
     say(await p.get(() => !!document.querySelector('.title a[href$="/Evolve/pc/"]') && !/Quit/.test(document.querySelector('.title').textContent)), 'the browser version only has a link to it');
     await p.end();
+  },
+
+  /** Saved games, which only the PC version has: lines that wait for each other, files, and a program that dies. */
+  async shelf() {
+    let p = await open('shelf', { pc: true, blind: true });
+    const list = (n) => p.until((n) => document.querySelectorAll('.saves > li[data-id]').length === n, n, 8000), rows = () => p.get(() => [...document.querySelectorAll('.saves > li')].map((e) => e.innerText.replace(/\s+/g, ' ')).join(' | '));
+    const line = () => p.get(() => { const { run, realm } = window.__game; return { genes: `${run.seed} ${run.genome.join()}`, owner: realm.owner.join(), time: Math.round(realm.time) }; });
+    const alike = (a, b) => a.genes === b.genes && a.owner === b.owner && Math.abs(a.time - b.time) <= 1;
+    /** Time stands still in the line that is on the map now. */
+    const still = async (seed = null) => {
+      await p.until((s) => window.__game.mode === 'play' && (s === null || `${window.__game.run.seed}` === s), seed);
+      await p.get(() => void (window.__game.rate = 0));
+      return line();
+    };
+    const gene = async () => {
+      const n = await p.get(() => { const g = window.__game; g.run.points = 9; return g.run.genome.length; });
+      await p.until(() => !!document.querySelector('.m-gene.can'));
+      await p.page.keyboard.press('Digit1');
+      await p.until((n) => window.__game.run.genome.length > n, n);
+    };
+    await begin(p);
+    await gene();
+    await p.pass(8);
+    const first = await line(), seed = first.genes.split(' ')[0];
+    await p.page.keyboard.press('F5');
+    say(await p.until(() => /Saved\. You find it/.test(document.getElementById('app').textContent)), 'F5 saves this moment');
+    await gene();
+    await p.pass(8);
+    const later = await line();
+    await p.page.keyboard.press('Escape');
+    await p.press('button', 'Save and go to the title');
+    await p.press('.title button', 'Start a new life');
+    await p.until((s) => window.__game.mode === 'play' && `${window.__game.run.seed}` !== s, seed);
+    await p.page.keyboard.press('Escape');
+    await p.press('button', 'Saved games');
+    say(await list(3) && /playing this line.*Saved by the game.*Saved by you/.test(await rows()), 'a new life throws nothing away', await rows());
+    await p.shot('list');
+    await p.press('.saves > li:nth-child(2) button', 'Go on');
+    say(alike(await still(seed), later), 'the line that was put away goes on where it was left');
+    await p.page.keyboard.press('Escape');
+    await p.press('button', 'Saved games');
+    await list(2);
+    await p.press('.saves > li:nth-child(2) button', 'Go on');
+    say(alike(await still(seed), first), 'and the moment that was saved by hand can be played again');
+    // From here on nothing in local storage reaches the disk any more.
+    const old = await p.get(() => ({ ...localStorage }));
+    await gene();
+    await p.pass(3);
+    const last = await line();
+    await p.noted('line');
+    p = await p.again(old);
+    await p.press('.title button', 'Continue');
+    say(alike(await still(seed), last), 'when the program dies, the line is there all the same');
+    await p.page.keyboard.press('Escape');
+    await p.press('button', 'Saved games');
+    await list(3);
+    const [kept] = await Promise.all([p.page.waitForEvent('download'), p.press('.saves > li:nth-child(3) button', 'Save to a file')]), buffer = readFileSync(await kept.path());
+    await p.page.setInputFiles('.shelf input', { name: 'letter.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
+    say(await p.until(() => /holds no game/.test(document.querySelector('.shelf').textContent)), 'a file with something else is refused');
+    await p.page.setInputFiles('.shelf input', { name: 'evolve.json', mimeType: 'application/json', buffer });
+    say(await list(4) && await p.get(() => !!document.querySelector('.saves .new')), 'a saved game goes into a file and comes back');
+    await p.press('.saves .new button', 'Delete');
+    await p.press('.saves .new button', 'Keep it');
+    await p.press('.saves .new button', 'Delete');
+    await p.press('.saves .new button.bad');
+    say(await list(3), 'and can be deleted');
+    await p.press('.shelf button', 'Back');
+    say(await p.until(() => /Paused/.test(document.querySelector('.overlay').textContent)), 'the way back leads to where you were');
+    await p.end();
+  },
+  /** A match that is saved: on another day the same room opens again, and everybody gets back to their own colony. */
+  async resume() {
+    const hub = await relay(), { a, b, code } = await saved(hub), was = await some(a, b, 25);
+    say(was.ok, 'both look at the same world');
+    await a.page.keyboard.press('Escape');
+    await a.press('summary', 'Leave the match');
+    await a.press('details[open] button', 'Save and leave');
+    say(await reads(b, 'Ada has saved the match'), 'the guest reads that the match is saved');
+    await b.shot('kept');
+    // The guest plays in the browser, closes the page, and comes back on another day.
+    await b.press('.party button', 'To the title');
+    await b.reload();
+    await b.press('.title button', 'Play together');
+    say(await reads(b, 'Back to the match of Ada'), 'the browser of the guest knows the way back');
+    say(await b.get(() => !window.__game.keeper && !Object.keys(localStorage).some((k) => /match|when/.test(k))), 'and has saved nothing itself');
+    await a.press('.title button', 'Saved games');
+    await a.until(() => document.querySelectorAll('.saves > li[data-id]').length === 1);
+    await a.shot('list');
+    await a.press('.saves button', 'Go on');
+    say(await reads(a, 'The computer plays for Ben') && (await a.get(() => document.querySelector('.roomcode').textContent)) === code, 'the same room opens again, and Ben is missing');
+    await b.press('.party button', 'Back to the match of Ada');
+    say(await reads(a, 'Everybody is here') && await reads(b, 'as soon as Ada starts'), 'then he is there');
+    await a.shot('room');
+    await back(a, b, was);
+    await a.end();
+    await b.end();
+    hub.close();
+  },
+  /** The program of the host dies in the middle of a match. */
+  async crash() {
+    const hub = await relay(), met = await saved(hub), { b } = met, old = await met.a.get(() => ({ ...localStorage })), was = await some(met.a, b, 25);
+    say(await met.a.noted('match'), 'the match is written down while it is played');
+    const a = await met.a.again(old);
+    say(await a.until(() => /Back to the match with Ben/.test(document.querySelector('.title').textContent)), 'after that the title leads back to the match');
+    await b.press('.party button', 'Wait for the room');
+    await a.press('.title button', 'Back to the match');
+    say(await reads(a, 'Everybody is here'), 'the guest finds the room again');
+    await back(a, b, was);
+    await a.end();
+    await b.end();
+    hub.close();
   },
 
   /** Panels never lie on top of each other, whatever the window. */

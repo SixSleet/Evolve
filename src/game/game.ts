@@ -44,6 +44,7 @@ import { Leap } from './leap';
 import { Meter } from './meter';
 import { Next } from './next';
 import { bandsOf, NOTHING, Orders, type Share, type Spotted } from './orders';
+import type { Keeper } from './keeper';
 import type { Together } from './together';
 
 type Mode = 'title' | 'play' | 'leap' | 'screen';
@@ -127,6 +128,8 @@ export class Game implements Hands {
   club: Together | null = null;
   /** The match on the map that is on screen. Alone there is none. */
   match: Match | null = null;
+  /** Saved games. Only the version for the PC has them. */
+  keeper: Keeper | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly canvas: HTMLCanvasElement) {
     this.settings = restore(store.getItem(SETTINGS));
@@ -285,6 +288,11 @@ export class Game implements Hands {
   /** Looks out for how evolution works, and what it has seen and not told yet. */
   private laws!: Watch;
   private readonly untold: LawId[] = [];
+  /** The line on the map makes room for another one. Whatever becomes of it has been settled by now. */
+  giveWay(): void {
+    this.run = null;
+    this.untold.length = 0;
+  }
   private hinted = false;
 
   // ── Habitats ───────────────────────────────────────────────────────────
@@ -345,6 +353,11 @@ export class Game implements Hands {
 
   async start(): Promise<void> {
     requestAnimationFrame(this.loop);
+    // Written like this, none of it gets into the version for the browser.
+    if (import.meta.env.MODE === 'pc' && DESKTOP) {
+      this.keeper = new (await import('./keeper')).Keeper(this);
+      await this.keeper.start();
+    }
     const there = this.showTitle();
     void this.invited();
     await there;
@@ -371,19 +384,24 @@ export class Game implements Hands {
     await this.behind();
   }
   /** To play with others: the way in, or straight to the room whose link was opened. */
-  async together(code: string | null = null): Promise<void> {
+  together(code: string | null = null): Promise<void> {
+    return this.gather((club) => club.enter(code));
+  }
+  /** Playing with others is a part of the game that is not there until somebody wants it. */
+  async gather(then: (club: Together) => void): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
       const { Together } = await import('./together');
       this.club ??= new Together(this);
     } catch {
-      return this.titlePage(say('This part of the game could not be loaded. Check your connection, then try again.'));
+      return this.front(say('This part of the game could not be loaded. Check your connection, then try again.'));
     } finally {
       this.busy = false;
     }
-    this.club.enter(code);
+    then(this.club);
   }
+
   /** A link to a room was opened: this page with the code behind it. */
   private async invited(): Promise<void> {
     const code = /^#join=(.+)$/.exec(location.hash)?.[1] ?? this.left();
@@ -426,15 +444,26 @@ export class Game implements Hands {
     if (this.pipeline.unaided) return say(DESKTOP ? 'Evolve is not using your graphics card, so it will be slow. A newer driver for the card usually helps.' : 'Your browser draws this without your graphics card, so it will be slow. Turn on hardware acceleration in the browser settings, then reload.');
     return store.getItem(EASED) ? say('The graphics card gave up at the last settings, so the picture is simpler now. You can change it in the settings.') : null;
   }
-  titlePage = (trouble = ''): void => {
+  titlePage = (): void => this.front();
+  /** `trouble`: something that has just gone wrong. */
+  private front(trouble = ''): void {
     const saved = load(store);
     this.resume = null;
     this.club?.close();
     this.club = null;
-    this.show(screens.title({ saved, found: found(store), laws: seenLaws(store), warning: trouble || this.warning(), rivals: this.settings.rivals, rival: (m) => { this.settings.rivals = m; this.applySettings(); }, settings: () => this.openSettings(this.titlePage), play: () => void this.begin(saved!), fresh: () => this.fresh(), tree: () => this.showTree(saved!, this.titlePage), together: () => void this.together() }), false);
-  };
-  private fresh(): void {
-    this.untold.length = 0;
+    this.show(screens.title({
+      saves: this.keeper && (() => this.keeper!.open(this.titlePage)), match: this.keeper?.back ?? null,
+      saved, found: found(store), laws: seenLaws(store), warning: trouble || this.warning(), rivals: this.settings.rivals, rival: (m) => { this.settings.rivals = m; this.applySettings(); }, settings: () => this.openSettings(this.titlePage), play: () => void this.begin(saved!), fresh: () => void this.fresh(), tree: () => this.showTree(saved!, this.titlePage), together: () => void this.together(),
+    }), false);
+  }
+  /** `sure`: even if the line that is here is lost. */
+  private async fresh(sure = false): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    const safe = sure || !this.keeper || (await this.keeper.putAway());
+    this.busy = false;
+    if (!safe) return this.keeper!.lastCopy(() => void this.fresh(true));
+    this.giveWay();
     forget(store);
     dropRealm(store);
     void this.begin(newRun(Math.floor(Math.random() * 1e6) + 1));
@@ -526,11 +555,13 @@ export class Game implements Hands {
     this.resume = null;
     this.controls.active = true;
   }
-  private keep(): void {
-    // A match is nobody's to keep, and your own line waits where you left it.
-    if (!this.run || this.mode === 'title' || this.match) return;
+  keep(): void {
+    // Your own line waits where you left it. The match has a place of its own, if this version can go on with it later.
+    if (this.match) return void this.club?.keep();
+    if (!this.run || this.mode === 'title') return;
     save(this.run, store);
     if (!this.run.ending && !this.realm.over) keepRealm(this.realm, store);
+    this.keeper?.line();
   }
   /** Only the line, and not the map. */
   private jot(): void {
@@ -785,7 +816,7 @@ export class Game implements Hands {
     save(run, store);
     const page = (): void => {
       this.resume = null;
-      this.show(screens.ending(run, { kin, first, found: found(store), rewind: (c) => this.back(c), fresh: () => this.fresh(), tree: () => this.showTree(run, page) }));
+      this.show(screens.ending(run, { kin, first, found: found(store), rewind: (c) => void this.back(c), fresh: () => void this.fresh(), tree: () => this.showTree(run, page) }));
     };
     page();
   }
@@ -808,7 +839,12 @@ export class Game implements Hands {
     save(run, store);
     void this.begin(run);
   }
-  private back(chapter: number): void {
+  private async back(chapter: number): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    // The end that it has come to can still be looked at among the saved games.
+    await this.keeper?.putAway();
+    this.busy = false;
     rewind(this.run!, chapter);
     dropRealm(store);
     save(this.run!, store);
@@ -862,7 +898,7 @@ export class Game implements Hands {
       this.resume = resume;
       if (this.match) this.show(this.club!.menu({ settings: () => this.openSettings(menu), tree: () => this.showTree(run, menu), resume, genome: look }));
       else this.show(screens.paused({
-        run, settings: () => this.openSettings(menu), tree: () => this.showTree(run, menu), resume, quit: () => void this.showTitle(), genome: look,
+        run, settings: () => this.openSettings(menu), tree: () => this.showTree(run, menu), resume, quit: () => void this.showTitle(), genome: look, save: this.keeper && (() => this.keeper!.now()), saves: this.keeper && (() => this.keeper!.open(menu)),
         again: () => {
           dropRealm(store);
           void this.begin(run);
@@ -973,6 +1009,10 @@ export class Game implements Hands {
       case 'tree': return this.pause('tree');
       case 'split': return this.part();
       case 'settings': return this.pause('settings');
+      case 'save': return void this.keeper?.now().then((ok) => {
+        this.sound.tick();
+        hud.note(ok ? say('Saved. You find it on the title, under Saved games.') : say('Not saved. Is the disk full?'), ok ? 'var(--good)' : 'var(--bad)', 4);
+      });
       case 'closer': case 'away': return this.cam.zoom(k === 'closer' ? -1 : 1, null);
       case 'menu':
         if (hud.parting) return hud.stay();

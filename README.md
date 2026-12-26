@@ -42,7 +42,8 @@ Everybody works towards a great step of their own. Whoever takes it first gets *
 - Click a name in the list to look at the nearest place of that player, as far as you have found any
 - If somebody loses the connection, the computer plays on for them. The code of the room leads them back to their own colony, even after they load the page anew. A colony that the computer leads can also be taken over by somebody new
 - If whoever opened the room leaves, it is over for the others as well, but each of them can play it to the end against the computer
-- A match is not saved. What you find in it counts for your collection, and your own life waits for you on the title page
+- What you find in a match counts for your collection, and your own life waits for you on the title page
+- The PC version [saves matches](#saved-games). When it opens the room again, the others come back to their own colony, in the browser too. The browser version saves none itself
 
 The computers of the players are connected directly, so there is nothing to host and nothing to pay for. They only need public servers to find each other: relays of the [Nostr](https://nostr.com) network pass on a few short notes, encrypted with the code of the room, and two STUN servers (Google, Cloudflare) tell each computer its own address. As in a call over the internet, whoever opens a room and whoever joins it learn each other's IP address. Some networks, mostly in companies and schools, allow no direct connections. Then the game says so.
 
@@ -95,6 +96,7 @@ Made for a PC with a mouse.
 | Space, + and − | Stop time, faster, slower. You can give orders while time stands still |
 | G, T | The web of DNA, your tree of life |
 | O, Esc | Settings, menu |
+| F5 | Save this moment (PC version) |
 
 The map only moves when you move it. A click on the small map, on a warning or on "Show" takes you there.
 
@@ -188,12 +190,27 @@ A program for Windows 10 and 11 (64-bit). It is separate from the browser versio
 - The scans of the ground in 4K, where the browser version has 2K
 - A stronger ultra: 8 samples for smooth edges, drawn at 150% of your screen
 - It asks for the stronger graphics card if your PC has two
+- [Saved games](#saved-games), as many as you like, and matches with others among them
 - True full screen (F11), where Esc still opens the menu
-- No connection needed once it is installed, except to play with others. With one, it looks for a newer game when it starts
+- No connection needed once it is installed, except to play with others. With one, it looks for a newer game when it starts, and uses it from the next start on
 
 Get it at https://sixsleet.github.io/Evolve/pc/. The program is not signed, because a certificate costs hundreds of euros a year, so Windows shows a warning the first time: choose "More info", then "Run anyway". If it asks later on whether Evolve may use the network, that is for playing with others.
 
-To take a line from the browser to the PC version, or to another computer, use "Save to a file" in the settings of one and "Load from a file" in the settings of the other.
+### Saved games
+
+The PC version saves by itself, every few seconds and when you leave. "Start a new life" puts the line you had with your saved games, so nothing is lost any more. "Save" in the menu, or F5, keeps the moment you are in. The last 20 games saved by the program stay, and yours stay until you delete them. If the program crashes or the power goes, the last ten seconds are gone at most.
+
+"Saved games" on the title page and in the menu lists all of them: go on with one, save it to a file, or delete it.
+
+A match with others is saved as well, whenever you leave it, close the program or press "Save":
+
+- **Go on another day.** Choose "Go on" in the list, and the room opens again. If it was yours, the code and the link are the same as before. Time stands still until you go on
+- **Everybody gets their own colony back**, with their genes, their powers and their points. They come in with the link, or with "Back to the match" under "Play together". That works in the browser as well
+- **Somebody is missing?** The computer plays for them, and they can still come in later, in the middle of the match. Somebody new can take over a free colony
+- **Whoever opened the room is not there?** Every player with the PC version has the match too, and can open the room for it. It then gets a new code
+- **Nobody is there?** Then play it to the end against the computer, even without a connection
+
+To take a line from the browser to the PC version, or to another computer, choose "Save to a file" in the settings of the browser version, then "Load from a file" under "Saved games" in the PC version. It works the other way round as well. A match can only be loaded in the PC version.
 
 ## Play it locally
 

@@ -25,18 +25,39 @@ import { builtIn } from '../ui/settings';
 import type { RealmScene } from '../view/realm/scene';
 import { SEAT, siteOf, store, type Game } from './game';
 import { scenery, unpack } from './next';
-import { Host, tidyName, tidySettings, Visitor, type End, type Party, type Settings, type Table } from './party';
+import { Host, revive, tidyName, tidySettings, Visitor, type End, type Party, type Settings, type Table } from './party';
+import type { Moment } from './keeper';
+import type { MatchGame } from './shelf';
 
 /** One number for the rules of this build: see vite.config.ts. Only with equal rules do two computers get equal worlds. */
 declare const __RULES__: string;
-const NAME = 'evolve.name.v1', ROOM = 'evolve.room.v1';
+const NAME = 'evolve.name.v1', ROOM = 'evolve.room.v1', ROOMS = 'evolve.rooms.v1';
 /** Milliseconds between two steps when nothing is drawn, and for which a lost connection is looked for again. */
 const PULSE = 40, SEARCH = 60000;
+/** Seconds between two saves, and rooms that this computer remembers. */
+const KEEP = 10, PAST = 20;
 /** So long it waits for another page to let go of the number that a player is known by. */
 const HOLD = 1000;
 
 /** A map, and its scenery while it is being made. */
 interface Made { realm: Realm; built: string; view: Promise<RealmScene> }
+/** A room that this computer has been in, and what it was known by there. `by`: they have saved the match, and will open it again. */
+interface Past { code: string; id: string; by?: string }
+function past(): Past[] {
+  try {
+    const list: unknown = JSON.parse(store.getItem(ROOMS) ?? '[]');
+    return Array.isArray(list) ? list.filter((r): r is Past => typeof r?.code === 'string' && typeof r.id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function note(r: Past): void {
+  try {
+    store.setItem(ROOMS, JSON.stringify([r, ...past().filter((o) => o.code !== r.code || o.id !== r.id)].slice(0, PAST)));
+  } catch {
+    /* Then whoever comes back goes by their name. */
+  }
+}
 
 export class Together implements Table {
   private party: Party | null = null;
@@ -50,6 +71,13 @@ export class Together implements Table {
   private inRest: pages.Live<pages.InRest> | null = null;
   private onEnd: { closed: () => void } | null = null;
   private readonly roster: Roster;
+  /** The room that the match began in. It is still the same match when somebody goes on alone. */
+  private of = '';
+  /** What this computer is known by in a room that somebody else has opened. */
+  private id = '';
+  /** What the match goes on from, on the shelf. It is not needed there any more once it does. */
+  private entry: Promise<string | null> | null = null;
+  private saved = KEEP;
   /** The map after this one, made while everybody looks at what came of the last. */
   private ahead: Made | null = null;
   /** The map that is on its way to the screen, and the last habitat that can be shown. */
@@ -80,10 +108,17 @@ export class Together implements Table {
     const { game } = this, back = () => game.titlePage();
     this.clear(!!code);
     game.resume = back;
-    game.show(pages.lobby({ name: store.getItem(NAME) ?? '', code: readCode(code ?? '') ?? '', open: (n) => this.open(n), join: (n, c) => void this.join(n, c), back }));
+    const { keeper } = game, again = keeper ? undefined : past().find((r) => r.by);
+    game.show(pages.lobby({
+      name: this.called, code: readCode(code ?? '') ?? '', open: (n) => this.open(n), join: (n, c) => void this.join(n, c), back,
+      saved: keeper && (() => keeper.open(() => this.enter(null), true)), last: again ? { code: again.code, by: again.by! } : null,
+    }));
+  }
+  private get called(): string {
+    return store.getItem(NAME) ?? '';
   }
   /** Leaves the room and whatever was waiting. `keep`: perhaps only to come back to it. */
-  private clear(keep = false): void {
+  private clear(keep = false): Promise<string | null> | null {
     if (!keep) try {
       sessionStorage.removeItem(SEAT);
     } catch {
@@ -91,10 +126,50 @@ export class Together implements Table {
     }
     this.stop.abort();
     this.stop = new AbortController();
-    this.party?.leave();
+    const kept = this.put();
+    this.party?.leave(kept);
     this.door?.close();
     this.drop();
-    [this.party, this.door, this.inRoom, this.code, this.relays] = [null, null, null, '', 0];
+    [this.party, this.door, this.inRoom, this.code, this.of, this.id, this.entry, this.relays] = [null, null, null, '', '', '', null, 0];
+    return kept ? this.game.keeper!.tidy() : null;
+  }
+
+  // ── Another day ────────────────────────────────────────────────────────
+
+  /** The match as it is right now. */
+  private now(m: Match): Moment {
+    const party = this.party!, host = party instanceof Host;
+    return { code: this.of, host: host && !!this.door, by: host ? '' : (m.players[party.status.lead]?.name ?? ''), me: m.me, known: host ? party.known : [], save: m.save() };
+  }
+  /** Writes it down, if this version of the game can go on with it later. True: it is safe. */
+  async keep(): Promise<boolean> {
+    const { match: m } = this, { keeper } = this.game;
+    this.saved = KEEP;
+    return !!m && !!keeper && keeper.match(this.now(m));
+  }
+  /** The same on the way out, at once. */
+  private put(): boolean {
+    const { match: m } = this, { keeper } = this.game;
+    return !!m && !!keeper?.leave(this.now(m));
+  }
+  /** This moment, because the player wants to come back to it. */
+  moment(): MatchGame | null {
+    const { match: m } = this, { keeper } = this.game;
+    return m && keeper ? keeper.still(this.now(m)) : null;
+  }
+  /** On with a match that was saved. `entry`: where it lies, unless it is to stay there. */
+  goOn(g: MatchGame, entry: string | null): void {
+    // Whoever opened the room may be there right now, and then it goes on with them.
+    if (!g.by || !readCode(g.code)) this.openAgain(g, entry);
+    else void this.join(this.called || tidyName(g.save.players[g.me]?.name), g.code, { by: g.by, open: () => this.openAgain(g, entry) });
+  }
+  /** Opens the room for it. Only whoever had opened it before gets the same link again, or there could be two rooms with the same one. */
+  private openAgain(g: MatchGame, entry: string | null): void {
+    // If it is still on this screen it has just gone on the shelf.
+    const save = revive(g.save), put = this.clear();
+    if (!save) return this.game.show(pages.stale(() => this.game.titlePage()));
+    this.entry = put ?? Promise.resolve(entry);
+    this.openRoom(this.called || tidyName(g.save.players[g.me]?.name), save.rules, (g.host && readCode(g.code)) || newCode(), (p) => p.reopen(save, g.me, g.host ? g.known : []));
   }
   /** Nothing of a match is left on this screen. */
   private drop(): void {
@@ -107,7 +182,7 @@ export class Together implements Table {
   }
   /** For good. `soon`: only the page is gone, and whoever loads it anew wants to go on. */
   close(soon = false): void {
-    if (soon) return this.party?.leave();
+    if (soon) return this.party?.leave(this.put());
     this.clear();
     this.pulse?.terminate();
     this.pulse = null;
@@ -120,19 +195,23 @@ export class Together implements Table {
   }
   /** Known only to this player and the host. It outlives a reload, so that whoever comes back gets their own colony. */
   private async seat(code: string): Promise<string> {
+    // What this tab was known by comes first, and then what this computer was known by, perhaps on another day.
+    const ids = past().filter((r) => r.code === code).map((r) => r.id);
     try {
       const was = JSON.parse(sessionStorage.getItem(SEAT) ?? 'null') as { code?: string; id?: string } | null;
-      if (was?.code === code && was.id && (await this.hold(was.id))) return was.id;
+      if (was?.code === code && was.id) ids.unshift(was.id);
     } catch {
       /* Nothing there. */
     }
-    const id = crypto.randomUUID();
-    void this.hold(id);
+    let id = '';
+    for (const was of new Set(ids)) if (!id && (await this.hold(was))) id = was;
+    if (!id) void this.hold((id = crypto.randomUUID()));
     try {
       sessionStorage.setItem(SEAT, JSON.stringify({ code, id }));
     } catch {
       /* Then only as long as this page is open. */
     }
+    note({ code, id });
     return id;
   }
   /** A tab that was duplicated remembers the same number. Only the first one keeps it, or they would take turns in throwing each other out. */
@@ -166,33 +245,38 @@ export class Together implements Table {
 
   private open(name: string): void {
     this.clear();
-    this.game.sound.wake();
     let was: Partial<Settings> = {};
     try {
       was = JSON.parse(store.getItem(ROOM) ?? '{}') as Partial<Settings>;
     } catch {
       /* Then as usual. */
     }
-    const party = new Host(this, this.name(name), tidySettings({ length: 3, rivals: 1, mode: 'normal', ...was }));
-    this.code = newCode();
+    this.openRoom(name, { length: 3, rivals: 1, mode: 'normal', ...was }, newCode());
+  }
+  private openRoom(name: string, settings: Partial<Settings>, code: string, then?: (p: Host) => void): void {
+    this.game.sound.wake();
+    const party = new Host(this, this.name(name), tidySettings(settings));
+    this.code = this.of = code;
     this.begins(party);
-    this.door = new Door(this.code, (h) => (h.rules === __RULES__ ? party.admit(h) : 'version'), (w, h) => party.welcome(w, h), (n) => {
+    then?.(party);
+    this.door = new Door(code, (h) => (h.rules === __RULES__ ? party.admit(h) : 'version'), (w, h) => party.welcome(w, h), (n) => {
       this.relays = n;
       this.room();
     });
     this.room();
   }
-  private async join(name: string, code: string): Promise<void> {
+  /** `own`: the match was saved here as well, so the room can also be opened from here. */
+  private async join(name: string, code: string, own?: { by: string; open: () => void }): Promise<void> {
     this.clear(true);
-    this.code = code;
-    const { game, stop } = this, own = this.name(name), page = pages.joining(code, () => this.enter(code), () => void this.join(name, code));
+    this.code = this.of = code;
+    const { game, stop } = this, called = this.name(name), page = pages.joining(code, () => this.enter(code), () => void this.join(name, code, own), own);
     game.resume = () => this.enter(code);
     game.show(page.el);
     game.sound.wake();
     try {
-      const hello = { id: await this.seat(code), rules: __RULES__ }, wire = await knock(code, hello, (s) => page.tell(s), stop.signal);
+      const hello = { id: (this.id = await this.seat(code)), rules: __RULES__ }, wire = await knock(code, hello, (s) => page.tell(s), stop.signal);
       if (stop.signal.aborted) return wire.close();
-      this.begins(new Visitor(this, own, wire, () => {
+      this.begins(new Visitor(this, called, wire, () => {
         // Not for ever: whoever opened the room may be gone.
         const search = new AbortController(), end = () => search.abort(), late = setTimeout(end, SEARCH);
         stop.signal.addEventListener('abort', end);
@@ -211,11 +295,10 @@ export class Together implements Table {
     if (!this.inRoom) {
       const host = party instanceof Host ? party : null, link = `${DESKTOP ? PLAY_PAGE : `${location.origin}${location.pathname}`}#join=${code}`;
       this.inRoom = pages.room({
-        host: !!host, code, link, leave: () => this.enter(null), start: () => host?.start(Math.floor(Math.random() * 1e6) + 1),
+        host: !!host, code, link, saved: !!party.room.saved, leave: () => this.enter(null), start: () => host?.start(Math.floor(Math.random() * 1e6) + 1), sit: (seat) => party.sit(seat),
         arrange: (s) => {
           host?.arrange(s);
-          const { players: _, ...kept } = party.room;
-          store.setItem(ROOM, JSON.stringify(kept));
+          store.setItem(ROOM, JSON.stringify(tidySettings(party.room)));
         },
       });
       game.resume = null;
@@ -227,6 +310,10 @@ export class Together implements Table {
     const { game } = this, r = m.realm;
     this.inRoom = null;
     this.told_ = '';
+    // From here on it is written down as something that is being played.
+    const { entry } = this;
+    this.entry = null;
+    void this.keep().then(async (safe) => safe && this.game.keeper!.drop((await entry) ?? null));
     // The same world as the others have, on the ground that is on screen already.
     if (again && game.match && game.shows(r)) return this.land(m, game.view!, builtIn(game.settings), true);
     void this.arrive(m);
@@ -240,10 +327,18 @@ export class Together implements Table {
     this.news.push({ at: performance.now() + 700, seat, back });
   }
   end(why: End): void {
-    const { game, match: m } = this, name = m?.players[0]?.name || (this.party?.room.players[0] ?? '');
+    const { game, match: m, party, code, id } = this, on = m && m.phase !== 'over' ? m : null;
+    const name = (m ? m.players[party!.status.lead]?.name : party?.room.players[party.room.lead]) ?? '';
+    // They will open it again. Until then this computer keeps the way there in mind.
+    if (why === 'kept') note({ code, id, by: name });
     if (m?.phase === 'over' && this.onEnd) return this.onEnd.closed();
+    const here = on && this.moment();
+    this.keep();
     game.halt();
-    game.show(pages.ended({ name, left: why === 'left', alone: m && m.phase !== 'over' ? () => this.alone(m) : null, leave: () => void game.showTitle() }));
+    game.show(pages.ended({
+      name, why, alone: on && (() => this.alone(on)), own: here && (() => this.openAgain(here, null)),
+      again: why === 'left' ? null : () => void this.join(this.called, code), leave: () => void game.showTitle(),
+    }));
   }
   /** On without the others. The computer plays for them. */
   private alone(m: Match): void {
@@ -345,6 +440,7 @@ export class Together implements Table {
       void this.judge(m);
     }
     while (this.news[0] && this.news[0].at < now) this.met(m, this.news.shift()!);
+    if ((this.saved -= real) < 0) this.keep();
     if ((this.wait -= real) > 0) return;
     this.wait = 0.12;
     this.roster.update({ m, status, quiet: party instanceof Visitor && party.quiet, map: game.mode === 'play' });
@@ -361,7 +457,7 @@ export class Together implements Table {
     const { party, game } = this, { paused, rate } = party!.status;
     if (!r || paused) return party!.pause(!paused);
     if (party instanceof Host) party.rate(r);
-    else if (r !== rate) game.hud.note(say('{name} opened the room, so only {name} can change the speed.', { name: this.match!.players[0]!.name }), 'var(--gold)', 4);
+    else if (r !== rate) game.hud.note(say('{name} opened the room, so only {name} can change the speed.', { name: this.match!.players[party!.status.lead]!.name }), 'var(--gold)', 4);
   }
   /** To the nearest place of theirs that you know. */
   private fly(seat: number): void {
@@ -430,10 +526,13 @@ export class Together implements Table {
     const { game } = this, run = m.next[m.me]!;
     delete document.getElementById('app')!.dataset.live;
     game.halt();
+    this.keep();
     if (m.phase === 'over') {
+      void game.keeper?.over(this.of, m.rules.seed);
+      if (this.id) note({ code: this.of, id: this.id });
       const k = m.log[m.leg]![m.me]!.kin, first = !!k && remember(store, k);
       game.sound.cross();
-      const page = pages.finish(m, { host: this.party instanceof Host && !!this.door, alone: !this.code, first, again: () => (this.party as Host).again(), tree: () => game.showTree(run, () => this.reopen(page.el)), leave: () => void game.showTitle() });
+      const page = pages.finish(m, { host: this.party instanceof Host && !!this.door, alone: !this.code, lead: this.party!.status.lead, first, again: () => (this.party as Host).again(), tree: () => game.showTree(run, () => this.reopen(page.el)), leave: () => void game.showTitle() });
       this.onEnd = page;
       return game.show(page.el);
     }
@@ -461,7 +560,7 @@ export class Together implements Table {
   }
 
   menu(o: { settings: () => void; resume: () => void; genome: () => void; tree: () => void }): HTMLElement {
-    const host = this.party instanceof Host;
-    return pages.menu({ ...o, code: this.code, host, alone: host && !this.door, leave: () => void this.game.showTitle() });
+    const host = this.party instanceof Host, { game } = this, m = this.match!;
+    return pages.menu({ ...o, code: this.code, host, alone: host && m.players.every((p, i) => p.bot || i === m.me), save: game.keeper && (() => game.keeper!.now()), leave: () => void game.showTitle() });
   }
 }

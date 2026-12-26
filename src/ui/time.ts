@@ -1,5 +1,5 @@
 /** The stratigraphic column, in the colours geologists use (International Chronostratigraphic Chart). */
-import { num, say, told } from '../lang';
+import { date, num, say, told } from '../lang';
 import { h } from './dom';
 
 export interface Era { name: string; from: number; to: number; color: string }
@@ -29,6 +29,13 @@ export const ERAS: readonly Era[] = ([
 export const eraAt = (ma: number): Era => ERAS.find((e) => ma <= e.from && ma >= e.to) ?? ERAS[0]!;
 const TOTAL = ERAS[0]!.from;
 export const ago = (ma: number): string => say('{n} million years ago', { n: num(Math.round(ma >= 1000 ? Math.round(ma / 10) * 10 : ma)) });
+
+/** A moment in the life of the player: "Today, 14:05". */
+export function moment(at: number, now = Date.now()): string {
+  const day = (t: number) => new Date(t).setHours(0, 0, 0, 0), days = Math.round((day(now) - day(at)) / 864e5), time = date(at, { hour: 'numeric', minute: '2-digit' });
+  if (days === 0 || days === 1) return say(days ? 'Yesterday, {time}' : 'Today, {time}', { time });
+  return `${date(at, { day: 'numeric', month: 'long', ...(new Date(at).getFullYear() !== new Date(now).getFullYear() && { year: 'numeric' }) })}, ${time}`;
+}
 
 /** Where a year is in the column, percent from the bottom. */
 export const heightOf = (ma: number): number => (1 - ma / TOTAL) * 100;

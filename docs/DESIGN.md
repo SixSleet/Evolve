@@ -48,7 +48,7 @@ What that means here:
 | Language / build | TypeScript, Vite | Static output, relative paths, works from any folder |
 | Hosting | GitHub Pages, straight from the branch | Free for public repos. `npm run pages` commits the built game next to its source, so no workflow has to run; `dist/` also works on any static host |
 | Platform | PC with a mouse | Pointing at things needs precision, and the picture needs a real graphics card. A phone gets a message instead of a poor version |
-| Backend | None | Saves live in `localStorage`, and players connect to each other directly; nothing to maintain or pay for |
+| Backend | None | Saves stay on the player's computer, and players connect to each other directly; nothing to maintain or pay for |
 | Environment assets | CC0 scans from Poly Haven, self-hosted | Real photogrammetry is the cheapest route to real-looking rock, mud and sky |
 | Organisms | Procedural, generated from the genome | No scans exist of extinct animals, and bodies must morph with every mutation |
 | Game space | Real 3D, seen from above, from the whole map down to one eye | A flat board would be easier and would show nothing of what evolved |
@@ -434,7 +434,8 @@ Up to four players on one map, each with a colony, genes, a web and powers of th
 - **One computer that works everything out and sends pictures of the world to the others.** Far more to send, orders that feel late, and a match that ends
   with a jerk whenever a line is slow.
 - **A shared colony for all players.** Everybody wants to choose their own genes.
-- **Handing the room on when its owner leaves.** Too much can go wrong for something so rare. Each of the others can play the match to its end alone.
+- **Handing the room on by itself when its owner leaves.** Too much can go wrong for something so rare. Each of the others can play the match to its end
+  alone. With the PC version they can also open a room for it by hand (see [Saved games](#saved-games)).
 
 ## Languages
 
@@ -463,6 +464,28 @@ starts the page over, after the life that is being lived has been saved.
   thrown away. The installed files are never changed, so there is always something that works.
 - The installer needs no administrator rights, removes only what it brought, and asks before it deletes saved games.
 
+### Saved games
+
+Only the PC version has them. All of it hangs on `src/game/keeper.ts`, which only that build ever loads. The browser version keeps the one line it
+has, and all it knows about a saved match is the way back to its room.
+
+- **Nothing is thrown away without asking.** A new life or another saved game used to take the place of the line that was there. Now that line goes
+  on the shelf (`src/game/shelf.ts`). The last 20 that got there by themselves stay. What the player saved by hand stays until they delete it.
+- **What the game has saved moves, what the player has saved is copied.** Going on with the first takes it off the shelf, so there is one of it and
+  not one for every evening. A moment saved by hand can be played again and again.
+- **A match is saved whole on every computer that has the PC version**: the world, the rules, the points, whose colony is whose. Whoever opened the
+  room also keeps the numbers by which it knows the others, and opens it again with the same code, so an old link still works. Anybody else who was
+  there can open the room as well, but with a new code, or there could be two rooms with the same one. If the first one is open already, they
+  simply come in.
+- **Everybody gets their own colony back**, by that number or else by their name. The computer plays for whoever is missing, and they can come in
+  later. A free colony can be taken by somebody new. Until the host goes on, time stands still.
+- **What is being played is written down every ten seconds** in IndexedDB. Local storage alone is not enough: Chromium brings it to the disk minutes
+  later. In a test where the program was killed after 42 seconds, the first of nine saves was there in local storage, and all nine in IndexedDB.
+  Whichever is newer counts at the next start.
+- A match that was played to its end leaves nothing behind. One that is less than 20 seconds old, and a line in which nothing has happened yet, are
+  not worth keeping, unless the player says so.
+- When the rules of the game have changed so much that a match cannot go on, the game says so and leaves it where it is.
+
 ## Testing
 
 - Unit tests for the web of DNA, the lineages, heritage, saving, and every rule of the map: places, births, hunger, fights,
@@ -479,3 +502,5 @@ starts the page over, after the life that is being lived has been saved.
   cards and in the web, goals, powers, events, saving, a great step, losing, an ending, every lineage in its habitat, all of it once
   more in Italian, four sizes of window in both languages, taking a line along in a file, the page where the PC version is
   downloaded, and a match of two players, who find each other over a relay of its own (`tests/e2e/relay.mjs`), lose each other and come back.
+- The saved games of the PC version are played through as well: lines that take turns, files, deleting, a match that is reopened with a guest in the
+  browser, and a program that dies in the middle of either.

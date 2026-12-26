@@ -1,10 +1,11 @@
 /** Turns the mouse and the keyboard into what the game understands. */
+import { DESKTOP } from '../desktop';
 
 export interface Mods {
   shift: boolean;
   ctrl: boolean;
 }
-export type Key = 'pause' | 'faster' | 'slower' | 'card1' | 'card2' | 'card3' | 'power1' | 'power2' | 'power3' | 'power4' | 'few' | 'half' | 'all' | 'everyone' | 'next' | 'home' | 'web' | 'split' | 'tree' | 'settings' | 'menu' | 'closer' | 'away';
+export type Key = 'pause' | 'faster' | 'slower' | 'card1' | 'card2' | 'card3' | 'power1' | 'power2' | 'power3' | 'power4' | 'few' | 'half' | 'all' | 'everyone' | 'next' | 'home' | 'web' | 'split' | 'tree' | 'settings' | 'menu' | 'closer' | 'away' | 'save';
 export interface Hands {
   /** The pointer is here, with no button held. */
   hover(x: number, y: number): void;
@@ -24,11 +25,12 @@ export interface Hands {
   key(k: Key, m: Mods): void;
 }
 
-/** So many pixels turn a click into something else. */
+/** So many pixels turn a click into something else. In a browser F5 loads the page anew, and stays free for that. */
 const SLOP = 6;
 const KEYS: Record<string, Key> = {
   Space: 'pause', NumpadAdd: 'faster', NumpadSubtract: 'slower', Period: 'faster', Comma: 'slower', Digit1: 'card1', Digit2: 'card2', Digit3: 'card3', Numpad1: 'card1', Numpad2: 'card2', Numpad3: 'card3',
   KeyQ: 'power1', KeyW: 'power2', KeyE: 'power3', KeyR: 'power4', KeyZ: 'few', KeyX: 'half', KeyC: 'all', KeyA: 'everyone', Tab: 'next', KeyH: 'home', Home: 'home', KeyG: 'web', KeyS: 'split', KeyT: 'tree', KeyO: 'settings', Escape: 'menu', PageUp: 'closer', PageDown: 'away',
+  ...(DESKTOP && { F5: 'save' }),
 };
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 

@@ -1,6 +1,6 @@
 /** The pages for playing with others: the way in, the room, what a habitat was worth, and how it ended. */
-import { connects, PC_PAGE } from '../desktop';
-import type { Room, Settings, Status } from '../game/party';
+import { connects, DESKTOP, PC_PAGE } from '../desktop';
+import type { End, Room, Settings, Status } from '../game/party';
 import { later, list, many, say, small } from '../lang';
 import type { Failed, Knock } from '../net/meet';
 import { readCode, showCode } from '../net/room';
@@ -13,7 +13,7 @@ import { STAGES } from '../sim/stages';
 import { SIDES } from '../view/realm/sides';
 import { fill, h, type Child } from './dom';
 import { endGlyph } from './glyphs';
-import { controlList, fullScreen } from './screens';
+import { controlList, fullScreen, saveButton } from './screens';
 import './match.css';
 
 const button = (text: string, onclick: () => void, cls = 'quiet') => h('button', { type: 'button', class: cls, onclick }, text);
@@ -33,7 +33,8 @@ export interface Live<T> { el: HTMLElement; update(now: T): void }
 /** Whoever does not type in a name goes by that of a small creature. They are the same in every language, and none of them lives on the maps. */
 const CALLED = ['Euglena', 'Noctiluca', 'Triops', 'Limulus', 'Pandorina', 'Synura', 'Arcella', 'Euplotes', 'Daphnia', 'Anabaena', 'Navicula', 'Marrella', 'Spirogyra', 'Nautilus', 'Ceratium', 'Dileptus'];
 
-export function lobby(o: { name: string; code: string; open: (name: string) => void; join: (name: string, code: string) => void; back: () => void }): HTMLElement {
+/** `saved`: to the matches that were saved here. `last`: a room that somebody will open again, because they have saved the match. */
+export function lobby(o: { name: string; code: string; open: (name: string) => void; join: (name: string, code: string) => void; back: () => void; saved: (() => void) | null; last: { code: string; by: string } | null }): HTMLElement {
   const called = CALLED[Math.floor(Math.random() * CALLED.length)]!, name = h('input', { class: 'field', type: 'text', maxlength: 16, value: o.name, placeholder: called, autocomplete: 'off', spellcheck: 'false' }), me = () => name.value.trim() || called;
   const code = h('input', { class: 'field code', type: 'text', maxlength: 200, value: o.code && showCode(o.code), placeholder: 'ABCD-EFGH', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': say('Code of the room') });
   const wrong = h('p', { class: 'cost', role: 'status' });
@@ -45,11 +46,13 @@ export function lobby(o: { name: string; code: string; open: (name: string) => v
     code.focus();
   };
   const open = h('section', {}, h('h2', {}, say('Open a room')), h('p', { class: 'dim' }, say('You get a link for the others and choose how to play.')), button(say('Open a room'), () => o.open(me()), o.code ? 'quiet' : 'go'));
-  const enter = h('form', { class: 'joinrow', onsubmit: join }, h('h2', {}, say('Join a room')), h('p', { class: 'dim' }, say('With the code or the link that you were given.')), h('div', { class: 'choices' }, code, h('button', { type: 'submit', class: o.code ? 'go' : 'quiet' }, say('Join'))), wrong);
+  const enter = h('form', { class: 'joinrow', onsubmit: join }, h('h2', {}, say('Join a room')), h('p', { class: 'dim' }, say('With the code or the link that you were given.')), h('div', { class: 'choices' }, code, h('button', { type: 'submit', class: o.code ? 'go' : 'quiet' }, say('Join'))), wrong,
+    o.last && !o.code ? button(say('Back to the match of {name}', { name: o.last.by }), () => o.join(me(), o.last!.code)) : null);
+  const saved = o.saved && h('section', {}, h('h2', {}, say('Go on with a match')), h('p', { class: 'dim' }, say('You open its room again, and everybody gets back to their own colony.')), button(say('Saved matches'), o.saved));
   return h('div', { class: 'sheetpage' }, h('div', { class: 'card party' },
     h('h1', {}, say('Play together')),
     h('p', {}, say('Up to four players on one map, each with a colony, genes and powers of their own. Whoever takes the great step first gets the most points. Then everybody moves on to the next habitat.')),
-    connects() ? [h('label', { class: 'named' }, h('span', {}, say('Your name')), name), h('div', { class: 'ways2' }, o.code ? [enter, open] : [open, enter])]
+    connects() ? [h('label', { class: 'named' }, h('span', {}, say('Your name')), name), h('div', { class: 'ways2' }, o.code ? [enter, open] : [open, enter], saved)]
       : h('p', { class: 'cost' }, say('Your program is too old to connect to other players. Download the new one and install it over the old one. Everything you have saved stays: '), h('a', { href: PC_PAGE, target: '_blank', rel: 'noopener' }, say('to the download')), '.'),
     h('details', {}, h('summary', {}, say('How the computers find each other')), h('p', { class: 'dim' }, say('This game has no server of its own, so it stays free. The computers of the players are connected directly, as in a call over the internet: whoever opens the room and whoever joins it learn each other\'s IP address. A few public servers help them to find each other. Like any website they see your IP address, but what passes through them is encrypted, and once the players are connected they are not needed any more.'))),
     h('div', { class: 'choices' }, button(say('Back'), o.back))));
@@ -64,15 +67,17 @@ const REFUSED: Record<Failed, string> = later({
   full: 'Every colony there has a player already. You can join before a match starts, or take over for somebody who leaves.',
   version: 'The others have another version of the game. Load the page anew on both computers, or start the program again, so that everybody has the newest one.',
 });
-export function joining(code: string, stop: () => void, again: () => void): { el: HTMLElement; tell: (s: Knock) => void; fail: (why: Failed) => void } {
-  const text = h('p', { role: 'status' }, say(ON_THE_WAY.relays)), row = h('div', { class: 'choices' }, button(say('Stop'), stop)), title = h('h1', {}, say('On the way to {room}', { room: showCode(code) }));
+/** `own`: the match was saved here too, so whoever is on the way there can open the room as well. */
+export function joining(code: string, stop: () => void, again: () => void, own?: { by: string; open: () => void }): { el: HTMLElement; tell: (s: Knock) => void; fail: (why: Failed) => void } {
+  const open = () => own && button(say('Open the room yourself'), own.open), hint = own && h('p', { class: 'dim' }, say('{name} opened this room. If {name} is not there, you can open one for this match yourself: it is saved here as well. The others then need your link.', { name: own.by }));
+  const text = h('p', { role: 'status' }, say(ON_THE_WAY.relays)), row = h('div', { class: 'choices' }, open(), button(say('Stop'), stop)), title = h('h1', {}, say('On the way to {room}', { room: showCode(code) }));
   return {
-    el: h('div', { class: 'sheetpage' }, h('div', { class: 'card party' }, title, text, row)),
+    el: h('div', { class: 'sheetpage' }, h('div', { class: 'card party' }, title, text, hint, row)),
     tell: (s) => void (text.textContent = say(ON_THE_WAY[s])),
     fail(why) {
       title.textContent = say('That did not work');
       text.textContent = say(REFUSED[why]);
-      fill(row, button(say('Try again'), again, 'go'), button(say('Back'), stop));
+      fill(row, button(say('Try again'), again, 'go'), open(), button(say('Back'), stop));
       row.querySelector('button')!.focus();
     },
   };
@@ -84,7 +89,8 @@ const LENGTH: Record<number, string> = later({ 1: '1 habitat', 3: '3 habitats', 
 const CLEVER: [Mode, string][] = [['calm', later('Low')], ['normal', later('Medium')], ['hard', later('High')]];
 export interface InRoom { room: Room; me: number; relays: number }
 
-export function room(o: { host: boolean; code: string; link: string; arrange: (s: Partial<Settings>) => void; start: () => void; leave: () => void }): Live<InRoom> {
+/** `saved`: a match that was saved goes on here. Until then everybody can still change their colony. */
+export function room(o: { host: boolean; code: string; link: string; saved: boolean; arrange: (s: Partial<Settings>) => void; start: () => void; sit: (seat: number) => void; leave: () => void }): Live<InRoom> {
   const cells = h('ul', { class: 'cells', 'aria-label': say('Players') }), rules = h('div', { class: 'rules' }), state = h('p', { class: 'dim', role: 'status' }), title = h('h1');
   const copied = (b: HTMLButtonElement, text: string) => {
     const was = b.textContent;
@@ -102,6 +108,7 @@ export function room(o: { host: boolean; code: string; link: string; arrange: (s
     h('div', { class: 'seg', role: 'group', 'aria-label': name }, of.map(([v, text]) => h('button', { type: 'button', 'aria-pressed': String(v === now), onclick: () => set(v) }, text))));
   let drawn = '';
   const draw = (r: Room) => {
+    if (r.saved) return fill(rules, h('p', {}, say('Habitat {n} of {all}. Strength of the computer: {how}.', { n: r.saved.leg + 1, all: r.length, how: small(say(CLEVER.find(([m]) => m === r.mode)![1])) })));
     const key = [r.length, r.rivals, r.mode, r.fill].join();
     if (key === drawn) return;
     drawn = key;
@@ -123,19 +130,27 @@ export function room(o: { host: boolean; code: string; link: string; arrange: (s
   }, 10000);
   const page: Live<InRoom> = {
     el: h('div', { class: 'sheetpage' }, h('div', { class: 'card party' }, title,
-      o.host ? h('p', {}, say('Send the others the link, or read them the code. They can play in the browser or with the PC version.')) : null,
+      o.host ? h('p', {}, say('Send the others the link, or read them the code. They can play in the browser or with the PC version.'), o.saved ? ` ${say('Whoever has played before gets their own colony back.')}` : null) : null,
       h('div', { class: 'invite' }, shown, o.host ? h('div', { class: 'choices' }, link, bare) : null),
       cells, state, rules, h('div', { class: 'choices' }, o.host ? start : null, button(say(o.host ? 'Close the room' : 'Leave the room'), o.leave)))),
     update(now) {
-      const { room: r, me, relays } = (last = now), n = r.players.length;
-      title.textContent = o.host ? say('Your room') : say('The room of {name}', { name: r.players[0] ?? '' });
-      fill(cells, Array.from({ length: SEATS }, (_, i) => {
+      const { room: r, me, relays } = (last = now), { saved: s } = r, n = r.players.filter(Boolean).length, lead = r.players[r.lead] ?? '';
+      title.textContent = s ? (o.host ? say('Your saved match') : say('The saved match of {name}', { name: lead })) : o.host ? say('Your room') : say('The room of {name}', { name: lead });
+      const role = (i: number) => (i === me ? h('small', {}, say('You')) : i === r.lead ? h('small', {}, say('opened the room')) : null);
+      if (s) fill(cells, s.names.map((was, i) => {
+        const here = r.players[i];
+        return h('li', { class: here ? 'cell in' : 'cell bot', style: { '--f': inkOf(i) } }, h('i', {}), h('span', {}, h('b', {}, here || was || say('Computer')), here ? role(i) : was ? h('small', {}, say('not here yet')) : null, h('small', {}, many(s.points[i]!, 'point'))),
+          // Alone there is no reason to trade places with the computer.
+          here || (!was && n < 2) ? null : button(say('Take this one'), () => o.sit(i)));
+      }));
+      else fill(cells, Array.from({ length: SEATS }, (_, i) => {
         const name = r.players[i], bot = !name && (r.fill || (i === 1 && n < 2));
-        return h('li', { class: name ? 'cell in' : bot ? 'cell bot' : 'cell', style: { '--f': inkOf(i) } }, h('i', {}), h('span', {}, h('b', {}, name ?? say(bot ? 'Computer' : 'Free')), i === me ? h('small', {}, say('You')) : i === 0 ? h('small', {}, say('opened the room')) : null));
+        return h('li', { class: name ? 'cell in' : bot ? 'cell bot' : 'cell', style: { '--f': inkOf(i) } }, h('i', {}), h('span', {}, h('b', {}, name ?? say(bot ? 'Computer' : 'Free')), role(i)));
       }));
       draw(r);
-      state.textContent = o.host ? (relays ? say(n > 1 ? 'Everybody here? Then start.' : 'The room is open. Nobody else is here yet.') : say(late ? REFUSED.offline : 'Opening the room. It takes a connection to the internet.')) : say('It begins as soon as {name} starts.', { name: r.players[0] ?? '' });
-      start.textContent = say(n > 1 ? 'Start' : 'Start against the computer');
+      const out = s?.names.filter((was, i) => was && !r.players[i]) ?? [];
+      state.textContent = o.host ? (relays ? (s ? (out.length ? say('The computer plays for {names} until they come. They can also join later, in the middle of the match.', { names: list(out) }) : say('Everybody is here.')) : say(n > 1 ? 'Everybody here? Then start.' : 'The room is open. Nobody else is here yet.')) : say(late ? REFUSED.offline : 'Opening the room. It takes a connection to the internet.')) : say(s ? 'It goes on as soon as {name} starts it.' : 'It begins as soon as {name} starts.', { name: lead });
+      start.textContent = say(s ? (n > 1 ? 'Go on' : 'Go on against the computer') : n > 1 ? 'Start' : 'Start against the computer');
     },
   };
   return page;
@@ -194,8 +209,8 @@ export function results(m: Match, o: { next: () => void; tree: () => void }): Li
 }
 
 /** The end of a match: who has won, and what is alive today of everybody's first cell. */
-export function finish(m: Match, o: { host: boolean; alone: boolean; first: boolean; again: () => void; tree: () => void; leave: () => void }): { el: HTMLElement; closed: () => void } {
-  const names = namesOf(m), [best] = m.order, state = h('p', { class: 'dim', role: 'status' }, o.host || o.alone ? '' : say('It can go on with another match when {name} goes back to the room.', { name: names[0]! }));
+export function finish(m: Match, o: { host: boolean; alone: boolean; lead: number; first: boolean; again: () => void; tree: () => void; leave: () => void }): { el: HTMLElement; closed: () => void } {
+  const names = namesOf(m), [best] = m.order, state = h('p', { class: 'dim', role: 'status' }, o.host || o.alone ? '' : say('It can go on with another match when {name} goes back to the room.', { name: names[o.lead]! }));
   const back = o.host ? button(say('Back to the room'), o.again, 'go') : null;
   return {
     el: h('div', { class: 'sheetpage' }, h('div', { class: 'card wide party' },
@@ -208,7 +223,7 @@ export function finish(m: Match, o: { host: boolean; alone: boolean; first: bool
       })),
       o.first ? h('p', {}, say('This species is new to your collection.')) : null,
       h('div', { class: 'choices' }, back, button(say('Your tree of life'), o.tree, back ? 'quiet' : 'go'), button(say('To the title'), o.leave)), state)),
-    closed: () => void (state.textContent = say('{name} has closed the room.', { name: names[0]! })),
+    closed: () => void (state.textContent = say('{name} has closed the room.', { name: names[o.lead]! })),
   };
 }
 
@@ -217,20 +232,33 @@ const counting = () => h('details', {}, h('summary', {}, say('How points are cou
   h('dl', { class: 'worth' }, h('dt', {}, WORTH.first), h('dd', {}, say('for whoever takes the great step first')), h('dt', {}, WORTH.time), h('dd', {}, say('for everybody who takes it within the next {n} seconds', { n: GRACE })), h('dt', {}, WORTH.late), h('dd', {}, say('for those who are carried along')), h('dt', {}, '−1'), h('dd', {}, say('each time that your colony dies out'))),
   h('p', { class: 'dim' }, say('With the same points, more mutations win.')));
 
-export function menu(o: { settings: () => void; resume: () => void; genome: () => void; tree: () => void; leave: () => void; code: string; host: boolean; alone: boolean }): HTMLElement {
+/** `save`: keeps this moment. Only the PC version can, and it keeps the match by itself when somebody leaves it. */
+export function menu(o: { settings: () => void; resume: () => void; genome: () => void; tree: () => void; leave: () => void; code: string; host: boolean; alone: boolean; save: (() => Promise<boolean>) | null }): HTMLElement {
+  const leaving = say(o.save
+    ? (o.alone ? 'The match is put with your saved games.' : o.host ? 'The match is put with your saved games, and the room is closed. When you open it again, the same link brings the others back to their colonies.' : 'The computer plays on for you, and with the same link you can come back while the room is open. The match is put with your saved games too, so that you can open a room for it yourself later.')
+    : o.alone ? 'The match ends there. It is not saved.' : o.host ? 'You opened the room, so it ends for the others as well. Each of them can go on alone against the computer.' : 'The computer plays on for you.');
   return h('div', { class: 'sheetpage' }, h('div', { class: 'card party' },
     h('h1', {}, say('The match goes on')),
     h('p', {}, say(o.alone ? 'Reading this does not stop the time. The space bar does.' : 'Reading this does not stop the time. The space bar does, for everybody.')),
-    h('div', { class: 'choices' }, button(say('Back to the map'), o.resume, 'go'), button(say('Open the web of DNA'), o.genome), button(say('Your tree of life'), o.tree), button(say('Settings'), o.settings), fullScreen()),
+    h('div', { class: 'choices' }, button(say('Back to the map'), o.resume, 'go'), saveButton(o.save), button(say('Open the web of DNA'), o.genome), button(say('Your tree of life'), o.tree), button(say('Settings'), o.settings), fullScreen()),
     counting(), controlList(),
     o.code ? h('p', { class: 'dim' }, say('Code of the room: {code}. With it somebody can take over a colony that the computer plays, or come back after losing the connection.', { code: showCode(o.code) })) : null,
-    h('details', {}, h('summary', {}, say('Leave the match')), h('p', {}, say(o.alone ? 'The match ends there. It is not saved.' : o.host ? 'You opened the room, so it ends for the others as well. Each of them can go on alone against the computer.' : 'The computer plays on for you.')), button(say('Leave the match'), o.leave))));
+    h('details', {}, h('summary', {}, say('Leave the match')), h('p', {}, leaving), h('div', { class: 'choices' }, button(say(o.save ? 'Save and leave' : 'Leave the match'), o.leave), o.save && DESKTOP ? button(say('Save and quit'), () => DESKTOP!.quit()) : null))));
 }
 
-/** The connection to whoever opened the room is gone. */
-export function ended(o: { name: string; left: boolean; alone: (() => void) | null; leave: () => void }): HTMLElement {
+/** Whoever opened the room is gone. `own`: the room can be opened from here. `again`: they may be back, or will be another day. */
+export function ended(o: { name: string; why: End; alone: (() => void) | null; own: (() => void) | null; again: (() => void) | null; leave: () => void }): HTMLElement {
+  const { name, why, alone, own, again } = o, first = why === 'kept' ? again : (own ?? alone ?? again);
+  const text = why === 'kept' ? [say('The room is closed for now. When {name} opens it again, the same link brings you back to your colony.', { name }), alone && say('You can also play it to the end by yourself: the computer takes over for all the others.')]
+    : [say(alone ? 'The room was theirs, so the match cannot go on with everybody. You can play it to the end alone: the computer takes over for all the others.' : 'The room was theirs, so it is closed now.'), own && say('Or open a room for it yourself, and send the others your link.')];
+  const way = (text: string, go: (() => void) | null) => go && button(text, go, go === first ? 'go' : 'quiet');
   return h('div', { class: 'sheetpage' }, h('div', { class: 'card party' },
-    h('h1', {}, say(o.left ? '{name} has left' : 'The connection to {name} is lost', { name: o.name })),
-    h('p', {}, o.alone ? say('The room was theirs, so the match cannot go on with everybody. You can play it to the end alone: the computer takes over for all the others.') : say('The room was theirs, so it is closed now.')),
-    h('div', { class: 'choices' }, o.alone ? button(say('Go on against the computer'), o.alone, 'go') : null, button(say('To the title'), o.leave, o.alone ? 'quiet' : 'go'))));
+    h('h1', {}, say(why === 'kept' ? '{name} has saved the match' : why === 'left' ? '{name} has left' : 'The connection to {name} is lost', { name })),
+    text.map((t) => t && h('p', {}, t)),
+    h('div', { class: 'choices' }, why === 'kept' ? way(say('Wait for the room'), again) : null, way(say('Open the room yourself'), own), way(say('Go on against the computer'), alone), why === 'lost' ? way(say('Look for it again'), again) : null, button(say('To the title'), o.leave, first ? 'quiet' : 'go'))));
+}
+
+/** A saved match that this version of the game cannot go on with. */
+export function stale(back: () => void): HTMLElement {
+  return h('div', { class: 'sheetpage' }, h('div', { class: 'card party' }, h('h1', {}, say('This match cannot go on')), h('p', {}, say('It was saved by another version of the game, with other rules or other maps, or it is damaged.')), h('div', { class: 'choices' }, button(say('To the title'), back, 'go'))));
 }
