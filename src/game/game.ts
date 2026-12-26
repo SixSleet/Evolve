@@ -572,8 +572,7 @@ export class Game implements Hands {
     const r = this.realm, run = this.run!, l = run.lineage, id = [...genes].reverse().find((g) => !g.includes('.'));
     if (run.aim && !goalAhead(run)) this.aim(null);
     this.sound.mutate();
-    this.hud.turn++;
-    this.hud.deal();
+    this.hud.redeal();
     this.hud.aged();
     if (id) {
       const m = mutation(l, id), ink = HUE[familyOf(l, id)];

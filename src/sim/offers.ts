@@ -37,8 +37,8 @@ function towards(run: Run): string | undefined {
   return goalAhead(run) ? journey(run, run.aim!)!.laps[0]?.steps.find((id) => !isLetter(id)) : undefined;
 }
 
-/** `turn` counts how often the player has asked for others. */
-export function offers(run: Run, turn = 0, most = 3): Offer[] {
+/** `turn` counts how often the player has asked for others, and `seen` are those that make room for them. */
+export function offers(run: Run, turn = 0, most = 3, seen: readonly string[] = []): Offer[] {
   const tree = treeOf(run), open = openRoads(run), mine = classOf(run.lineage, run.genome)?.road, held = run.genome.length + run.letters.length;
   const rng = new Rng(run.seed * 977 + run.path.length * 7919 + held * 104729 + turn * 31337 + 5);
   const all = new Map<string, Offer>();
@@ -62,6 +62,8 @@ export function offers(run: Run, turn = 0, most = 3): Offer[] {
 
   // And something for the body you have, from another family.
   const rest = [...all.values()].filter((o) => o.steps <= FAR || held > 12).map((o) => ({ o, at: o.steps + rng.next() * 5 })).sort((a, b) => a.at - b.at).map((x) => x.o);
-  for (const strict of [true, false]) for (const o of rest) if (out.length < most && (strict ? fits(o) : !out.some((q) => q.id === o.id))) out.push(o);
+  for (const again of [false, true]) for (const strict of [true, false]) for (const o of rest) {
+    if (out.length < most && seen.includes(o.id) === again && (strict ? fits(o) : !out.some((q) => q.id === o.id))) out.push(o);
+  }
   return out.sort((a, b) => Number(!!b.goal) - Number(!!a.goal) || a.steps - b.steps);
 }

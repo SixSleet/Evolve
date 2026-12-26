@@ -31,6 +31,22 @@ describe('goals to choose from', () => {
     }
   });
 
+  it('whoever asks for others gets others, as long as there are any', () => {
+    let none = 0;
+    for (const { id } of LINEAGE_LIST) for (let seed = 1; seed <= 12; seed++) {
+      const run: Run = { ...newRun(seed), lineage: id }, rng = new Rng(seed * 11);
+      for (let k = 0; k < 7; k++) {
+        const now = offers(run, k).map((o) => o.id), all = offers(run, k, 99).map((o) => o.id), next = offers(run, k + 1, 3, now).map((o) => o.id);
+        expect(new Set(next).size).toBe(next.length);
+        expect(next).toHaveLength(now.length);
+        if (all.some((o) => !now.includes(o))) expect(next.some((o) => !now.includes(o)), `${id} ${seed} ${run.genome.join(' ')}`).toBe(true);
+        else none++;
+        wander(run, rng, 2);
+      }
+    }
+    // That there are none is rare.
+    expect(none).toBeLessThan(60);
+  });
   it('while the class is open they lie on different roads', () => {
     for (const { id } of LINEAGE_LIST) {
       const run = { ...newRun(3), lineage: id }, roads = offers(run).map((o) => o.to?.id).filter(Boolean);

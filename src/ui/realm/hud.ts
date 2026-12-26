@@ -63,7 +63,8 @@ export class RealmHud {
   readonly chronicle: Chronicle;
   readonly mini: MiniMap;
   /** How often the cards were dealt anew. */
-  turn = 0;
+  private turn = 0;
+  private seen: readonly string[] = [];
   cards: { o: Offer; w: Worth }[] = [];
   /** Those who are about to go their own way, and what could set them apart. */
   parting: { place: number; list: { s: Sprout; w: Worth }[] } | null = null;
@@ -147,7 +148,12 @@ export class RealmHud {
 
   others(): void {
     if (this.parting) return this.stay();
+    this.redeal(this.cards.map((q) => q.o.id));
+  }
+  /** Another hand of cards. `seen`: those that make room for them. */
+  redeal(seen: readonly string[] = []): void {
     this.turn++;
+    this.seen = seen;
     this.deal();
   }
   /** Those who live there choose what sets them apart. */
@@ -164,11 +170,11 @@ export class RealmHud {
     this.keys.delete('deck');
     this.hooks.light([]);
   }
-  /** New cards: after a mutation, or when the player wants others. */
+  /** The cards for how things are now. */
   deal(): void {
     const { r } = this, c = r.you;
     this.parting = null;
-    this.cards = offers(c.run, this.turn).map((o) => ({ o, w: worthOf(r, c, o.id) }));
+    this.cards = offers(c.run, this.turn, 3, this.seen).map((o) => ({ o, w: worthOf(r, c, o.id) }));
     this.keys.delete('deck');
     this.keys.delete('quest');
     this.hooks.light([]);
